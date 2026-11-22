@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.actions.registry import effective_risk
+from app.agents.diagnosis import NO_SAFE_FIX
 from app.agents.state import AgentState
 
 logger = logging.getLogger(__name__)
 
-NO_SAFE_FIX = "No safe automatic fix is known for this problem."
-"""Reason given when a diagnosis that proposes nothing does not say why."""
+__all__ = ["NOT_A_DEPLOYMENT", "NO_SAFE_FIX", "summarize"]
 
 NOT_A_DEPLOYMENT = "The target is not a Deployment, and Argus only changes Deployments."
 

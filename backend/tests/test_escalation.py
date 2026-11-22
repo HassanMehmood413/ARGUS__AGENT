@@ -288,6 +288,41 @@ class TestThroughTheApplication:
         assert repeat["duplicates"] == 1
         assert len(client.get("/api/v1/incidents").json()) == 1
 
+    def test_a_wrong_answer_that_restarts_crash_wraith_is_overruled(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The LLM proposes a restart and a memory change, with full confidence.
+        The evidence shows an app that exits by itself: the guardrails drop both,
+        and the incident goes to a human."""
+        wrong = Diagnosis.model_validate(
+            _diagnosis(
+                confidence=1.0,
+                proposed_actions=[
+                    {"type": "restart_deployment", "parameters": {}},
+                    {"type": "set_memory_limit", "parameters": {"memory_limit": "64Mi"}},
+                ],
+            )
+        )
+
+        class _WrongLLM(_EscalatingLLM):
+            async def diagnose(self, context: IncidentContext) -> Diagnosis:
+                return wrong
+
+        monkeypatch.setattr("app.agents.nodes.analyze.get_llm_provider", lambda s: _WrongLLM())
+        incident = _summon(client)
+
+        assert incident["status"] == "escalated"
+        assert incident["proposedAction"] is None
+        assert incident["diagnosis"]["proposedActions"] == []
+        assert incident["diagnosis"]["escalationReason"].startswith(
+            "crash-wraith exits by itself with code 1; a restart cannot help."
+        )
+        assert incident["diagnosis"]["guardrailNotes"] == [
+            "Dropped restart_deployment, set_memory_limit: "
+            + incident["diagnosis"]["escalationReason"]
+        ]
+        assert "would restart_deployment" not in incident["report"]
+
     def test_a_run_that_breaks_is_still_failed(
         self, client: TestClient, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -301,6 +301,7 @@ class TestVictimDiagnoses:
             "proposedActions",
             "escalate",
             "escalationReason",
+            "guardrailNotes",
         }
         # Action parameters are passed through untouched (snake_case).
         assert as_json["proposedActions"][0]["parameters"]["memory_limit"] == "256Mi"

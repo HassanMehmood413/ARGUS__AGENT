@@ -200,6 +200,16 @@ export function IncidentDetail() {
                 </ul>
               )}
             </div>
+            {diagnosis.guardrailNotes.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold">What the guardrails changed</h3>
+                <ul className="list-disc pl-5 text-sm" aria-label="Guardrail notes">
+                  {diagnosis.guardrailNotes.map((note) => (
+                    <li key={note}>{note}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         ) : (
           <p>Argus has not diagnosed this incident yet.</p>

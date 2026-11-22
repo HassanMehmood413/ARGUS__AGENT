@@ -174,24 +174,34 @@ completion = await client.chat.completions.parse(
 `apply_guardrails(diagnosis, context, settings) -> Diagnosis`, in this order:
 
 1. Confidence outside 0..1 becomes 0. No evidence reference: confidence 0.
-2. Escalate flag set: all actions dropped.
+2. Escalate flag set: all actions dropped. An app-caused crash loop in the evidence:
+   all actions dropped too, and escalated with "<deployment> exits by itself with code
+   N; a restart cannot help. The cause is in the application or its configuration, so
+   a human has to fix it." (R6.3: always escalated with no fix, whatever was proposed.)
 3. For each action:
    - type not in `ACTIONS`: dropped;
-   - `restart_deployment` and the evidence shows a crash loop of any kind (status
-     `CrashLoopBackOff`, or a `BackOff` warning event about restarting): dropped. The
-     note says why: for an app-caused crash loop "the app exits by itself with code N;
-     a restart cannot help", otherwise "Kubernetes is already restarting this
-     container; another restart changes nothing". Other actions of the same diagnosis
-     stay (an OOM-killed container keeps its memory fix);
+   - a second action of the same type: dropped (the first one counts), so one
+     diagnosis can never run the same change twice;
+   - parameters the action does not use, and any target (`deployment_name`,
+     `namespace`): removed, with a note;
+   - `restart_deployment` and the evidence shows a crash loop of any other kind
+     (status `CrashLoopBackOff`, or a `BackOff` warning event): dropped, "Kubernetes
+     is already restarting this container; another restart changes nothing". Other
+     actions of the same diagnosis stay (an OOM-killed container keeps its memory
+     fix);
    - `set_memory_limit`: see below;
    - `scale_deployment`: current replicas `c` from the evidence, unknown means dropped;
      allowed range is `c + 1 .. min(2c, MAX_REPLICAS)`, also at least `MIN_REPLICAS`;
-     a value above the range is lowered to its top; an empty range means dropped;
+     a value above the range is lowered to its top; a value below it (Argus only
+     scales up), no readable value, or an empty range means dropped;
    - `rollback_deployment`: dropped when the evidence lists the revisions and none is
      older than the current one; a named revision that is not an older one becomes
      "the previous revision".
-4. No action left and category not `healthy`: escalate, with the reason collected above
-   or "no safe automatic fix is known for this problem".
+4. Category `healthy` with an action left: the two contradict each other; all actions
+   dropped and escalated, so an alert is never closed as "no problem" while a fix was
+   asked for. No action left and category not `healthy`: escalate, with the first
+   drop reason (each is a complete sentence) or "No safe automatic fix is known for
+   this problem."
 5. Every drop and every change is appended to `guardrail_notes`.
 
 **Memory limit.** `current` is the limit of the affected container in the Deployment
@@ -204,7 +214,8 @@ completion = await client.chat.completions.parse(
 | proposed value in `(current, min(2 x current, MAX_MEMORY_LIMIT)]` | kept |
 | proposed value above that | lowered to `min(2 x current, MAX_MEMORY_LIMIT)` |
 | proposed value missing, unreadable or not above `current` | set to `min(2 x current, MAX_MEMORY_LIMIT)` |
-| container not in the Deployment | the affected container of the evidence is used; if there is none, dropped |
+| no container named | the affected container of the evidence is used, if it is a container of the Deployment; otherwise dropped |
+| a container named that is not in the Deployment | dropped (R3.8) |
 
 For memory-zombie this gives 64Mi to 128Mi. Checked on the kind cluster: with 128Mi the
 app stays up (peak 112 MiB). `suggest_memory_limit` loses its 256Mi floor and returns

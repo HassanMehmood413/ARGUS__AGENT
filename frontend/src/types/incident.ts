@@ -131,6 +131,8 @@ export interface Diagnosis {
   escalate: boolean;
   /** Why Argus did not act. Empty when it acted. */
   escalationReason: string;
+  /** What the guardrails dropped or changed in the diagnosis, and why. */
+  guardrailNotes: string[];
 }
 
 export interface Incident {

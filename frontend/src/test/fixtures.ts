@@ -80,6 +80,7 @@ export const oomDiagnosis: Diagnosis = {
   ],
   escalate: false,
   escalationReason: "",
+  guardrailNotes: [],
 };
 
 export function makeIncident(overrides: Partial<Incident> = {}): Incident {

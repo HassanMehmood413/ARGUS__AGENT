@@ -22,6 +22,9 @@ from pydantic import Field
 from app.agents.evidence import Evidence
 from app.schemas import CamelModel
 
+NO_SAFE_FIX = "No safe automatic fix is known for this problem."
+"""Reason given when a diagnosis that does nothing does not say why."""
+
 Category = Literal[
     "crash_loop", "oom", "bad_release", "not_responding", "cpu_saturation", "healthy", "unknown"
 ]
@@ -64,6 +67,9 @@ class Diagnosis(CamelModel):
 
     escalation_reason: str = ""
     """Why Argus did not act, in plain language.  Empty when it acted."""
+
+    guardrail_notes: list[str] = []
+    """What the guardrails dropped or changed in this diagnosis, and why."""
 
 
 @dataclass(frozen=True)

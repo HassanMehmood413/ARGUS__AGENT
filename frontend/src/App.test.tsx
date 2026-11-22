@@ -329,6 +329,19 @@ describe("incident case file", () => {
     expect(screen.queryByRole("button", { name: /review fix/i })).toBeNull();
   });
 
+  it("lists what the guardrails changed", async () => {
+    const note = "Dropped restart_deployment: Kubernetes is already restarting this container.";
+    const incident = makeIncident({
+      diagnosis: { ...makeIncident().diagnosis!, guardrailNotes: [note] },
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(await screen.findByRole("list", { name: "Guardrail notes" })).toHaveTextContent(note);
+  });
+
   it("does not show the escalation section for an incident Argus fixed", async () => {
     const incident = makeIncident({ status: "resolved" });
     serverHas(incident);
