@@ -100,6 +100,18 @@ the Phase 2 requirements describe the code as it is today.
   completions API. It must not be instantiated when `LLM_PROVIDER != openai`.
 - R3.4 A factory function `get_llm_provider(settings) -> LLMProvider` returns the
   correct implementation based on `settings.LLM_PROVIDER`.
+- R3.5 `OpenAIProvider` sends its requests, and with them the key, to the endpoint in
+  `OPENAI_BASE_URL`. Empty (the default) means OpenAI's own API; any other value must
+  start with `https://`. This makes an OpenAI-compatible service such as OpenRouter
+  usable (`https://openrouter.ai/api/v1`, model named like `openai/gpt-4o-mini`). The
+  address is always passed to the client explicitly, so an environment variable read
+  by the SDK cannot redirect the key.
+- R3.6 A key is only ever sent to the provider that issued it. A key of the OpenRouter
+  form (it starts with `sk-or-`) is accepted only for an endpoint on `openrouter.ai`,
+  and such an endpoint only with a key of that form. With `LLM_PROVIDER=openai`, a
+  missing key or a key and endpoint that do not belong together stop the application
+  at startup, before any request is made. The error names the two settings and never
+  shows any part of the key.
 
 ### R4 — Kubernetes integration stub
 

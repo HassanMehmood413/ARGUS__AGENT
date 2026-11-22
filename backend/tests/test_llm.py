@@ -26,11 +26,20 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.agents.diagnosis import IncidentContext
 from app.agents.evidence import Evidence, PodEvidence
 from app.config import Settings
-from app.integrations.llm import FakeLLM, LLMProvider, OpenAIProvider, get_llm_provider
+from app.integrations.llm import (
+    FakeLLM,
+    LLMProvider,
+    OpenAIProvider,
+    get_llm_provider,
+    validate_llm_settings,
+)
+from app.main import create_app
 
 FAKE_KEY = "test-key-not-a-real-key"
 
@@ -269,3 +278,226 @@ class TestOpenAIProvider:
         diagnosis = await provider.diagnose(_context(_oom_evidence()))
         assert "OOMKilled" in diagnosis.reasoning
         assert diagnosis.confidence == 0.0
+
+
+# ── Which endpoint the key is sent to ─────────────────────────────────────────
+
+# Shaped like an OpenRouter key (the prefix is what matters), obviously not one.
+OPENROUTER_STYLE_KEY = "sk-or-not-a-real-key"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+
+def _openai_settings(**overrides: Any) -> Settings:
+    values: dict[str, Any] = {
+        "llm_provider": "openai",
+        "openai_api_key": FAKE_KEY,
+        "openai_model": "test-model",
+        **overrides,
+    }
+    return Settings(**values)
+
+
+def _host(provider: OpenAIProvider) -> str:
+    return str(provider._client.base_url.host)
+
+
+class TestEndpoint:
+    def test_default_endpoint_is_openais_own_api(self) -> None:
+        assert _host(OpenAIProvider(_openai_settings())) == "api.openai.com"
+
+    def test_configured_endpoint_is_used(self) -> None:
+        provider = OpenAIProvider(
+            _openai_settings(openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL)
+        )
+        assert _host(provider) == "openrouter.ai"
+        assert provider._client.base_url.path.rstrip("/") == "/api/v1"
+
+    def test_stray_environment_variable_cannot_redirect_the_key(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The SDK reads OPENAI_BASE_URL from the environment when no address is
+        passed; the provider always passes one."""
+        settings = _openai_settings(openai_base_url="")
+        monkeypatch.setenv("OPENAI_BASE_URL", "https://elsewhere.example/v1")
+        assert _host(OpenAIProvider(settings)) == "api.openai.com"
+
+    @pytest.mark.anyio
+    async def test_request_and_key_go_to_the_configured_endpoint_only(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import httpx
+        import openai
+
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            return httpx.Response(
+                200,
+                json={
+                    "id": "gen-1",
+                    "object": "chat.completion",
+                    "created": 0,
+                    "model": "test-model",
+                    "choices": [
+                        {
+                            "index": 0,
+                            "finish_reason": "stop",
+                            "message": {"role": "assistant", "content": "ok"},
+                        }
+                    ],
+                },
+            )
+
+        real_client = openai.AsyncOpenAI
+
+        def client_on_mock_transport(**kwargs: Any) -> Any:
+            http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            return real_client(**kwargs, http_client=http_client)
+
+        monkeypatch.setattr(openai, "AsyncOpenAI", client_on_mock_transport)
+        provider = OpenAIProvider(
+            _openai_settings(openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL)
+        )
+
+        assert await provider.analyze("hello") == "ok"
+        (request,) = requests
+        assert request.url.host == "openrouter.ai"
+        assert request.url.path == "/api/v1/chat/completions"
+        assert request.headers["authorization"] == f"Bearer {OPENROUTER_STYLE_KEY}"
+
+    def test_endpoint_host_is_logged_but_never_the_key(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("DEBUG"):
+            OpenAIProvider(
+                _openai_settings(
+                    openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL
+                )
+            )
+        assert "endpoint=openrouter.ai" in caplog.text
+        assert OPENROUTER_STYLE_KEY not in caplog.text
+
+
+class TestKeyMatchesEndpoint:
+    """A key is only ever sent to the provider that issued it."""
+
+    def _no_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import openai
+
+        def _must_not_be_built(**_: Any) -> Any:
+            raise AssertionError("no client may be created for a refused configuration")
+
+        monkeypatch.setattr(openai, "AsyncOpenAI", _must_not_be_built)
+
+    def test_openrouter_key_without_openrouter_url_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The easy mistake: the key would go to OpenAI's servers."""
+        self._no_client(monkeypatch)
+        with pytest.raises(ValueError, match="holds an OpenRouter key") as exc_info:
+            OpenAIProvider(_openai_settings(openai_api_key=OPENROUTER_STYLE_KEY))
+        assert OPENROUTER_STYLE_KEY not in str(exc_info.value)
+        assert "OPENAI_BASE_URL=https://openrouter.ai/api/v1" in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://api.openai.com/v1",
+            "https://llm.internal.example/v1",
+            "https://openrouter.ai.elsewhere.example/v1",
+            "https://elsewhere.example/openrouter.ai/v1",
+            "https://notopenrouter.ai/api/v1",
+        ],
+    )
+    def test_openrouter_key_with_any_other_endpoint_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, url: str
+    ) -> None:
+        self._no_client(monkeypatch)
+        settings = _openai_settings(openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=url)
+        with pytest.raises(ValueError, match="holds an OpenRouter key"):
+            OpenAIProvider(settings)
+
+    def test_other_key_with_openrouter_url_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._no_client(monkeypatch)
+        with pytest.raises(ValueError, match="is not an OpenRouter key") as exc_info:
+            OpenAIProvider(_openai_settings(openai_base_url=OPENROUTER_URL))
+        assert FAKE_KEY not in str(exc_info.value)
+
+    @pytest.mark.parametrize(
+        ("key", "url"),
+        [
+            (FAKE_KEY, ""),
+            (FAKE_KEY, "https://api.openai.com/v1"),
+            (FAKE_KEY, "https://llm.internal.example/v1"),
+            (OPENROUTER_STYLE_KEY, OPENROUTER_URL),
+            (OPENROUTER_STYLE_KEY, "https://openrouter.ai/api/v1/"),
+            (OPENROUTER_STYLE_KEY, "https://eu.openrouter.ai/api/v1"),
+        ],
+    )
+    def test_matching_key_and_endpoint_are_accepted(self, key: str, url: str) -> None:
+        provider = OpenAIProvider(_openai_settings(openai_api_key=key, openai_base_url=url))
+        assert isinstance(provider, OpenAIProvider)
+
+    def test_fake_provider_is_never_checked(self) -> None:
+        """LLM_PROVIDER=fake sends nothing anywhere, whatever key is lying around."""
+        settings = Settings(llm_provider="fake", openai_api_key=OPENROUTER_STYLE_KEY)  # type: ignore[arg-type]
+        validate_llm_settings(settings)
+        assert isinstance(get_llm_provider(settings), FakeLLM)
+
+    def test_validation_opens_no_connection_and_builds_no_client(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._no_client(monkeypatch)
+        validate_llm_settings(_openai_settings())
+        validate_llm_settings(
+            _openai_settings(openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL)
+        )
+
+
+class TestStartup:
+    """The application refuses to start instead of failing the first incident."""
+
+    def test_missing_key_stops_the_application(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(update={"llm_provider": "openai"})
+        with (
+            pytest.raises(ValueError, match="OPENAI_API_KEY must be set"),
+            TestClient(create_app(settings)),
+        ):
+            pass  # pragma: no cover - startup must fail before this line
+
+    def test_openrouter_key_without_its_url_stops_the_application(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(
+            update={"llm_provider": "openai", "openai_api_key": SecretStr(OPENROUTER_STYLE_KEY)}
+        )
+        with (
+            pytest.raises(ValueError, match="holds an OpenRouter key"),
+            TestClient(create_app(settings)),
+        ):
+            pass  # pragma: no cover - startup must fail before this line
+
+    def test_openrouter_settings_start_and_report_no_key(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(
+            update={
+                "llm_provider": "openai",
+                "openai_api_key": SecretStr(OPENROUTER_STYLE_KEY),
+                "openai_base_url": OPENROUTER_URL,
+                "openai_model": "openai/gpt-4o-mini",
+            }
+        )
+        with TestClient(create_app(settings)) as started:
+            health = started.get("/api/v1/health")
+        assert health.status_code == 200
+        assert health.json()["llmProvider"] == "openai"
+        assert OPENROUTER_STYLE_KEY not in health.text
+
+    def test_default_settings_start_without_any_key(self, client: TestClient) -> None:
+        assert client.get("/api/v1/health").json()["llmProvider"] == "fake"

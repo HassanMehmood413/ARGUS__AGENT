@@ -69,7 +69,18 @@ class Settings(BaseSettings):
     """
 
     openai_model: str = "gpt-4o-mini"
-    """OpenAI model name, used only when llm_provider='openai'."""
+    """Model name, used only when llm_provider='openai'.
+
+    With OpenRouter the name carries the vendor, for example 'openai/gpt-4o-mini'.
+    """
+
+    openai_base_url: str = ""
+    """Base URL of the OpenAI-compatible API the key is sent to.
+
+    Empty (the default) means OpenAI's own API.  For OpenRouter:
+    'https://openrouter.ai/api/v1'.  The key is sent to this endpoint and to no
+    other, and only over https.
+    """
 
     # ── Agent routing ─────────────────────────────────────────────────────────
 
@@ -203,6 +214,17 @@ class Settings(BaseSettings):
                 f"llm_provider must be one of {sorted(VALID_LLM_PROVIDERS)}, got '{v}'"
             )
         return provider
+
+    @field_validator("openai_base_url")
+    @classmethod
+    def _openai_base_url_valid(cls, v: str) -> str:
+        url = v.strip().rstrip("/")
+        if url and not url.startswith("https://"):
+            raise ValueError(
+                "openai_base_url must be empty (OpenAI's own API) or start with https://; "
+                "an API key is never sent over an unencrypted connection"
+            )
+        return url
 
     @field_validator("kubernetes_mode")
     @classmethod

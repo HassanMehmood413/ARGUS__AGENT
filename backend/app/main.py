@@ -19,6 +19,7 @@ from app.api.webhooks import router as webhooks_router
 from app.config import Settings, get_settings
 from app.db.session import init_db
 from app.integrations.clients import build_clients
+from app.integrations.llm import validate_llm_settings
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Fails here, before any request is served, if the database file was
         # created by a different schema version.
         init_db(resolved)
+        # A missing API key, or a key that does not belong to the configured
+        # endpoint, stops the application here, before any request is served
+        # and before the key can be sent anywhere.
+        validate_llm_settings(resolved)
         # One set of cluster clients for the whole application.  In real mode
         # this loads the cluster credentials and fails here if there are none.
         app.state.clients = build_clients(resolved)

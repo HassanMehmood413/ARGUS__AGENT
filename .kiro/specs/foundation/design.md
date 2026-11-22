@@ -534,15 +534,24 @@ FakeLLM
                  known pattern, 0.0 for an unknown one)
 
 OpenAIProvider
-  └── calls: openai.AsyncOpenAI().chat.completions.create(...)
-  └── model: gpt-4o-mini (default, overridable via OPENAI_MODEL env var)
+  └── calls: openai.AsyncOpenAI(api_key, base_url).chat.completions.create(...)
+  └── endpoint: OPENAI_BASE_URL; empty means https://api.openai.com/v1;
+                https://openrouter.ai/api/v1 for OpenRouter. Always passed explicitly.
+  └── model: gpt-4o-mini (default, overridable via OPENAI_MODEL env var;
+             with OpenRouter named like openai/gpt-4o-mini)
   └── diagnose: the default above until Phase 3 adds structured output
 ```
 
-`get_llm_provider(settings)` raises `ValueError` if `LLM_PROVIDER=openai` and
-`OPENAI_API_KEY` is not set, so misconfiguration fails fast at startup.
+`validate_llm_settings(settings)` runs once at startup and in the provider's
+constructor. With `LLM_PROVIDER=openai` it raises `ValueError` when `OPENAI_API_KEY` is
+not set, and when the key and the endpoint do not belong together
+(`check_key_matches_endpoint`): a key that starts with `sk-or-` only with an endpoint on
+`openrouter.ai`, and such an endpoint only with a key of that form. The check needs no
+network and builds no client, so a key in the wrong place is never sent anywhere. The
+log line of the provider names the model and the host of the endpoint.
 
 The API key is a `SecretStr`: it is masked in `repr()`, logs and serialised settings.
+No error message contains any part of it.
 
 ### Kubernetes client
 

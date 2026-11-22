@@ -3,8 +3,14 @@
 Defines:
     LLMProvider   — abstract base class all implementations must satisfy.
     FakeLLM       — deterministic stub, no network call, safe for tests.
-    OpenAIProvider — calls OpenAI chat completions; only instantiated when
+    OpenAIProvider — calls the chat completions API of OpenAI or of an
+                     OpenAI-compatible endpoint such as OpenRouter
+                     (OPENAI_BASE_URL); only instantiated when
                      LLM_PROVIDER=openai and OPENAI_API_KEY is set.
+
+The API key is sent to the configured endpoint and to no other; a key and an
+endpoint that do not belong together are refused before any request is made
+(``check_key_matches_endpoint``).
 
 Usage:
     from app.integrations.llm import get_llm_provider
@@ -18,6 +24,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from urllib.parse import urlsplit
 
 from app.agents.diagnosis import Diagnosis, IncidentContext, parse_confidence, render_prompt
 from app.agents.patterns import diagnose_from_patterns
@@ -85,28 +92,102 @@ class FakeLLM(LLMProvider):
         return diagnose_from_patterns(context)
 
 
-class OpenAIProvider(LLMProvider):
-    """Calls the OpenAI chat completions API.
+OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
+"""Where the key goes when OPENAI_BASE_URL is empty."""
 
-    Only instantiated when LLM_PROVIDER=openai.  Raises ValueError at
-    construction time if OPENAI_API_KEY is not set, so misconfiguration
-    fails fast at startup rather than at the first analysis call.
+_OPENROUTER_HOST = "openrouter.ai"
+_OPENROUTER_KEY_PREFIX = "sk-or-"
+
+
+def _endpoint_host(base_url: str) -> str:
+    return (urlsplit(base_url).hostname or "").lower()
+
+
+def _is_openrouter(host: str) -> bool:
+    return host == _OPENROUTER_HOST or host.endswith("." + _OPENROUTER_HOST)
+
+
+def check_key_matches_endpoint(api_key: str, base_url: str) -> None:
+    """Refuse a key and an endpoint that do not belong together.
+
+    An API key must only ever be sent to the provider that issued it.  The one
+    mistake this catches is easy to make: an OpenRouter key stored as
+    ``OPENAI_API_KEY`` while ``OPENAI_BASE_URL`` is empty would be sent to
+    OpenAI's servers.  OpenRouter keys are recognisable by their prefix, so a
+    key of that form is accepted only for OpenRouter's endpoint, and
+    OpenRouter's endpoint only with a key of that form.
+
+    Raises ValueError.  The message names the two settings and never contains
+    any part of the key.
+    """
+    endpoint_is_openrouter = _is_openrouter(_endpoint_host(base_url))
+    key_is_openrouter = api_key.startswith(_OPENROUTER_KEY_PREFIX)
+    if key_is_openrouter and not endpoint_is_openrouter:
+        raise ValueError(
+            "OPENAI_API_KEY holds an OpenRouter key, but OPENAI_BASE_URL does not point "
+            "at OpenRouter. Refusing to continue: the key would be sent to another "
+            "provider. Set OPENAI_BASE_URL=https://openrouter.ai/api/v1."
+        )
+    if endpoint_is_openrouter and not key_is_openrouter:
+        raise ValueError(
+            "OPENAI_BASE_URL points at OpenRouter, but OPENAI_API_KEY is not an "
+            "OpenRouter key. Refusing to continue: the key would be sent to another "
+            "provider. Use an OpenRouter key, or clear OPENAI_BASE_URL."
+        )
+
+
+def validate_llm_settings(settings: Settings) -> None:
+    """Check the LLM settings without creating a client or opening a connection.
+
+    Called once at startup, so that a missing key, or a key that does not
+    belong to the configured endpoint, stops the application before it serves
+    a request instead of failing the first incident.  Does nothing for
+    ``LLM_PROVIDER=fake``.
+
+    Raises ValueError.
+    """
+    if settings.llm_provider.lower() != "openai":
+        return
+    api_key = settings.openai_api_key.get_secret_value()
+    if not api_key:
+        raise ValueError(
+            "OPENAI_API_KEY must be set when LLM_PROVIDER=openai. "
+            "Set it in the environment or .env file."
+        )
+    check_key_matches_endpoint(api_key, settings.openai_base_url or OPENAI_DEFAULT_BASE_URL)
+
+
+class OpenAIProvider(LLMProvider):
+    """Calls the chat completions API of OpenAI or of an OpenAI-compatible endpoint.
+
+    Only instantiated when LLM_PROVIDER=openai.  The endpoint is
+    ``OPENAI_BASE_URL``; empty means OpenAI's own API.  With
+    ``https://openrouter.ai/api/v1`` the same code talks to OpenRouter.
+
+    Raises ValueError at construction time if OPENAI_API_KEY is not set or does
+    not belong to the endpoint, so misconfiguration never reaches the network.
     """
 
     def __init__(self, settings: Settings) -> None:
+        validate_llm_settings(settings)
         api_key = settings.openai_api_key.get_secret_value()
-        if not api_key:
-            raise ValueError(
-                "OPENAI_API_KEY must be set when LLM_PROVIDER=openai. "
-                "Set it in the environment or .env file."
-            )
+        # Always passed explicitly.  Left out, the SDK would take the address
+        # from the OPENAI_BASE_URL environment variable on its own, and a stray
+        # variable could redirect the key.
+        base_url = settings.openai_base_url or OPENAI_DEFAULT_BASE_URL
+
         # Import lazily so the openai package is only loaded when actually used.
         import openai  # noqa: PLC0415
 
         # The key is handed to the client and never logged or stored elsewhere.
-        self._client = openai.AsyncOpenAI(api_key=api_key)
+        self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
         self._model = settings.openai_model
-        logger.info("OpenAIProvider initialised with model=%s", self._model)
+        # Only the host: a URL can carry credentials.
+        logger.info(
+            "OpenAIProvider initialised with model=%s endpoint=%s",
+            self._model,
+            _endpoint_host(base_url),
+        )
 
     async def analyze(self, prompt: str) -> str:
         logger.debug("OpenAIProvider.analyze called, model=%s", self._model)

@@ -218,6 +218,28 @@ class TestClusterSettings:
         assert "do-not-print-me" not in s.model_dump_json()
 
 
+class TestOpenAIBaseUrl:
+    """OPENAI_BASE_URL: where the API key is sent."""
+
+    def test_default_is_empty_which_means_openais_own_api(self) -> None:
+        assert Settings().openai_base_url == ""
+
+    def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_BASE_URL", " https://openrouter.ai/api/v1/ ")
+        assert Settings().openai_base_url == "https://openrouter.ai/api/v1"
+
+    @pytest.mark.parametrize(
+        "url", ["http://openrouter.ai/api/v1", "openrouter.ai/api/v1", "ftp://x", "localhost:11434"]
+    )
+    def test_anything_but_https_is_rejected(self, url: str) -> None:
+        """An API key is never sent over an unencrypted connection."""
+        with pytest.raises(ValueError, match="openai_base_url"):
+            Settings(openai_base_url=url)
+
+    def test_blank_counts_as_empty(self) -> None:
+        assert Settings(openai_base_url="   ").openai_base_url == ""
+
+
 class TestCsvParsing:
     def test_watched_namespaces_csv(self) -> None:
         s = Settings(watched_namespaces="default,prod,staging")  # type: ignore[arg-type]
