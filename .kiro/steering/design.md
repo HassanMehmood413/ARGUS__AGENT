@@ -13,6 +13,7 @@ Clarity first: every spooky element must explain system state.
 - --blood: #EF4444 (broken, critical)
 - --seal-gold: #FACC15 (awaiting approval)
 - --argus-violet: #A78BFA (Argus and AI actions)
+- --frost-blue: #60A5FA (not responding)
 All text must meet WCAG AA contrast on --bg-night and --bg-crypt.
 
 ## Typography (Google Fonts)
@@ -31,7 +32,10 @@ All text must meet WCAG AA contrast on --bg-night and --bg-crypt.
 | failed / escalated | restless red spirit | Needs a human |
 | crash loop | undead rising | Crash loop |
 | out of memory | zombie hand | Out of memory |
+| not responding | grave covered in frost, candle flame frozen mid-flicker | Not responding |
 Every state always shows its plain label and an icon. Never rely on color alone.
+The icon of "not responding" is a snowflake. The state is used when the container is
+running but its readiness check fails (frozen-specter).
 
 ## Motion
 - UI feedback 150-300 ms; storytelling 600-1200 ms; ease-out.

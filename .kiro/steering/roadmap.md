@@ -267,8 +267,12 @@ Goal: approved fixes really change the cluster, and Argus checks that they worke
   including who approved and when. The app has no user accounts: the approver's name
   is typed with the decision (demo-grade identity, documented as such).
 - P4-T07 [Kiro manifest, Claude review] RBAC for Argus: get/list/watch pods, pods/log,
-  events and replicasets; get/patch deployments; only in watched namespaces (Role and
-  RoleBinding, not ClusterRole); no delete.
+  events and replicasets; get/patch deployments; no delete. The permissions are
+  defined once, in a ClusterRole "argus-agent", and there is NO ClusterRoleBinding.
+  They take effect only in a namespace that has a RoleBinding to that ClusterRole for
+  the ServiceAccount "argus-agent" of namespace "argus" (install step 3 in P6-T03), so
+  Argus can never act outside the watched namespaces. A namespace is watched when both
+  hold: it is in WATCHED_NAMESPACES and it has the RoleBinding.
 - P4-T08 [Claude] Notifications: when an incident needs approval, is escalated or
   fails, send a message to `NOTIFY_SLACK_WEBHOOK_URL` (Slack incoming webhook) and/or
   `NOTIFY_WEBHOOK_URL` (generic JSON). Include app name, root cause, risk level and a
@@ -307,10 +311,11 @@ the visual and the plain label.
 - P5-T01 [Kiro] Graveyard view: one grave per watched deployment. States: healthy
   (calm, candle lit), investigating (Argus's eyes open on it), awaiting approval
   (glowing seal), fixing (ritual animation), resolved (peaceful), failed/escalated
-  (restless spirit). Crash loop = undead rising, OOM = zombie. Fog density = severity.
-  frozen-specter (P3-T08) adds a state the others do not have: running but not
-  responding. It needs a visual and a plain label in the state language of design.md
-  before this task draws it.
+  (restless spirit). Crash loop = undead rising, OOM = zombie, not responding = grave
+  covered in frost with the candle flame frozen mid-flicker (snowflake icon, label
+  "Not responding", color --frost-blue). "Not responding" is shown when the container
+  is running but its readiness check fails, as with frozen-specter (P3-T08). Fog
+  density = severity.
 - P5-T02 [Kiro] Every spooky state also has a plain-language label and an icon; a
   legend is always visible; never rely on color alone; WCAG AA contrast; keyboard
   accessible; animations respect prefers-reduced-motion.
@@ -321,7 +326,10 @@ the visual and the plain label.
 - P5-T04 [Kiro UI, Claude backend] Summoning Circle page (setup and status): live
   checks for Kubernetes, Prometheus and the LLM; DRY_RUN banner; watched namespaces and
   apps; copy button for the Alertmanager config snippet. `/api/v1/health` gains
-  component statuses.
+  component statuses. The snippet is what install step 4 (P6-T03) tells the user to
+  copy: it shows where the bearer token goes with a placeholder, never the value of
+  WEBHOOK_TOKEN. The Kubernetes check reports each watched namespace separately, so a
+  namespace that is listed but has no RoleBinding (install step 3) is visible.
 - P5-T05 [Kiro UI, Claude backend] Chaos panel ("Summon chaos"), only when
   `DEMO_MODE=true`: buttons that break memory-zombie, crash-wraith or cursed-release on
   demand. (frozen-specter needs no button: it freezes by itself a few minutes after
@@ -343,12 +351,16 @@ the visual and the plain label.
   4. Real product: a screen recording of the actual dashboard.
   5. Install: a copy button for the kubectl command, a "Download install.yaml" button
      linking to the latest GitHub Release asset, and the 5 user steps:
-     1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY.
+     1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY,
+        ACCESS_CODE and WEBHOOK_TOKEN (generate the last two as long random strings).
      2. `kubectl apply -f <latest release install.yaml URL>`
-     3. Set WATCHED_NAMESPACES in the ConfigMap to the namespaces Argus may watch.
+     3. For each namespace Argus may watch, grant access with:
+        `kubectl create rolebinding argus-agent -n <namespace> --clusterrole=argus-agent --serviceaccount=argus:argus-agent`
+        and add the namespace to WATCHED_NAMESPACES in the ConfigMap.
      4. Copy the Alertmanager webhook snippet from the Summoning Circle page into
         their Alertmanager config.
-     5. Open the dashboard. Argus starts in dry-run; switch DRY_RUN=false when ready.
+     5. Open the dashboard. Argus starts in dry-run. To allow real fixes, make sure
+        ACCESS_CODE is set, then set DRY_RUN=false.
   6. Why it's safe: 4 actions only, no deletes, dry-run first, human approval for risky
      fixes.
   7. Built with Kiro: specs, steering, hooks, property-based tests.
@@ -387,30 +399,34 @@ Tag: `phase-5-haunted-ui`
   files, docker-compose for local use. SQLite in WAL mode with a busy timeout. (First
   version built in P4-T09.)
 - P6-T03 [Kiro] Deploy manifests in deploy/: Argus Deployment, Service, ConfigMap,
-  Secret template and the RBAC from P4-T07. (First version built in P4-T09.) Also
+  a Secret template (an example to fill in; it is not part of `install.yaml`) and the
+  RBAC from P4-T07. (First version built in P4-T09.) Also
   published as one `install.yaml` attached to a GitHub Release: the landing page
   (P5-T08, section 5) links to the latest release asset and shows the `kubectl apply`
   command for it together with the five steps a user follows:
-  1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY.
+  1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY,
+     ACCESS_CODE and WEBHOOK_TOKEN (generate the last two as long random strings).
   2. `kubectl apply -f <latest release install.yaml URL>`
-  3. Set WATCHED_NAMESPACES in the ConfigMap to the namespaces Argus may watch.
+  3. For each namespace Argus may watch, grant access with:
+     `kubectl create rolebinding argus-agent -n <namespace> --clusterrole=argus-agent --serviceaccount=argus:argus-agent`
+     and add the namespace to WATCHED_NAMESPACES in the ConfigMap.
   4. Copy the Alertmanager webhook snippet from the Summoning Circle page into their
      Alertmanager config.
-  5. Open the dashboard. Argus starts in dry-run; switch DRY_RUN=false when ready.
+  5. Open the dashboard. Argus starts in dry-run. To allow real fixes, make sure
+     ACCESS_CODE is set, then set DRY_RUN=false.
+
+  What `install.yaml` contains, so that the steps are true:
+  - A ClusterRole "argus-agent" with the permissions of P4-T07 and NO
+    ClusterRoleBinding. Access is granted only through the per-namespace RoleBindings
+    of step 3, so Argus can never act outside watched namespaces.
+  - The ServiceAccount "argus-agent" in namespace "argus", which the Deployment runs
+    as and the RoleBindings name.
+  - The Deployment reads the secret "argus-secrets"; the manifest does not create it,
+    so no key is ever in a file.
+  - `DRY_RUN=true` in the ConfigMap.
 
   The manifests are done when these five steps, followed exactly on a fresh cluster,
-  give a working Argus. Three things in the steps depend on rules made elsewhere, and
-  the manifests have to make them work:
-  - Step 1: `install.yaml` reads the secret "argus-secrets" and does not create it, so
-    no key is ever in a file. Besides OPENAI_API_KEY the secret must be able to carry
-    ACCESS_CODE and WEBHOOK_TOKEN.
-  - Step 3: the RBAC of P4-T07 is a Role and RoleBinding in each watched namespace,
-    not a ClusterRole. Setting WATCHED_NAMESPACES alone gives Argus no permission
-    there; the manifests must make granting it one obvious command per namespace, and
-    step 3 must say so.
-  - Step 5: with DRY_RUN=false Argus refuses to start without ACCESS_CODE (tech.md,
-    P4-T10). Switching dry-run off therefore means setting ACCESS_CODE in the secret
-    first, and the step must say so.
+  give a working Argus.
 - P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
   kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
   `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
