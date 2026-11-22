@@ -274,13 +274,27 @@ the visual and the plain label.
   default. No copyrighted audio and no third-party characters or logos anywhere.
 - P5-T07 [Kiro] Frontend tests with Vitest and Testing Library for the main components.
 - P5-T08 [Kiro] Landing page, static version (required). A public page that explains
-  Argus to a first-time visitor, built with design.md: the eye as the main motif, what
-  problem Argus solves, how it works in five steps (Detect, Investigate, Diagnose,
-  Approve, Fix and verify), the safety model, and a way into the live dashboard and the
-  repository. It includes a "real product" section with a screen recording of the
-  dashboard, so a visitor sees the actual product and not a mock-up. All content is
-  HTML and CSS; no 3D. It uses the state language of design.md wherever it shows a
-  state, with the plain label and an icon.
+  Argus to a first-time visitor, built with design.md. All content is HTML and CSS; no
+  3D. Wherever it shows a state it uses the state language of design.md, with the plain
+  label and an icon. Sections, in this order:
+  1. Hero: haunted graveyard visual, the one-line promise "Your AI on-call engineer for
+     Kubernetes. Sleep through the 3 AM crash.", and the buttons "Open live demo" and
+     "Install".
+  2. The problem: the 3 AM page and 30 minutes of manual work, in a few words.
+  3. How it works: Monitor, Analyze, Approve, Fix, Verify.
+  4. Real product: a screen recording of the actual dashboard.
+  5. Install: a copy button for the kubectl command, a "Download install.yaml" button
+     linking to the latest GitHub Release asset, and the 5 user steps.
+  6. Why it's safe: 4 actions only, no deletes, dry-run first, human approval for risky
+     fixes.
+  7. Built with Kiro: specs, steering, hooks, property-based tests.
+  8. Footer: GitHub repo, MIT license, team.
+
+  The page needs things other tasks deliver: the live demo URL (P6-T04) for "Open live
+  demo"; the install manifest as a GitHub Release asset (P6-T03) for section 5; the
+  finished dashboard for the recording in section 4. Everything the page says must be
+  true of the product on the day it goes live (for example "Verify" exists from
+  Phase 4 on).
 - P5-T09 [Kiro] (optional) 3D hero and scroll story with React Three Fiber, added on
   top of P5-T08: an isometric haunted cluster (server blocks as tombstones, pods as
   glowing crystals, drifting fog), Argus's eye follows the cursor, and a pinned scroll
@@ -307,7 +321,10 @@ Tag: `phase-5-haunted-ui`
   files, docker-compose for local use. SQLite in WAL mode with a busy timeout. (First
   version built in P4-T09.)
 - P6-T03 [Kiro] Deploy manifests in deploy/: Argus Deployment, Service, ConfigMap,
-  Secret template and the RBAC from P4-T07. (First version built in P4-T09.)
+  Secret template and the RBAC from P4-T07. (First version built in P4-T09.) Also
+  published as one `install.yaml` attached to a GitHub Release: the landing page
+  (P5-T08, section 5) links to the latest release asset and shows the `kubectl apply`
+  command for it together with the five steps a user follows.
 - P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
   kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
   `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
