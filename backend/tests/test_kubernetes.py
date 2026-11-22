@@ -5,7 +5,8 @@ Covers:
 - Namespace guard blocks reads for any namespace outside WATCHED_NAMESPACES.
 - Namespace guard blocks writes for any namespace outside WATCHED_NAMESPACES.
 - Write stubs raise DryRunError (last-resort backstop) when DRY_RUN=true.
-- Write stubs succeed (return a dict) when DRY_RUN=false and namespace is watched.
+- Write stubs raise NotImplementedError ("real writes arrive in Phase 4") when
+  DRY_RUN=false and the namespace is watched — they never report a fake success.
 
 Hypothesis property test:
 - For ANY namespace string not in WATCHED_NAMESPACES, every read method and
@@ -16,8 +17,11 @@ These tests do not touch the database.
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
-from hypothesis import given, settings as h_settings
+from hypothesis import given
+from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
 from app.config import Settings
@@ -99,6 +103,35 @@ class TestReadMethods:
         for ns in WATCHED:
             pods = await client_dry.list_pods(ns)
             assert isinstance(pods, list)
+
+    @pytest.mark.anyio
+    async def test_list_pods_reports_requested_namespace(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        for ns in WATCHED:
+            pods = await client_dry.list_pods(ns)
+            assert {p.namespace for p in pods} == {ns}
+
+    @pytest.mark.anyio
+    async def test_fake_data_cannot_be_corrupted_by_callers(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        """Each call returns fresh containers, so one caller cannot affect the next."""
+        pods = await client_dry.list_pods("default")
+        pods[0].labels["app"] = "tampered"
+        pods.clear()
+        events = await client_dry.get_events("default")
+        events.clear()
+
+        fresh_pods = await client_dry.list_pods("default")
+        assert fresh_pods[0].labels["app"] == "ghost-app"
+        assert len(await client_dry.get_events("default")) >= 1
+
+    @pytest.mark.anyio
+    async def test_pod_info_is_immutable(self, client_dry: KubernetesClient) -> None:
+        pod = (await client_dry.list_pods("default"))[0]
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            pod.phase = "Running"  # type: ignore[misc]
 
 
 # ── Namespace guard — reads ───────────────────────────────────────────────────
@@ -193,12 +226,70 @@ class TestDryRunBackstop:
                 "ghost-app", "default", "app", "512Mi"
             )
 
+
+# ── DRY_RUN=false — real writes are not implemented yet ───────────────────────
+
+
+class TestLiveWritesNotImplemented:
+    """With DRY_RUN=false the stubs must refuse loudly, never fake a success."""
+
+    MESSAGE = "real writes arrive in Phase 4"
+
     @pytest.mark.anyio
-    async def test_writes_succeed_when_live(self, client_live: KubernetesClient) -> None:
-        """With DRY_RUN=false writes return a dict, not an exception."""
-        result = await client_live.restart_deployment("ghost-app", "default")
-        assert isinstance(result, dict)
-        assert result.get("status") is not None
+    async def test_restart_live_raises_not_implemented(
+        self, client_live: KubernetesClient
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+            await client_live.restart_deployment("ghost-app", "default")
+        assert "restart_deployment" in str(exc_info.value)
+
+    @pytest.mark.anyio
+    async def test_rollback_live_raises_not_implemented(
+        self, client_live: KubernetesClient
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+            await client_live.rollback_deployment("ghost-app", "default")
+        assert "rollback_deployment" in str(exc_info.value)
+
+    @pytest.mark.anyio
+    async def test_scale_live_raises_not_implemented(
+        self, client_live: KubernetesClient
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+            await client_live.scale_deployment("ghost-app", "default", replicas=2)
+        assert "scale_deployment" in str(exc_info.value)
+
+    @pytest.mark.anyio
+    async def test_set_memory_limit_live_raises_not_implemented(
+        self, client_live: KubernetesClient
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+            await client_live.set_memory_limit("ghost-app", "default", "app", "512Mi")
+        assert "set_memory_limit" in str(exc_info.value)
+
+    @pytest.mark.anyio
+    async def test_live_refusal_applies_in_every_watched_namespace(
+        self, client_live: KubernetesClient
+    ) -> None:
+        for ns in WATCHED:
+            with pytest.raises(NotImplementedError, match=self.MESSAGE):
+                await client_live.restart_deployment("ghost-app", ns)
+
+    @pytest.mark.anyio
+    async def test_namespace_guard_checked_before_not_implemented(
+        self, client_live: KubernetesClient
+    ) -> None:
+        """An unwatched namespace is refused as such, not as 'not implemented'."""
+        with pytest.raises(NamespaceNotWatchedError):
+            await client_live.scale_deployment("ghost-app", "prod", replicas=2)
+
+    @pytest.mark.anyio
+    async def test_dry_run_backstop_checked_before_not_implemented(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        """DRY_RUN=true still raises DryRunError, not NotImplementedError."""
+        with pytest.raises(DryRunError):
+            await client_dry.set_memory_limit("ghost-app", "default", "app", "512Mi")
 
 
 # ── Hypothesis: namespace guard applies to any unwatched namespace ─────────────
@@ -206,7 +297,7 @@ class TestDryRunBackstop:
 
 # Strategy: any string that is NOT in WATCHED.
 _unwatched_namespaces = st.text(
-    alphabet=st.characters(whitelist_categories=("Ll", "Lu", "Nd"), whitelist_characters="-"),
+    alphabet=st.characters(categories=("Ll", "Lu", "Nd"), include_characters="-"),
     min_size=1,
 ).filter(lambda ns: ns not in WATCHED and ns.strip() != "")
 

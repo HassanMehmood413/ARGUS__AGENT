@@ -6,17 +6,34 @@ configuration (DRY_RUN=true, FakeLLM, SQLite in the working directory).
 
 from __future__ import annotations
 
+import json
 from typing import Annotated
 
-from pydantic import field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+VALID_RISK_LEVELS: frozenset[str] = frozenset({"low", "medium", "high"})
+"""Risk levels an action may carry."""
+
+AUTO_APPROVABLE_RISK_LEVELS: frozenset[str] = frozenset({"low"})
+"""Risk levels that configuration is allowed to auto-approve.
+
+Steering safety rule: any action with risk "medium" or "high" must require
+human approval.  This set is deliberately not configurable.
+"""
+
+VALID_LLM_PROVIDERS: frozenset[str] = frozenset({"fake", "openai"})
+"""LLM backends that `get_llm_provider` knows how to build."""
 
 
 class Settings(BaseSettings):
     """Central configuration for Argus Agent.
 
-    Every value can be overridden via environment variable (case-insensitive).
-    Lists are accepted as comma-separated strings: e.g. WATCHED_NAMESPACES=default,prod
+    Every value can be overridden via environment variable (case-insensitive)
+    or a `.env` file in the working directory.
+
+    List settings accept a comma-separated string (``WATCHED_NAMESPACES=default,prod``)
+    or a JSON array (``WATCHED_NAMESPACES=["default","prod"]``).
     """
 
     model_config = SettingsConfigDict(
@@ -32,7 +49,9 @@ class Settings(BaseSettings):
     dry_run: bool = True
     """When True no Kubernetes write API is ever called."""
 
-    watched_namespaces: list[str] = ["default"]
+    # NoDecode: pydantic-settings would otherwise JSON-decode list fields before
+    # our validator runs, which rejects plain comma-separated values.
+    watched_namespaces: Annotated[list[str], NoDecode] = ["default"]
     """Argus only reads and acts on pods in these namespaces."""
 
     # ── LLM ───────────────────────────────────────────────────────────────────
@@ -40,8 +59,11 @@ class Settings(BaseSettings):
     llm_provider: str = "fake"
     """Which LLM backend to use: 'fake' or 'openai'."""
 
-    openai_api_key: str = ""
-    """OpenAI API key. Required only when llm_provider='openai'. Never logged."""
+    openai_api_key: SecretStr = SecretStr("")
+    """OpenAI API key. Required only when llm_provider='openai'.
+
+    Stored as SecretStr so it is masked in repr(), logs and serialised output.
+    """
 
     openai_model: str = "gpt-4o-mini"
     """OpenAI model name, used only when llm_provider='openai'."""
@@ -51,8 +73,13 @@ class Settings(BaseSettings):
     confidence_threshold: float = 0.8
     """Minimum LLM confidence score to allow auto-approval."""
 
-    auto_approve_risk_levels: list[str] = ["low"]
-    """Risk levels that may be auto-approved when confidence is sufficient."""
+    auto_approve_risk_levels: Annotated[list[str], NoDecode] = ["low"]
+    """Risk levels that may be auto-approved when confidence is sufficient.
+
+    Only ``["low"]`` (the default) or ``[]`` (every fix needs approval) are
+    accepted.  Settings fail to load if "medium" or "high" is present, so the
+    human-approval safety rule can never be switched off by configuration.
+    """
 
     # ── Integrations ──────────────────────────────────────────────────────────
 
@@ -68,11 +95,34 @@ class Settings(BaseSettings):
 
     @field_validator("watched_namespaces", "auto_approve_risk_levels", mode="before")
     @classmethod
-    def _split_csv(cls, v: object) -> object:
-        """Accept comma-separated strings from env vars."""
+    def _parse_list(cls, v: object) -> object:
+        """Accept a comma-separated string or a JSON array from env vars."""
         if isinstance(v, str):
-            return [item.strip() for item in v.split(",") if item.strip()]
+            text = v.strip()
+            if text.startswith("["):
+                return json.loads(text)
+            return [item.strip() for item in text.split(",") if item.strip()]
         return v
+
+    @field_validator("auto_approve_risk_levels")
+    @classmethod
+    def _risk_levels_valid(cls, v: list[str]) -> list[str]:
+        levels = [level.strip().lower() for level in v]
+        unknown = sorted(set(levels) - VALID_RISK_LEVELS)
+        if unknown:
+            raise ValueError(
+                f"auto_approve_risk_levels contains unknown risk levels {unknown}; "
+                f"known risk levels: {sorted(VALID_RISK_LEVELS)}"
+            )
+        forbidden = sorted(set(levels) - AUTO_APPROVABLE_RISK_LEVELS)
+        if forbidden:
+            raise ValueError(
+                f"auto_approve_risk_levels must not contain {forbidden}: actions with "
+                "medium or high risk always require human approval. "
+                f"Allowed values: {sorted(AUTO_APPROVABLE_RISK_LEVELS)} or an empty list."
+            )
+        # Drop duplicates while keeping order.
+        return list(dict.fromkeys(levels))
 
     @field_validator("confidence_threshold")
     @classmethod
@@ -84,10 +134,12 @@ class Settings(BaseSettings):
     @field_validator("llm_provider")
     @classmethod
     def _llm_provider_valid(cls, v: str) -> str:
-        allowed = {"fake", "openai"}
-        if v not in allowed:
-            raise ValueError(f"llm_provider must be one of {allowed}, got '{v}'")
-        return v
+        provider = v.strip().lower()
+        if provider not in VALID_LLM_PROVIDERS:
+            raise ValueError(
+                f"llm_provider must be one of {sorted(VALID_LLM_PROVIDERS)}, got '{v}'"
+            )
+        return provider
 
 
 def get_settings() -> Settings:

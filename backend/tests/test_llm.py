@@ -11,17 +11,51 @@ Covers:
 - OpenAIProvider raises ValueError at construction time (not at analyze()) when
   the API key is missing.
 - get_llm_provider raises ValueError for an unknown provider name (defensive).
+- get_llm_provider(settings) returns OpenAIProvider when a key is configured.
+- OpenAIProvider.analyze() sends the prompt and configured model to the chat
+  completions API and returns the reply text (API client replaced by a stub).
 
-No tests instantiate OpenAIProvider with a real key or make any network calls.
-These tests do not touch the database; they use default_settings.
+No test uses a real API key or makes a network call: constructing the OpenAI
+client is offline, and the client is swapped for a stub before analyze() runs.
+These tests do not touch the database.
 """
 
 from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from app.config import Settings
 from app.integrations.llm import FakeLLM, LLMProvider, OpenAIProvider, get_llm_provider
+
+FAKE_KEY = "sk-test-not-a-real-key"
+
+
+class _StubCompletions:
+    """Stands in for `client.chat.completions`; records calls, returns canned text."""
+
+    def __init__(self, content: str | None) -> None:
+        self._content = content
+        self.calls: list[dict[str, Any]] = []
+
+    async def create(self, **kwargs: Any) -> SimpleNamespace:
+        self.calls.append(kwargs)
+        message = SimpleNamespace(content=self._content)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+def _openai_provider_with_stub(content: str | None) -> tuple[OpenAIProvider, _StubCompletions]:
+    settings = Settings(
+        llm_provider="openai",
+        openai_api_key=FAKE_KEY,  # type: ignore[arg-type]
+        openai_model="test-model",
+    )
+    provider = OpenAIProvider(settings)
+    stub = _StubCompletions(content)
+    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=stub))  # type: ignore[assignment]
+    return provider, stub
 
 
 class TestFakeLLM:
@@ -100,3 +134,62 @@ class TestGetLLMProvider:
         object.__setattr__(s, "llm_provider", "anthropic")  # force unknown value
         with pytest.raises(ValueError, match="Unknown llm_provider"):
             get_llm_provider(s)
+
+    def test_openai_provider_returned_when_key_is_set(self) -> None:
+        s = Settings(llm_provider="openai", openai_api_key=FAKE_KEY)  # type: ignore[arg-type]
+        provider = get_llm_provider(s)
+        assert isinstance(provider, OpenAIProvider)
+
+    def test_fake_provider_ignores_a_configured_key(self) -> None:
+        """LLM_PROVIDER=fake never builds the OpenAI provider, even with a key set."""
+        s = Settings(llm_provider="fake", openai_api_key=FAKE_KEY)  # type: ignore[arg-type]
+        assert isinstance(get_llm_provider(s), FakeLLM)
+
+
+class TestOpenAIProvider:
+    def test_is_llm_provider_subclass(self) -> None:
+        assert issubclass(OpenAIProvider, LLMProvider)
+
+    @pytest.mark.anyio
+    async def test_analyze_returns_reply_text(self) -> None:
+        provider, _ = _openai_provider_with_stub("root cause: missing env var")
+        assert await provider.analyze("pod logs here") == "root cause: missing env var"
+
+    @pytest.mark.anyio
+    async def test_analyze_sends_prompt_and_configured_model(self) -> None:
+        provider, stub = _openai_provider_with_stub("ok")
+        await provider.analyze("pod ghost-app-xyz is crash-looping")
+
+        assert len(stub.calls) == 1
+        call = stub.calls[0]
+        assert call["model"] == "test-model"
+        roles = [m["role"] for m in call["messages"]]
+        assert roles == ["system", "user"]
+        assert call["messages"][1]["content"] == "pod ghost-app-xyz is crash-looping"
+
+    @pytest.mark.anyio
+    async def test_system_prompt_lists_only_allowlisted_actions(self) -> None:
+        provider, stub = _openai_provider_with_stub("ok")
+        await provider.analyze("anything")
+
+        system_prompt = stub.calls[0]["messages"][0]["content"]
+        for action in (
+            "restart_deployment",
+            "rollback_deployment",
+            "scale_deployment",
+            "set_memory_limit",
+        ):
+            assert action in system_prompt
+        assert "delete" not in system_prompt.lower()
+
+    @pytest.mark.anyio
+    async def test_analyze_handles_empty_reply(self) -> None:
+        provider, _ = _openai_provider_with_stub(None)
+        assert await provider.analyze("anything") == ""
+
+    def test_api_key_never_logged_at_construction(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level("DEBUG"):
+            _openai_provider_with_stub("ok")
+        assert FAKE_KEY not in caplog.text

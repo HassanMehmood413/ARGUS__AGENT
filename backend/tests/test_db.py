@@ -5,23 +5,30 @@ Covers:
 - Incident can be inserted and retrieved with all fields.
 - IncidentEvent can be inserted linked to an Incident.
 - Enum fields are stored as strings and round-trip correctly.
-- decision field starts as None and cannot be pre-set via initial row.
-- updated_at and created_at are populated automatically.
+- decision field starts as None unless explicitly set.
+- id is generated automatically; created_at and updated_at are populated
+  automatically and updated_at is refreshed on every UPDATE.
 - get_session() yields a usable Session backed by the temp database.
 
-All tests use the `db_engine` / `db_session` fixtures from conftest.py which
-point at a per-test temporary SQLite file.  The real argus.db is never touched.
+All tests use the `db_engine` / `db_session` / `tmp_settings` fixtures from
+conftest.py which point at a per-test temporary SQLite file.  The real
+argus.db is never touched.
 """
 
 from __future__ import annotations
 
+import contextlib
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 import pytest
+from sqlalchemy import Engine
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session, select
 
+from app.config import Settings
 from app.db.models import (
     Incident,
     IncidentEvent,
@@ -30,16 +37,15 @@ from app.db.models import (
     Severity,
 )
 
-
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _new_incident(**kwargs) -> Incident:  # type: ignore[no-untyped-def]
-    defaults = dict(
-        id=str(uuid.uuid4()),
-        pod_name="ghost-app-xyz",
-        namespace="default",
-    )
+def _new_incident(**kwargs: Any) -> Incident:
+    defaults: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "pod_name": "ghost-app-xyz",
+        "namespace": "default",
+    }
     defaults.update(kwargs)
     return Incident(**defaults)
 
@@ -48,13 +54,13 @@ def _new_incident(**kwargs) -> Incident:  # type: ignore[no-untyped-def]
 
 
 class TestSchema:
-    def test_both_tables_exist(self, db_engine) -> None:  # type: ignore[no-untyped-def]
+    def test_both_tables_exist(self, db_engine: Engine) -> None:
         insp = sa_inspect(db_engine)
         tables = insp.get_table_names()
         assert "incident" in tables
         assert "incident_event" in tables
 
-    def test_incident_columns(self, db_engine) -> None:  # type: ignore[no-untyped-def]
+    def test_incident_columns(self, db_engine: Engine) -> None:
         insp = sa_inspect(db_engine)
         cols = {c["name"] for c in insp.get_columns("incident")}
         expected = {
@@ -64,10 +70,48 @@ class TestSchema:
         }
         assert expected <= cols
 
-    def test_incident_event_columns(self, db_engine) -> None:  # type: ignore[no-untyped-def]
+    def test_incident_event_columns(self, db_engine: Engine) -> None:
         insp = sa_inspect(db_engine)
         cols = {c["name"] for c in insp.get_columns("incident_event")}
         assert {"id", "incident_id", "type", "payload", "created_at"} <= cols
+
+
+# ── init_db ───────────────────────────────────────────────────────────────────
+
+
+class TestInitDb:
+    def test_init_db_creates_tables_at_settings_url(
+        self, tmp_settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import app.db.session as db_session_module
+
+        # Registers the current engine for restoration when the test ends.
+        monkeypatch.setattr(db_session_module, "engine", db_session_module.engine)
+
+        db_session_module.init_db(tmp_settings)
+        try:
+            new_engine = db_session_module.engine
+            assert new_engine.url.database is not None
+            assert Path(new_engine.url.database) == tmp_path / "argus_test.db"
+            tables = sa_inspect(new_engine).get_table_names()
+            assert {"incident", "incident_event"} <= set(tables)
+            assert (tmp_path / "argus_test.db").is_file()
+        finally:
+            db_session_module.engine.dispose()
+
+    def test_init_db_is_idempotent(self, db_engine: Engine) -> None:
+        """Calling init_db() again on an existing schema keeps the data."""
+        import app.db.session as db_session_module
+
+        with Session(db_engine) as session:
+            session.add(_new_incident(id="keep-me"))
+            session.commit()
+
+        db_session_module.init_db()
+        db_session_module.init_db()
+
+        with Session(db_engine) as session:
+            assert session.get(Incident, "keep-me") is not None
 
 
 # ── Incident CRUD ─────────────────────────────────────────────────────────────
@@ -151,8 +195,29 @@ class TestIncidentCRUD:
         statuses = {r.status for r in results}
         assert statuses == set(IncidentStatus)
 
+    def test_risk_accepts_plain_string(self, db_session: Session) -> None:
+        """Agent nodes pass risk as a plain string; it must load back as Risk."""
+        inc = _new_incident(risk="medium")
+        db_session.add(inc)
+        db_session.commit()
+        db_session.expire(inc)
+
+        result = db_session.get(Incident, inc.id)
+        assert result is not None
+        assert result.risk is Risk.medium
+
+    def test_id_is_generated_when_not_supplied(self, db_session: Session) -> None:
+        first = Incident(pod_name="ghost-app-xyz", namespace="default")
+        second = Incident(pod_name="ghost-app-xyz", namespace="default")
+        db_session.add(first)
+        db_session.add(second)
+        db_session.commit()
+
+        assert first.id != second.id
+        assert str(uuid.UUID(first.id)) == first.id
+
     def test_created_at_auto_populated(self, db_session: Session) -> None:
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         inc = _new_incident()
         db_session.add(inc)
         db_session.commit()
@@ -161,6 +226,22 @@ class TestIncidentCRUD:
         # SQLite strips timezone info; compare as naive UTC.
         created = result.created_at.replace(tzinfo=None)
         assert created >= before.replace(tzinfo=None)
+
+    def test_updated_at_refreshed_on_update(self, db_session: Session) -> None:
+        long_ago = datetime(2020, 1, 1, tzinfo=UTC)
+        inc = _new_incident(created_at=long_ago, updated_at=long_ago)
+        db_session.add(inc)
+        db_session.commit()
+
+        inc.status = IncidentStatus.investigating
+        db_session.add(inc)
+        db_session.commit()
+        db_session.expire(inc)
+
+        result = db_session.get(Incident, inc.id)
+        assert result is not None
+        assert result.created_at.replace(tzinfo=None) == long_ago.replace(tzinfo=None)
+        assert result.updated_at.replace(tzinfo=None) > long_ago.replace(tzinfo=None)
 
 
 # ── IncidentEvent ─────────────────────────────────────────────────────────────
@@ -228,7 +309,7 @@ class TestIncidentEvent:
 
 
 class TestGetSession:
-    def test_get_session_yields_working_session(self, db_engine) -> None:  # type: ignore[no-untyped-def]
+    def test_get_session_yields_working_session(self, db_engine: Engine) -> None:
         """get_session() should yield a Session backed by the patched temp engine."""
         from app.db.session import get_session
 
@@ -243,7 +324,11 @@ class TestGetSession:
             result = session.get(Incident, inc.id)
             assert result is not None
         finally:
-            try:
+            # Exhaust the generator so the dependency closes its session.
+            with contextlib.suppress(StopIteration):
                 next(gen)
-            except StopIteration:
-                pass
+
+        # The row must be visible through the temp engine, proving the session
+        # was bound to it and not to the real argus.db.
+        with Session(db_engine) as check:
+            assert check.get(Incident, inc.id) is not None

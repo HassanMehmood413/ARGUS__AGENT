@@ -5,31 +5,31 @@ as the module. T14 is a final end-to-end integration test only.
 
 ---
 
-- [ ] **T01 — Repo scaffold**
+- [x] **T01 — Repo scaffold**
   Create the top-level directory structure (`argus-agent/`), `Makefile` (dev, test,
   lint, cluster-up, cluster-down, monitoring-up targets), MIT `LICENSE`, `.gitignore`,
   and `README.md`.
   *Covers: R1*
 
-- [ ] **T02 — Backend pyproject & config**
+- [x] **T02 — Backend pyproject & config**
   Create `backend/pyproject.toml` with all dependencies. Create `app/config.py` with
   `Settings`: `DRY_RUN`, `WATCHED_NAMESPACES`, `LLM_PROVIDER`, `DATABASE_URL`,
   `CONFIDENCE_THRESHOLD`, `AUTO_APPROVE_RISK_LEVELS`.
   Write `tests/test_config.py`: verify defaults and env-overrides.
   *Covers: R2.1, R2.2, R10.3*
 
-- [ ] **T03 — Database models & session**
+- [x] **T03 — Database models & session**
   Create `app/db/models.py` (`Incident` with `confidence`, `decision`, `decision_reason`,
   `rejected` status; `IncidentEvent`) and `app/db/session.py` (`get_session`, `init_db`).
   *Covers: R2.5, R2.6*
 
-- [ ] **T04 — LLM provider**
+- [x] **T04 — LLM provider**
   Create `app/integrations/llm.py` with `LLMProvider` ABC, `FakeLLM`, `OpenAIProvider`,
   and `get_llm_provider` factory (raises `ValueError` if openai key missing).
   Write `tests/test_llm.py`: verify `FakeLLM.analyze()` returns non-empty string.
   *Covers: R3, R10.4*
 
-- [ ] **T05 — Kubernetes integration stub**
+- [x] **T05 — Kubernetes integration stub**
   Create `app/integrations/kubernetes.py` with `KubernetesClient`: read stubs returning
   fake `ghost-app-xyz` data, namespace guard on reads AND writes, `DryRunError` on write
   stubs, `NamespaceNotWatchedError`.

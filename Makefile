@@ -1,22 +1,21 @@
 # Argus Agent — Makefile
 # All paths are relative to the repo root.
+# Recipes avoid shell-specific syntax so they run under a POSIX shell (Linux,
+# macOS, Git Bash, WSL) and under cmd.exe (GNU Make on Windows).
 
 BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
-PYTHON       := python3.11
 
 .PHONY: dev test lint cluster-up cluster-down monitoring-up \
         backend-dev frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
 
+# Runs both dev servers in parallel; Ctrl+C stops both.
 dev: backend-install frontend-install
-	@echo "Starting backend and frontend dev servers..."
-	@trap 'kill 0' SIGINT; \
-	  ( cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000 ) & \
-	  ( cd $(FRONTEND_DIR) && npm run dev ) & \
-	  wait
+	@echo Starting backend and frontend dev servers...
+	@$(MAKE) --no-print-directory -j2 backend-dev frontend-dev
 
 backend-dev:
 	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000
@@ -26,6 +25,8 @@ frontend-dev:
 
 # ── Install ───────────────────────────────────────────────────────────────────
 
+# `uv sync` installs the runtime dependencies plus the `dev` dependency group
+# (pytest, hypothesis, ruff, mypy) on the Python version in backend/.python-version.
 backend-install:
 	cd $(BACKEND_DIR) && uv sync
 

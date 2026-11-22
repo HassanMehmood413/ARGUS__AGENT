@@ -11,19 +11,26 @@ from __future__ import annotations
 
 from collections.abc import Generator
 
+from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings, get_settings
 
+
+def _make_engine(database_url: str) -> Engine:
+    """Build a SQLite engine for *database_url*."""
+    return create_engine(
+        database_url,
+        # echo=False keeps logs clean; set to True temporarily for SQL debugging.
+        echo=False,
+        connect_args={"check_same_thread": False},  # required for SQLite
+    )
+
+
 # Module-level engine — created once and reused for the process lifetime.
-# Tests may override this by patching `app.db.session.engine`.
-_settings: Settings = get_settings()
-engine = create_engine(
-    _settings.database_url,
-    # echo=False keeps logs clean; set to True temporarily for SQL debugging.
-    echo=False,
-    connect_args={"check_same_thread": False},  # required for SQLite
-)
+# Always access it as `app.db.session.engine` (not `from ... import engine`)
+# so that init_db(settings) and test fixtures can swap it.
+engine: Engine = _make_engine(get_settings().database_url)
 
 
 def init_db(settings: Settings | None = None) -> None:
@@ -33,15 +40,13 @@ def init_db(settings: Settings | None = None) -> None:
     Call this once at application startup before accepting requests.
 
     Args:
-        settings: Optional Settings override (uses module default if None).
+        settings: Optional Settings override.  When given, the module-level
+            engine is replaced with one bound to ``settings.database_url``.
     """
     global engine
     if settings is not None:
-        engine = create_engine(
-            settings.database_url,
-            echo=False,
-            connect_args={"check_same_thread": False},
-        )
+        engine.dispose()
+        engine = _make_engine(settings.database_url)
     # Import models so SQLModel's metadata is populated before create_all.
     import app.db.models  # noqa: F401
 

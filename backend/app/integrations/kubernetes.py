@@ -5,7 +5,9 @@ crash-looping pod named ``ghost-app-xyz``.  Write methods are present as
 stubs that raise ``DryRunError`` when ``DRY_RUN=true`` — this is the
 last-resort safety net.  Normal flow never reaches them because
 ``execute_action`` in the actions registry handles dry-run before calling
-this client.
+this client.  When ``DRY_RUN=false`` the write stubs raise
+``NotImplementedError`` (real writes arrive in Phase 4) rather than
+pretending a change was made.
 
 Namespace guard:  every method checks the requested namespace against
 ``settings.WATCHED_NAMESPACES`` and raises ``NamespaceNotWatchedError``
@@ -15,9 +17,9 @@ before doing anything else.  This applies to both reads and writes.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Any, NoReturn
 
 from app.config import Settings
 
@@ -60,7 +62,7 @@ class DryRunError(Exception):
 # ── Data shapes returned by read methods ──────────────────────────────────────
 
 
-@dataclass
+@dataclass(frozen=True)
 class PodInfo:
     name: str
     namespace: str
@@ -71,7 +73,7 @@ class PodInfo:
     labels: dict[str, str] = field(default_factory=dict)
 
 
-@dataclass
+@dataclass(frozen=True)
 class PodEvent:
     reason: str                       # e.g. "BackOff", "OOMKilling"
     message: str
@@ -104,16 +106,16 @@ _FAKE_EVENTS = [
         reason="BackOff",
         message="Back-off restarting failed container ghost-app in pod ghost-app-xyz",
         count=42,
-        first_time=datetime(2026, 10, 31, 0, 0, 0, tzinfo=timezone.utc),
-        last_time=datetime(2026, 10, 31, 0, 5, 0, tzinfo=timezone.utc),
+        first_time=datetime(2026, 10, 31, 0, 0, 0, tzinfo=UTC),
+        last_time=datetime(2026, 10, 31, 0, 5, 0, tzinfo=UTC),
         type="Warning",
     ),
     PodEvent(
         reason="Pulled",
         message="Successfully pulled image ghost-app:latest",
         count=1,
-        first_time=datetime(2026, 10, 30, 23, 59, 0, tzinfo=timezone.utc),
-        last_time=datetime(2026, 10, 30, 23, 59, 0, tzinfo=timezone.utc),
+        first_time=datetime(2026, 10, 30, 23, 59, 0, tzinfo=UTC),
+        last_time=datetime(2026, 10, 30, 23, 59, 0, tzinfo=UTC),
         type="Normal",
     ),
 ]
@@ -126,7 +128,8 @@ class KubernetesClient:
     """Async Kubernetes client.
 
     All read methods return fake data in this phase.
-    All write methods raise DryRunError when DRY_RUN=true.
+    All write methods raise DryRunError when DRY_RUN=true and
+    NotImplementedError when DRY_RUN=false (real writes arrive in Phase 4).
     Every method enforces the namespace guard before doing anything else.
     """
 
@@ -152,11 +155,13 @@ class KubernetesClient:
     async def list_pods(self, namespace: str) -> list[PodInfo]:
         """Return all pods in *namespace*.
 
-        In this phase returns a single fake crash-looping pod.
+        In this phase returns a single fake crash-looping pod, reported in
+        the namespace that was asked for.
         """
         self._check_namespace(namespace)
         logger.debug("list_pods namespace=%s (fake)", namespace)
-        return [_FAKE_POD]
+        # Fresh copy each call so callers can never mutate the shared fake data.
+        return [replace(_FAKE_POD, namespace=namespace, labels=dict(_FAKE_POD.labels))]
 
     async def get_pod_logs(
         self,
@@ -190,46 +195,47 @@ class KubernetesClient:
         logger.debug(
             "get_events namespace=%s selector=%s (fake)", namespace, field_selector
         )
-        return _FAKE_EVENTS
+        return list(_FAKE_EVENTS)
 
     # ── Write stubs ───────────────────────────────────────────────────────────
-    # These methods exist so the type-checker and tests can verify the
-    # DryRunError backstop.  Normal flow never calls them when DRY_RUN=true
-    # because execute_action returns early before reaching here.
+    # The signatures are final; the bodies are not.  Every write runs the same
+    # three steps, in this order:
+    #   1. namespace guard          → NamespaceNotWatchedError
+    #   2. DRY_RUN=true backstop    → DryRunError (execute_action normally
+    #                                 returns a dry-run result before this)
+    #   3. DRY_RUN=false            → NotImplementedError, because no real
+    #                                 Kubernetes write exists yet.  A stub must
+    #                                 never report a success it did not perform.
+
+    def _refuse_write(self, action: str, namespace: str) -> NoReturn:
+        """Run the write guards, then refuse: no real write is implemented."""
+        self._check_namespace(namespace)
+        self._check_dry_run(action)
+        logger.error(
+            "%s requested in namespace=%s with DRY_RUN=false, but real writes "
+            "are not implemented yet",
+            action,
+            namespace,
+        )
+        raise NotImplementedError(
+            f"Kubernetes write '{action}' is not implemented: "
+            "real writes arrive in Phase 4"
+        )
 
     async def restart_deployment(
         self, deployment_name: str, namespace: str
     ) -> dict[str, Any]:
-        self._check_namespace(namespace)
-        self._check_dry_run("restart_deployment")
-        logger.info("restart_deployment %s/%s", namespace, deployment_name)
-        return {"status": "patched", "deployment": deployment_name}
+        self._refuse_write("restart_deployment", namespace)
 
     async def rollback_deployment(
         self, deployment_name: str, namespace: str, revision: int = 0
     ) -> dict[str, Any]:
-        self._check_namespace(namespace)
-        self._check_dry_run("rollback_deployment")
-        logger.info(
-            "rollback_deployment %s/%s revision=%d",
-            namespace,
-            deployment_name,
-            revision,
-        )
-        return {"status": "rolled_back", "deployment": deployment_name}
+        self._refuse_write("rollback_deployment", namespace)
 
     async def scale_deployment(
         self, deployment_name: str, namespace: str, replicas: int
     ) -> dict[str, Any]:
-        self._check_namespace(namespace)
-        self._check_dry_run("scale_deployment")
-        logger.info(
-            "scale_deployment %s/%s replicas=%d",
-            namespace,
-            deployment_name,
-            replicas,
-        )
-        return {"status": "scaled", "deployment": deployment_name, "replicas": replicas}
+        self._refuse_write("scale_deployment", namespace)
 
     async def set_memory_limit(
         self,
@@ -238,18 +244,4 @@ class KubernetesClient:
         container: str,
         memory_limit: str,
     ) -> dict[str, Any]:
-        self._check_namespace(namespace)
-        self._check_dry_run("set_memory_limit")
-        logger.info(
-            "set_memory_limit %s/%s container=%s limit=%s",
-            namespace,
-            deployment_name,
-            container,
-            memory_limit,
-        )
-        return {
-            "status": "patched",
-            "deployment": deployment_name,
-            "container": container,
-            "memory_limit": memory_limit,
-        }
+        self._refuse_write("set_memory_limit", namespace)

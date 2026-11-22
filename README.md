@@ -14,7 +14,7 @@ as undead, severity shows as fog, and approving a risky fix is "sealing the ritu
 
 | Tool | Version |
 |------|---------|
-| Python | 3.11+ |
+| Python | 3.11 (uv downloads it automatically if it is missing) |
 | [uv](https://github.com/astral-sh/uv) | latest |
 | Node.js | 20+ |
 | [kind](https://kind.sigs.k8s.io/) | latest |
@@ -28,15 +28,14 @@ as undead, severity shows as fog, and approving a risky fix is "sealing the ritu
 
 ```bash
 # 1. Clone and enter the repo
-git clone <repo-url>
-cd <repo-directory>
+git clone https://github.com/devtayyabsajjad/Argus-Agent.git
+cd Argus-Agent
 
 # 2. Start backend + frontend in watch mode
 make dev
-
-# 3. Open the dashboard
-open http://localhost:5173
 ```
+
+Then open the dashboard at **http://localhost:5173**.
 
 `make dev` starts:
 - FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
@@ -65,15 +64,17 @@ needed to see the dashboard in action.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DRY_RUN` | `true` | When true, no Kubernetes writes are executed |
-| `WATCHED_NAMESPACES` | `default` | Comma-separated list of namespaces Argus may act on |
+| `WATCHED_NAMESPACES` | `default` | Comma-separated list of namespaces Argus may read and act on |
 | `LLM_PROVIDER` | `fake` | `fake` or `openai` |
 | `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
-| `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence to skip human approval |
-| `AUTO_APPROVE_RISK_LEVELS` | `low` | Comma-separated risk levels eligible for auto-approval |
+| `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
+| `AUTO_APPROVE_RISK_LEVELS` | `low` | Risk levels eligible for auto-approval. Only `low` or empty (approve everything by hand) is accepted; the backend refuses to start if `medium` or `high` is listed |
 
-Copy `.env.example` to `.env` and edit before running with a real cluster.
+Copy `backend/.env.example` to `backend/.env` and edit it before running with a real
+cluster. The backend reads `.env` from the `backend/` directory.
 
 ---
 
@@ -97,6 +98,7 @@ Copy `.env.example` to `.env` and edit before running with a real cluster.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
 - Argus never touches namespaces outside `WATCHED_NAMESPACES`.
-- Any action with `medium` or `high` risk (outside `AUTO_APPROVE_RISK_LEVELS`) requires
-  explicit human approval before it runs.
+- Any action with `medium` or `high` risk requires explicit human approval before it
+  runs. This cannot be configured away: settings fail to load if
+  `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.
 - Kubernetes resources are never deleted.

@@ -1,15 +1,34 @@
-# Foundation — Requirements
+# Requirements Document
 
-## Goal
-Stand up the full project skeleton, connected end to end, with every layer stubbed but
-wired together so that a developer can clone the repo, run `make dev`, open the browser,
-and see the graveyard dashboard receiving a fake incident from the agent.
+## Introduction
+
+Foundation phase of Argus Agent. Stand up the full project skeleton, connected end to
+end, with every layer stubbed but wired together so that a developer can clone the repo,
+run `make dev`, open the browser, and see the graveyard dashboard receiving a fake
+incident from the agent.
 
 No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
----
+## Glossary
 
-## R1 — Repository & tooling scaffold
+- **Incident**: one detected problem with a pod, tracked from detection to final report.
+- **Agent graph**: the LangGraph state machine that investigates an incident
+  (`collect_evidence` → `analyze` → `propose_fix` → `await_approval` / `apply_fix` → `summarize`).
+- **Action**: a fix the agent may apply. Only the four allowlisted actions exist:
+  `restart_deployment`, `rollback_deployment`, `scale_deployment`, `set_memory_limit`.
+- **Risk**: how dangerous an action is: `low`, `medium` or `high`.
+- **Confidence**: the LLM's certainty in its analysis, a float in [0, 1].
+- **Auto-approve**: applying a fix without a human, allowed only when confidence and
+  risk both pass the configured limits.
+- **Dry-run**: the default mode (`DRY_RUN=true`) in which no Kubernetes write API is called.
+- **Watched namespace**: a namespace listed in `WATCHED_NAMESPACES`; Argus refuses to
+  read or act anywhere else.
+- **Victim app**: a demo workload that breaks on purpose (for example `ghost-app`).
+- **SSE**: Server-Sent Events, the stream that pushes agent events to the dashboard.
+
+## Requirements
+
+### R1 — Repository & tooling scaffold
 
 - R1.1 The repo root is `argus-agent/` and matches the layout in `structure.md` exactly.
 - R1.2 A `Makefile` at the root exposes: `make dev`, `make test`, `make lint`,
@@ -18,12 +37,14 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R1.4 A `.gitignore` covers Python, Node, and kind artefacts. `.kiro/` is never gitignored.
 - R1.5 MIT `LICENSE` file is present.
 
-## R2 — Backend skeleton
+### R2 — Backend skeleton
 
 - R2.1 Backend uses Python 3.11, managed by `uv` with a `pyproject.toml`.
 - R2.2 `app/config.py` loads all settings via `pydantic-settings`. Defaults:
   `DRY_RUN=true`, `WATCHED_NAMESPACES=["default"]`, `LLM_PROVIDER=fake`,
   `CONFIDENCE_THRESHOLD=0.8`, `AUTO_APPROVE_RISK_LEVELS=["low"]`.
+  `AUTO_APPROVE_RISK_LEVELS` accepts only `["low"]` or `[]`; settings fail to load if it
+  contains `medium` or `high`, so the human-approval safety rule cannot be switched off.
 - R2.3 `app/main.py` is a FastAPI app factory that mounts the API router and serves a
   health endpoint at `GET /healthz` returning `{"status": "ok"}`.
 - R2.4 The API exposes:
@@ -41,7 +62,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R2.6 A `get_session` dependency and `init_db()` function live in `app/db/session.py`.
   Database file defaults to `argus.db`.
 
-## R3 — LLM provider interface
+### R3 — LLM provider interface
 
 - R3.1 `app/integrations/llm.py` defines an abstract `LLMProvider` with one method:
   `async def analyze(self, prompt: str) -> str`.
@@ -51,7 +72,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R3.4 A factory function `get_llm_provider(settings) -> LLMProvider` returns the
   correct implementation based on `settings.LLM_PROVIDER`.
 
-## R4 — Kubernetes integration stub
+### R4 — Kubernetes integration stub
 
 - R4.1 `app/integrations/kubernetes.py` defines a `KubernetesClient` with async methods:
   `list_pods`, `get_pod_logs`, `get_events`.
@@ -64,8 +85,12 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   They check `settings.DRY_RUN` and raise `DryRunError` if true. `DryRunError` is a
   last-resort safety net; normal flow must never reach it because `execute_action`
   handles dry-run before calling the client.
+- R4.5 When `settings.DRY_RUN` is false, the write stubs raise `NotImplementedError`
+  ("real writes arrive in Phase 4"). A stub never returns a success result for a change
+  it did not make. Check order in every write: namespace guard → `DryRunError` →
+  `NotImplementedError`.
 
-## R5 — Actions registry
+### R5 — Actions registry
 
 - R5.1 `app/actions/registry.py` defines the allowlist:
   `restart_deployment`, `rollback_deployment`, `scale_deployment`, `set_memory_limit`.
@@ -82,7 +107,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R5.4 `DryRunError` exists in `app/integrations/kubernetes.py` as a client-level guard
   only. `execute_action` never raises it; it returns the dry-run result dict instead.
 
-## R6 — LangGraph agent skeleton
+### R6 — LangGraph agent skeleton
 
 - R6.1 `app/agents/state.py` defines `AgentState` as a TypedDict with fields:
   `incident_id`, `pod_name`, `namespace`, `logs`, `events`, `analysis`, `confidence`,
@@ -108,7 +133,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   incident survives a server restart; the `/decision` endpoint reloads the checkpoint
   by `thread_id=incident_id` and resumes the graph.
 
-## R7 — Agent runner & SSE
+### R7 — Agent runner & SSE
 
 - R7.1 A background task in `app/api/agent.py` starts one graph run per new incident.
 - R7.2 Agent events (node entered, analysis result, fix proposed, awaiting approval,
@@ -116,7 +141,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R7.3 `GET /api/v1/stream` streams those events as SSE to the browser using
   `sse-starlette`. Each event is a JSON object: `{type, incident_id, payload}`.
 
-## R8 — Frontend skeleton
+### R8 — Frontend skeleton
 
 - R8.1 Vite + React + TypeScript + Tailwind project in `frontend/`.
 - R8.2 Tailwind theme extended with graveyard palette: `tomb-stone` (#8B9EA8),
@@ -138,7 +163,7 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   ensures incidents created before the browser connected are not missed.
 - R8.8 On each SSE event the frontend re-fetches `GET /api/v1/incidents` to sync state.
 
-## R9 — kind cluster setup
+### R9 — kind cluster setup
 
 - R9.1 `cluster/kind-config.yaml` defines a single-node kind cluster named `argus-local`.
 - R9.2 `make cluster-up` runs `kind create cluster --config cluster/kind-config.yaml`.
@@ -148,9 +173,9 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R9.5 `cluster/victims/` contains a minimal `ghost-app` Deployment YAML that
   intentionally crash-loops (command: `["sh", "-c", "exit 1"]`).
 
-## R10 — Tests
+### R10 — Tests
 
-- R10.1 `pytest` with `anyio` mode for async tests.
+- R10.1 `pytest` with `anyio` mode for async tests (`@pytest.mark.anyio`, asyncio backend).
 - R10.2 Each module's unit tests are written in the same task as the module itself.
   `T14` is a final end-to-end integration test only.
 - R10.3 `test_config.py` (written in T02): verifies defaults and env-override for

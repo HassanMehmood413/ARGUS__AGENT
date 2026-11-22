@@ -2,17 +2,34 @@
 
 Covers:
 - All defaults are correct.
-- Each key setting can be overridden via keyword argument (simulating env override).
-- CSV parsing for list fields.
-- Validator rejects out-of-range confidence_threshold.
-- Validator rejects unknown llm_provider.
+- Each key setting can be overridden via keyword argument.
+- Each key setting can be overridden via a real environment variable and via
+  a `.env` file (values arrive as strings, exactly as in production).
+- `.env.example` loads cleanly and matches the coded defaults.
+- List fields accept comma-separated strings and JSON arrays.
+- Validators reject out-of-range confidence_threshold, unknown llm_provider
+  and unknown risk levels.
+- Safety rule: settings fail to load if AUTO_APPROVE_RISK_LEVELS contains
+  "medium" or "high" (keyword, environment variable or `.env` file), plus a
+  Hypothesis property that loaded settings only ever auto-approve "low".
+- The OpenAI API key is never exposed by repr() or model_dump().
+
+The autouse `_isolated_settings_env` fixture in conftest.py guarantees these
+tests see neither the developer's environment nor a local `.env` file.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
 
 from app.config import Settings
+
+ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
 
 
 class TestDefaults:
@@ -48,8 +65,12 @@ class TestDefaults:
         s = Settings()
         assert s.openai_model == "gpt-4o-mini"
 
+    def test_openai_api_key_default_is_empty(self) -> None:
+        s = Settings()
+        assert s.openai_api_key.get_secret_value() == ""
 
-class TestEnvOverrides:
+
+class TestKeywordOverrides:
     def test_dry_run_can_be_disabled(self) -> None:
         s = Settings(dry_run=False)
         assert s.dry_run is False
@@ -62,9 +83,10 @@ class TestEnvOverrides:
         s = Settings(confidence_threshold=0.5)
         assert s.confidence_threshold == 0.5
 
-    def test_auto_approve_risk_levels_override(self) -> None:
-        s = Settings(auto_approve_risk_levels=["low", "medium"])
-        assert s.auto_approve_risk_levels == ["low", "medium"]
+    def test_auto_approve_can_be_disabled(self) -> None:
+        """An empty list means every fix needs human approval."""
+        s = Settings(auto_approve_risk_levels=[])
+        assert s.auto_approve_risk_levels == []
 
     def test_watched_namespaces_override(self) -> None:
         s = Settings(watched_namespaces=["default", "prod"])
@@ -75,17 +97,86 @@ class TestEnvOverrides:
         assert s.prometheus_url == "http://prometheus.monitoring.svc:9090"
 
 
+class TestEnvironmentOverrides:
+    """Values arriving as real environment variables (always strings)."""
+
+    def test_dry_run_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("DRY_RUN", "false")
+        assert Settings().dry_run is False
+
+    def test_llm_provider_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LLM_PROVIDER", "openai")
+        assert Settings().llm_provider == "openai"
+
+    def test_confidence_threshold_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("CONFIDENCE_THRESHOLD", "0.5")
+        assert Settings().confidence_threshold == 0.5
+
+    def test_single_value_list_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A bare word such as `AUTO_APPROVE_RISK_LEVELS=low` is a one-item list."""
+        monkeypatch.setenv("AUTO_APPROVE_RISK_LEVELS", "low")
+        assert Settings().auto_approve_risk_levels == ["low"]
+
+    def test_watched_namespaces_csv_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("WATCHED_NAMESPACES", "default, prod ,staging")
+        assert Settings().watched_namespaces == ["default", "prod", "staging"]
+
+    def test_watched_namespaces_json_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("WATCHED_NAMESPACES", '["default", "prod"]')
+        assert Settings().watched_namespaces == ["default", "prod"]
+
+    def test_empty_list_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """An empty value disables auto-approval entirely (the safe direction)."""
+        monkeypatch.setenv("AUTO_APPROVE_RISK_LEVELS", "")
+        assert Settings().auto_approve_risk_levels == []
+
+    def test_openai_api_key_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
+        assert Settings().openai_api_key.get_secret_value() == "sk-test-not-a-real-key"
+
+    def test_unknown_env_vars_are_ignored(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("SOME_UNRELATED_VARIABLE", "1")
+        assert Settings().dry_run is True
+
+
+class TestDotenvFile:
+    def test_dotenv_file_is_read(self, tmp_path: Path) -> None:
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            "DRY_RUN=false\n"
+            "WATCHED_NAMESPACES=default,prod\n"
+            "AUTO_APPROVE_RISK_LEVELS=low\n"
+            "CONFIDENCE_THRESHOLD=0.9\n",
+            encoding="utf-8",
+        )
+        s = Settings(_env_file=env_file)  # type: ignore[call-arg]
+        assert s.dry_run is False
+        assert s.watched_namespaces == ["default", "prod"]
+        assert s.auto_approve_risk_levels == ["low"]
+        assert s.confidence_threshold == 0.9
+
+    def test_env_example_loads_and_matches_defaults(self) -> None:
+        """Copying .env.example to .env must start the app with the safe defaults."""
+        assert ENV_EXAMPLE.is_file()
+        from_example = Settings(_env_file=ENV_EXAMPLE)  # type: ignore[call-arg]
+        assert from_example.model_dump() == Settings().model_dump()
+
+
 class TestCsvParsing:
     def test_watched_namespaces_csv(self) -> None:
         s = Settings(watched_namespaces="default,prod,staging")  # type: ignore[arg-type]
         assert s.watched_namespaces == ["default", "prod", "staging"]
 
     def test_auto_approve_risk_levels_csv(self) -> None:
-        s = Settings(auto_approve_risk_levels="low,medium")  # type: ignore[arg-type]
-        assert s.auto_approve_risk_levels == ["low", "medium"]
+        s = Settings(auto_approve_risk_levels=" low , ")  # type: ignore[arg-type]
+        assert s.auto_approve_risk_levels == ["low"]
 
     def test_csv_strips_whitespace(self) -> None:
         s = Settings(watched_namespaces=" default , prod ")  # type: ignore[arg-type]
+        assert s.watched_namespaces == ["default", "prod"]
+
+    def test_json_array_string(self) -> None:
+        s = Settings(watched_namespaces='["default","prod"]')  # type: ignore[arg-type]
         assert s.watched_namespaces == ["default", "prod"]
 
 
@@ -105,3 +196,103 @@ class TestValidators:
     def test_unknown_llm_provider_rejected(self) -> None:
         with pytest.raises(ValueError, match="llm_provider"):
             Settings(llm_provider="anthropic")
+
+    def test_llm_provider_is_normalised(self) -> None:
+        assert Settings(llm_provider=" OpenAI ").llm_provider == "openai"
+
+    def test_unknown_risk_level_rejected(self) -> None:
+        with pytest.raises(ValueError, match="unknown risk levels"):
+            Settings(auto_approve_risk_levels=["low", "extreme"])
+
+    def test_risk_levels_are_normalised(self) -> None:
+        s = Settings(auto_approve_risk_levels=["LOW", " Low "])
+        assert s.auto_approve_risk_levels == ["low"]
+
+
+class TestAutoApproveSafetyRule:
+    """Steering rule: medium and high risk must always require human approval.
+
+    Configuration that lists either level must fail to load, so the rule can
+    never be switched off through an environment variable or a `.env` file.
+    """
+
+    REJECTED = [
+        ["medium"],
+        ["high"],
+        ["low", "medium"],
+        ["low", "high"],
+        ["medium", "high"],
+        ["low", "medium", "high"],
+        ["MEDIUM"],
+        [" High "],
+    ]
+
+    REJECTED_ENV_VALUES = [
+        "medium",
+        "high",
+        "low,medium",
+        "low,high",
+        "medium,high",
+        "LOW,MEDIUM",
+        " high ",
+        '["low", "high"]',
+    ]
+
+    @pytest.mark.parametrize("levels", REJECTED)
+    def test_keyword_value_rejected(self, levels: list[str]) -> None:
+        with pytest.raises(ValidationError, match="always require human approval"):
+            Settings(auto_approve_risk_levels=levels)
+
+    @pytest.mark.parametrize("value", REJECTED_ENV_VALUES)
+    def test_env_value_rejected(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+        monkeypatch.setenv("AUTO_APPROVE_RISK_LEVELS", value)
+        with pytest.raises(ValidationError, match="always require human approval"):
+            Settings()
+
+    def test_dotenv_value_rejected(self, tmp_path: Path) -> None:
+        env_file = tmp_path / ".env"
+        env_file.write_text("AUTO_APPROVE_RISK_LEVELS=low,medium\n", encoding="utf-8")
+        with pytest.raises(ValidationError, match="always require human approval"):
+            Settings(_env_file=env_file)  # type: ignore[call-arg]
+
+    def test_error_names_the_offending_levels(self) -> None:
+        with pytest.raises(ValidationError) as exc_info:
+            Settings(auto_approve_risk_levels=["low", "high", "medium"])
+        message = str(exc_info.value)
+        assert "high" in message
+        assert "medium" in message
+
+    @pytest.mark.parametrize("levels", [[], ["low"], ["LOW"], ["low", "low"]])
+    def test_only_low_or_empty_is_accepted(self, levels: list[str]) -> None:
+        s = Settings(auto_approve_risk_levels=levels)
+        assert set(s.auto_approve_risk_levels) <= {"low"}
+
+
+_risk_words = st.sampled_from(["low", "medium", "high", "LOW", "Medium", " HIGH ", " low "])
+
+
+@given(levels=st.lists(_risk_words, max_size=6))
+def test_loaded_settings_never_auto_approve_medium_or_high(levels: list[str]) -> None:
+    """Property: whatever is configured, settings that load only ever auto-approve 'low'."""
+    asks_for_risky = any(level.strip().lower() in {"medium", "high"} for level in levels)
+    try:
+        s = Settings(auto_approve_risk_levels=levels)
+    except ValidationError:
+        assert asks_for_risky, f"valid configuration {levels!r} was rejected"
+        return
+    assert not asks_for_risky, f"risky configuration {levels!r} was accepted"
+    assert set(s.auto_approve_risk_levels) <= {"low"}
+
+
+class TestSecretHandling:
+    SECRET = "sk-test-not-a-real-key"
+
+    def test_api_key_not_in_repr(self) -> None:
+        s = Settings(openai_api_key=self.SECRET)  # type: ignore[arg-type]
+        assert self.SECRET not in repr(s)
+        assert self.SECRET not in str(s)
+
+    def test_api_key_not_in_serialised_output(self) -> None:
+        s = Settings(openai_api_key=self.SECRET)  # type: ignore[arg-type]
+        assert self.SECRET not in s.model_dump_json()
+        assert self.SECRET not in str(s.model_dump())

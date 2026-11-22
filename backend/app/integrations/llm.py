@@ -72,7 +72,8 @@ class OpenAIProvider(LLMProvider):
     """
 
     def __init__(self, settings: Settings) -> None:
-        if not settings.openai_api_key:
+        api_key = settings.openai_api_key.get_secret_value()
+        if not api_key:
             raise ValueError(
                 "OPENAI_API_KEY must be set when LLM_PROVIDER=openai. "
                 "Set it in the environment or .env file."
@@ -80,7 +81,8 @@ class OpenAIProvider(LLMProvider):
         # Import lazily so the openai package is only loaded when actually used.
         import openai  # noqa: PLC0415
 
-        self._client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
+        # The key is handed to the client and never logged or stored elsewhere.
+        self._client = openai.AsyncOpenAI(api_key=api_key)
         self._model = settings.openai_model
         logger.info("OpenAIProvider initialised with model=%s", self._model)
 
