@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
-from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.incidents import router as incidents_router
+from app.api.stream import router as stream_router
 from app.api.webhooks import router as webhooks_router
 from app.config import Settings, get_settings
 from app.db.session import init_db
@@ -25,12 +26,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                   from the environment / .env file.  Pass an explicit Settings
                   instance in tests to control database_url and other options
                   without touching the environment.
+
+    The resolved Settings are stored on ``app.state.settings``; routes and the
+    agent runs they start read them from there (see ``app.api.deps``), so the
+    whole application uses this one instance.
     """
     resolved = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logger.info("Argus Agent starting up — db=%s", resolved.database_url)
+        logger.info("Argus Agent starting up - db=%s", resolved.database_url)
         init_db(resolved)
         yield
         logger.info("Argus Agent shutting down")
@@ -41,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         version="0.1.0",
         lifespan=lifespan,
     )
+    app.state.settings = resolved
 
     # CORS — allow the Vite dev server on :5173.
     app.add_middleware(
@@ -58,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(incidents_router)
     app.include_router(webhooks_router)
+    app.include_router(stream_router)
 
     return app
 

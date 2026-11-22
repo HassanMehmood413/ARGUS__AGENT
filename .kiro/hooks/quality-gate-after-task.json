@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Backend quality gate after each spec task",
+      "description": "Runs `make backend-check` (ruff, mypy strict, full pytest suite) after a spec task finishes. This is the definition of done from .kiro/steering/tech.md: a task is not complete, and must not be ticked in tasks.md, while this fails.",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "command",
+        "command": "make backend-check"
+      },
+      "timeout": 300,
+      "enabled": true
+    }
+  ]
+}

@@ -1,0 +1,346 @@
+"""Tests for app.api.agent (the agent runner) — task T10.
+
+Covers:
+- run_agent on the low-risk path: incident ends 'resolved' with report,
+  confidence, proposed action and risk stored; events arrive in order.
+- run_agent with a medium-risk proposal: incident ends 'awaiting_approval' and
+  an `awaiting_approval` event is published at the moment the graph pauses.
+- resume_agent: 'approved' applies the fix, 'rejected' applies nothing, and the
+  investigation is continued, not restarted.
+- Ordering: the incident row is updated BEFORE the matching event is published,
+  so a dashboard that re-fetches on every event never sees stale data.
+- Failure handling: unwatched namespace, DRY_RUN=false, a decision with no
+  paused run, an invalid decision and an unknown incident all end in a
+  controlled 'failed' state with an `error` event — never 'resolved', never an
+  unhandled exception.
+
+Uses the per-test temporary database for both incidents and checkpoints.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from sqlalchemy import Engine
+from sqlmodel import Session
+
+from app.api import agent as agent_module
+from app.api.agent import resume_agent, run_agent
+from app.api.stream import AgentEvent
+from app.config import Settings
+from app.db.models import Incident, IncidentStatus, Risk
+
+Drain = Callable[[], list[AgentEvent]]
+
+
+@pytest.fixture()
+def incident_id(db_session: Session) -> str:
+    """A freshly created incident in the watched `default` namespace."""
+    inc = Incident(pod_name="ghost-app-xyz", namespace="default")
+    db_session.add(inc)
+    db_session.commit()
+    return inc.id
+
+
+def _load(engine: Engine, incident_id: str) -> Incident:
+    with Session(engine) as session:
+        inc = session.get(Incident, incident_id)
+        assert inc is not None
+        return inc
+
+
+def _types(events: list[AgentEvent]) -> list[str]:
+    return [event.type for event in events]
+
+
+def _nodes(events: list[AgentEvent]) -> list[str]:
+    return [event.payload["node"] for event in events if event.type == "node_entered"]
+
+
+# ── run_agent ─────────────────────────────────────────────────────────────────
+
+
+class TestRunAgentLowRisk:
+    @pytest.mark.anyio
+    async def test_incident_is_resolved_and_fully_recorded(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.resolved
+        assert inc.confidence == 1.0
+        assert inc.proposed_action == "restart_deployment"
+        assert inc.risk is Risk.low
+        assert inc.decision is None
+        assert inc.report is not None
+        assert "would restart_deployment ghost-app in default" in inc.report
+
+    @pytest.mark.anyio
+    async def test_events_are_published_in_order(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        events = published_events()
+
+        assert _types(events) == [
+            "node_entered",       # start
+            "node_entered",       # collect_evidence
+            "node_entered",       # analyze
+            "analysis_complete",
+            "node_entered",       # propose_fix
+            "fix_proposed",
+            "node_entered",       # apply_fix
+            "fix_applied",
+            "node_entered",       # summarize
+            "report_written",
+        ]
+        assert _nodes(events) == [
+            "start", "collect_evidence", "analyze", "propose_fix", "apply_fix", "summarize",
+        ]
+        assert {event.incident_id for event in events} == {incident_id}
+
+    @pytest.mark.anyio
+    async def test_event_payloads(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        by_type = {event.type: event.payload for event in published_events()}
+
+        assert by_type["analysis_complete"]["confidence"] == 1.0
+        assert by_type["fix_proposed"] == {
+            "proposed_actions": [{"name": "restart_deployment", "risk": "low"}],
+            "risk": "low",
+        }
+        assert by_type["fix_applied"]["results"][0]["status"] == "dry_run"
+        assert by_type["report_written"]["status"] == "resolved"
+        assert by_type["report_written"]["report_length"] > 0
+
+
+class TestRunAgentNeedsApproval:
+    @pytest.mark.anyio
+    async def test_incident_waits_and_event_is_published_when_paused(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.awaiting_approval
+        assert inc.proposed_action == "rollback_deployment"
+        assert inc.risk is Risk.medium
+        assert inc.report is None
+
+        events = published_events()
+        assert _types(events)[-1] == "awaiting_approval"
+        assert events[-1].payload["proposed_actions"] == [
+            {"name": "rollback_deployment", "risk": "medium"}
+        ]
+        assert "fix_applied" not in _types(events)
+        assert "apply_fix" not in _nodes(events)
+
+
+# ── resume_agent ──────────────────────────────────────────────────────────────
+
+
+class TestResumeAgent:
+    @pytest.mark.anyio
+    async def test_approve_applies_fix_without_restarting_the_investigation(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        published_events()  # discard the first run's events
+
+        await resume_agent(incident_id, "approved", "go ahead", tmp_settings)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.resolved
+        assert inc.report is not None
+        assert "would rollback_deployment ghost-app in default" in inc.report
+        assert "go ahead" in inc.report
+
+        events = published_events()
+        assert _nodes(events) == ["await_approval", "apply_fix", "summarize"]
+        assert _types(events)[-1] == "report_written"
+
+    @pytest.mark.anyio
+    async def test_reject_applies_nothing(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        published_events()
+
+        await resume_agent(incident_id, "rejected", "not now", tmp_settings)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.rejected
+        assert inc.report is not None
+        assert "No actions were applied." in inc.report
+
+        events = published_events()
+        assert _nodes(events) == ["await_approval", "summarize"]
+        assert "fix_applied" not in _types(events)
+        assert events[-1].payload["status"] == "rejected"
+
+    @pytest.mark.anyio
+    async def test_decision_without_a_paused_run_fails_and_runs_nothing(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        """No checkpoint to resume: refuse, do not start a fresh investigation."""
+        await resume_agent(incident_id, "approved", None, tmp_settings)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.failed
+        assert inc.report is not None
+        assert "no run paused for approval" in inc.report
+
+        events = published_events()
+        assert _types(events) == ["error"]
+
+    @pytest.mark.anyio
+    async def test_decision_on_a_finished_run_cannot_reapply_the_fix(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        published_events()
+
+        await resume_agent(incident_id, "approved", None, tmp_settings)
+
+        events = published_events()
+        assert _types(events) == ["error"]
+        assert "fix_applied" not in _types(events)
+
+    @pytest.mark.anyio
+    async def test_invalid_decision_fails(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        published_events()
+
+        await resume_agent(incident_id, "maybe", None, tmp_settings)
+
+        assert _load(db_engine, incident_id).status is IncidentStatus.failed
+        assert _types(published_events()) == ["error"]
+
+
+# ── Ordering guarantee ────────────────────────────────────────────────────────
+
+
+class TestDatabaseIsUpdatedBeforeEvents:
+    @pytest.fixture()
+    def status_at_event(
+        self, db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+    ) -> dict[str, IncidentStatus]:
+        """Record the incident status stored in the DB when each event is published."""
+        seen: dict[str, IncidentStatus] = {}
+        original = agent_module.broadcaster.broadcast
+
+        async def _recording_broadcast(event: AgentEvent) -> None:
+            with Session(db_engine) as session:
+                inc = session.get(Incident, event.incident_id)
+                if inc is not None:
+                    seen[event.type] = inc.status
+            await original(event)
+
+        monkeypatch.setattr(agent_module.broadcaster, "broadcast", _recording_broadcast)
+        return seen
+
+    @pytest.mark.anyio
+    async def test_resolved_is_stored_before_report_written(
+        self,
+        incident_id: str,
+        tmp_settings: Settings,
+        status_at_event: dict[str, IncidentStatus],
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        assert status_at_event["report_written"] is IncidentStatus.resolved
+        assert status_at_event["analysis_complete"] is IncidentStatus.investigating
+
+    @pytest.mark.anyio
+    async def test_awaiting_approval_is_stored_before_its_event(
+        self,
+        incident_id: str,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        status_at_event: dict[str, IncidentStatus],
+    ) -> None:
+        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        assert status_at_event["awaiting_approval"] is IncidentStatus.awaiting_approval
+
+
+# ── Failure handling ──────────────────────────────────────────────────────────
+
+
+class TestRunAgentFailures:
+    @pytest.mark.anyio
+    async def test_unwatched_namespace_fails_without_proposing_anything(
+        self,
+        db_session: Session,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        published_events: Drain,
+    ) -> None:
+        inc = Incident(pod_name="coredns", namespace="kube-system")
+        db_session.add(inc)
+        db_session.commit()
+        incident_id = inc.id
+
+        await run_agent(incident_id, "coredns", "kube-system", tmp_settings)
+
+        stored = _load(db_engine, incident_id)
+        assert stored.status is IncidentStatus.failed
+        assert stored.proposed_action is None
+        assert stored.report is not None
+        assert "kube-system" in stored.report
+
+        events = published_events()
+        assert _types(events) == ["node_entered", "error"]
+        assert "NamespaceNotWatchedError" in events[-1].payload["message"]
+
+    @pytest.mark.anyio
+    async def test_dry_run_off_fails_instead_of_reporting_a_fake_fix(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        live = tmp_settings.model_copy(update={"dry_run": False})
+
+        await run_agent(incident_id, "ghost-app-xyz", "default", live)
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.failed
+        assert inc.report is not None
+        assert "real writes arrive in Phase 4" in inc.report
+
+        types = _types(published_events())
+        assert types[-1] == "error"
+        assert "fix_applied" not in types
+        assert "report_written" not in types
+
+    @pytest.mark.anyio
+    async def test_unknown_incident_does_not_raise(
+        self, db_engine: Engine, tmp_settings: Settings
+    ) -> None:
+        await run_agent("does-not-exist", "ghost-app-xyz", "default", tmp_settings)

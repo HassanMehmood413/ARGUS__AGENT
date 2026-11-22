@@ -6,11 +6,14 @@
 ```
 (repository root)/
 ├── .kiro/                  # specs, steering, hooks (NEVER gitignore this)
+│   ├── specs/              # one folder per phase: requirements.md, design.md, tasks.md
+│   ├── steering/           # product.md, tech.md, structure.md
+│   └── hooks/              # agent hooks (*.json)
 ├── backend/
 │   ├── app/
 │   │   ├── main.py         # FastAPI app factory
 │   │   ├── config.py       # settings
-│   │   ├── api/            # HTTP routes
+│   │   ├── api/            # HTTP routes, SSE stream, agent runner
 │   │   ├── agents/         # graph.py, state.py, nodes/
 │   │   ├── integrations/   # kubernetes.py, prometheus.py, llm.py
 │   │   ├── actions/        # allowlisted fix actions + registry

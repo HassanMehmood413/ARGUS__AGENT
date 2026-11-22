@@ -23,24 +23,38 @@ Graph topology
 ``await_approval`` calls ``route_after_decision`` after the interrupt resumes.
 Both terminal paths end at ``summarize``.
 
-Routing rule (single source of truth: ``route_after_propose``)
---------------------------------------------------------------
+Routing rule (single source of truth: ``app.actions.registry.may_auto_apply``)
+----------------------------------------------------------------------------
 Auto-approve iff:
   - state["confidence"] >= settings.CONFIDENCE_THRESHOLD
   AND
-  - EVERY action in state["proposed_actions"] has risk in AUTO_APPROVE_RISK_LEVELS
+  - EVERY action in state["proposed_actions"] is allowlisted and its risk —
+    taken from the ACTIONS registry, not from the proposal — is "low" and in
+    AUTO_APPROVE_RISK_LEVELS.
 
-A single medium/high-risk action forces human approval.
+A single medium/high-risk or unknown action forces human approval.
+
+Pausing and resuming
+--------------------
+The graph is compiled with ``interrupt_before=["await_approval"]``.  When
+routing picks ``await_approval`` the run stops and the state is checkpointed.
+To continue after a human decision::
+
+    await graph.aupdate_state(config, {"decision": "approved", "decision_reason": "..."})
+    async for chunk in graph.astream(None, config, stream_mode="updates"):
+        ...
+
+The input MUST be ``None``.  Passing a state dict starts a brand-new run from
+``collect_evidence`` and the graph pauses again without applying anything.
 
 Checkpointing
 -------------
-Uses ``langgraph-checkpoint-sqlite``.  ``SqliteSaver.from_conn_string`` is a
-context manager that must be entered by the caller.  Use ``open_checkpointer``
-to get the saver and pass it to ``build_graph``.
+Uses ``langgraph-checkpoint-sqlite``.  ``open_checkpointer`` is an async
+context manager; keep it open for as long as the compiled graph is used::
 
-    with open_checkpointer(settings) as checkpointer:
+    async with open_checkpointer(settings) as checkpointer:
         graph = build_graph(settings, checkpointer)
-        graph.invoke(...)
+        await graph.ainvoke(initial_state, config)
 
 The ``thread_id`` config key must equal ``incident_id`` when invoking.
 """
@@ -50,12 +64,15 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
-from app.actions.registry import should_auto_approve
+from app.actions.registry import may_auto_apply
 from app.agents.nodes.analyze import analyze
 from app.agents.nodes.apply_fix import apply_fix
 from app.agents.nodes.await_approval import await_approval
@@ -67,6 +84,9 @@ from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
+APPROVAL_NODE = "await_approval"
+"""Node the graph pauses before when a human decision is required."""
+
 
 # ── Routing functions ─────────────────────────────────────────────────────────
 
@@ -74,8 +94,8 @@ logger = logging.getLogger(__name__)
 def route_after_propose(state: AgentState, settings: Settings) -> str:
     """Decide the edge out of ``propose_fix``.
 
-    Returns ``"apply_fix"`` only when EVERY proposed action passes the
-    ``should_auto_approve`` check.  A single failing action forces
+    Returns ``"apply_fix"`` only when ``may_auto_apply`` accepts EVERY proposed
+    action.  A single failing action — or an empty proposal — forces
     ``"await_approval"``.
 
     Args:
@@ -90,21 +110,16 @@ def route_after_propose(state: AgentState, settings: Settings) -> str:
 
     if not actions:
         logger.warning(
-            "route_after_propose: no proposed_actions in state — "
+            "route_after_propose: no proposed_actions in state - "
             "routing to await_approval as a safe default"
         )
-        return "await_approval"
 
-    all_auto = all(
-        should_auto_approve(action["risk"], confidence, settings)
-        for action in actions
-    )
-
-    route = "apply_fix" if all_auto else "await_approval"
+    route = "apply_fix" if may_auto_apply(actions, confidence, settings) else APPROVAL_NODE
     logger.info(
-        "route_after_propose: confidence=%.2f actions=%s → %s",
+        # Log text is kept ASCII: a Windows console cannot encode an arrow.
+        "route_after_propose: confidence=%.2f actions=%s -> %s",
         confidence,
-        [a["name"] for a in actions],
+        [a.get("name") for a in actions],
         route,
     )
     return route
@@ -118,9 +133,9 @@ def route_after_decision(state: AgentState) -> str:
     """
     decision = state.get("decision")
     if decision == "approved":
-        logger.info("route_after_decision: approved → apply_fix")
+        logger.info("route_after_decision: approved -> apply_fix")
         return "apply_fix"
-    logger.info("route_after_decision: decision=%r → summarize", decision)
+    logger.info("route_after_decision: decision=%r -> summarize", decision)
     return "summarize"
 
 
@@ -132,7 +147,7 @@ async def open_checkpointer(settings: Settings) -> AsyncIterator[AsyncSqliteSave
     """Open an AsyncSqliteSaver for the given settings and yield it.
 
     ``AsyncSqliteSaver.from_conn_string`` is an async context manager;
-    this wrapper makes it easy to use in both FastAPI lifespan and tests.
+    this wrapper makes it easy to use in both the agent runner and tests.
 
     Usage::
 
@@ -150,26 +165,31 @@ async def open_checkpointer(settings: Settings) -> AsyncIterator[AsyncSqliteSave
 
 def build_graph(
     settings: Settings,
-    checkpointer: BaseCheckpointSaver,
-) -> StateGraph:
+    checkpointer: BaseCheckpointSaver[str],
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     """Construct and compile the Argus agent StateGraph.
+
+    Every node that needs configuration receives *settings* from here, so one
+    run uses one consistent Settings object for routing, evidence collection,
+    analysis and fix execution.
 
     Args:
         settings:     Application settings.
-        checkpointer: An already-open AsyncSqliteSaver (from ``open_checkpointer``).  The caller is responsible for
-                      keeping the checkpointer alive for the duration of all
-                      graph invocations.
+        checkpointer: An already-open AsyncSqliteSaver (from
+                      ``open_checkpointer``).  The caller is responsible for
+                      keeping it alive for the duration of all graph
+                      invocations.
 
     Returns:
         A compiled LangGraph that accepts ``AgentState`` as input.
     """
     builder = StateGraph(AgentState)
 
-    builder.add_node("collect_evidence", collect_evidence)
-    builder.add_node("analyze", analyze)
+    builder.add_node("collect_evidence", partial(collect_evidence, settings=settings))
+    builder.add_node("analyze", partial(analyze, settings=settings))
     builder.add_node("propose_fix", propose_fix)
-    builder.add_node("await_approval", await_approval)
-    builder.add_node("apply_fix", apply_fix)
+    builder.add_node(APPROVAL_NODE, await_approval)
+    builder.add_node("apply_fix", partial(apply_fix, settings=settings))
     builder.add_node("summarize", summarize)
 
     builder.set_entry_point("collect_evidence")
@@ -182,11 +202,11 @@ def build_graph(
     builder.add_conditional_edges(
         "propose_fix",
         _route_propose,
-        {"apply_fix": "apply_fix", "await_approval": "await_approval"},
+        {"apply_fix": "apply_fix", APPROVAL_NODE: APPROVAL_NODE},
     )
 
     builder.add_conditional_edges(
-        "await_approval",
+        APPROVAL_NODE,
         route_after_decision,
         {"apply_fix": "apply_fix", "summarize": "summarize"},
     )
@@ -196,5 +216,5 @@ def build_graph(
 
     return builder.compile(
         checkpointer=checkpointer,
-        interrupt_before=["await_approval"],
+        interrupt_before=[APPROVAL_NODE],
     )

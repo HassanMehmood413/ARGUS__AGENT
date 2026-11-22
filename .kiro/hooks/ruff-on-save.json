@@ -1,0 +1,17 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Ruff on Python save",
+      "description": "Lints the backend whenever a Python file under backend/app or backend/tests is saved. Read-only: it reports problems (unsorted imports, unused imports, long lines) so they are fixed while the file is still open, instead of piling up until `make lint` fails at the end of a task.",
+      "trigger": "PostFileSave",
+      "matcher": ".*backend[\\\\/](app|tests)[\\\\/].*\\.py$",
+      "action": {
+        "type": "command",
+        "command": "uv run --directory backend ruff check app tests"
+      },
+      "timeout": 60,
+      "enabled": true
+    }
+  ]
+}

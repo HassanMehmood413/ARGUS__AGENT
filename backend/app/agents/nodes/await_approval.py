@@ -1,10 +1,16 @@
 """await_approval node — human-in-the-loop interrupt point.
 
-LangGraph pauses execution here via ``interrupt_before=["await_approval"]``
-in graph.py.  The node body itself only logs and sets the incident status;
-it does not block.  The graph is resumed by the ``/decision`` endpoint,
-which injects ``decision`` and ``decision_reason`` into the state before
-calling ``graph.invoke`` again.
+LangGraph pauses execution *before* this node via
+``interrupt_before=["await_approval"]`` in graph.py, and the paused state is
+checkpointed.  The graph continues only when the ``/decision`` endpoint
+resumes it (see ``app.api.agent.resume_agent``):
+
+    1. ``graph.aupdate_state(config, {"decision": ..., "decision_reason": ...})``
+    2. ``graph.astream(None, config)``  — ``None`` means "continue from the
+       checkpoint".  Passing a state dict instead would restart the whole
+       investigation from ``collect_evidence``.
+
+So this node body runs only after a human has decided.
 """
 
 from __future__ import annotations
@@ -17,21 +23,14 @@ logger = logging.getLogger(__name__)
 
 
 async def await_approval(state: AgentState) -> AgentState:
-    """Mark the incident as awaiting approval.
+    """Log the recorded decision and hand over to ``route_after_decision``.
 
-    Because LangGraph interrupts *before* this node when
-    ``interrupt_before=["await_approval"]`` is set, this body runs only
-    after the graph is resumed by the /decision endpoint.  On first pass
-    the graph pauses before entering here; the node body executes on the
-    second invocation (resume).
-
-    The node itself is a no-op stub — it returns the state unchanged.
-    The routing decision after this node is made by ``route_after_decision``
-    in graph.py, which reads ``state["decision"]``.
+    The node changes nothing in the state.  The edge out of it is chosen by
+    ``route_after_decision`` in graph.py, which reads ``state["decision"]``.
     """
     logger.info(
         "await_approval: incident_id=%s decision=%s",
         state.get("incident_id"),
         state.get("decision"),
     )
-    return AgentState()  # type: ignore[return-value]
+    return AgentState()

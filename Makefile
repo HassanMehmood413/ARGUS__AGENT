@@ -7,7 +7,7 @@ BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
-.PHONY: dev test lint cluster-up cluster-down monitoring-up \
+.PHONY: dev test lint backend-check cluster-up cluster-down monitoring-up \
         backend-dev frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -44,6 +44,15 @@ lint: backend-install
 	cd $(BACKEND_DIR) && uv run ruff check app/ tests/
 	cd $(BACKEND_DIR) && uv run mypy app/
 	cd $(FRONTEND_DIR) && npm run typecheck
+
+# ── Backend quality gate ──────────────────────────────────────────────────────
+
+# Lint, type-check and test the backend in one go.  This is the definition of
+# done for a backend task, and what the Kiro "quality gate" hook runs.
+backend-check: backend-install
+	cd $(BACKEND_DIR) && uv run ruff check app/ tests/
+	cd $(BACKEND_DIR) && uv run mypy app/
+	cd $(BACKEND_DIR) && uv run pytest tests/ -q
 
 # ── Cluster ───────────────────────────────────────────────────────────────────
 

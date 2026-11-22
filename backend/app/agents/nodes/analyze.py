@@ -6,21 +6,34 @@ import logging
 import re
 
 from app.agents.state import AgentState
-from app.config import get_settings
+from app.config import Settings
 from app.integrations.llm import get_llm_provider
 
 logger = logging.getLogger(__name__)
 
-# FakeLLM always ends with "Confidence: 1.0"; real LLMs should follow the same
-# format.  If the string is absent we default to 0.0 (safe: forces approval).
+# FakeLLM always ends with "Confidence: 1.0"; real LLMs are prompted to follow
+# the same format.
 _CONFIDENCE_RE = re.compile(r"Confidence:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
 
 
-async def analyze(state: AgentState) -> AgentState:
+def parse_confidence(analysis: str) -> float:
+    """Extract the confidence score from the last ``Confidence: X`` in *analysis*.
+
+    Returns 0.0 — which always forces human approval — when the marker is
+    missing or the value is outside [0, 1].  An out-of-range value such as
+    ``Confidence: 95`` is treated as unusable rather than rounded up to 1.0.
+    """
+    matches = _CONFIDENCE_RE.findall(analysis)
+    if not matches:
+        return 0.0
+    value = float(matches[-1])
+    return value if 0.0 <= value <= 1.0 else 0.0
+
+
+async def analyze(state: AgentState, settings: Settings) -> AgentState:
     """Call the LLM provider and extract confidence from the response."""
     logger.info("analyze: incident_id=%s", state.get("incident_id"))
 
-    settings = get_settings()
     llm = get_llm_provider(settings)
 
     prompt = (
@@ -33,9 +46,4 @@ async def analyze(state: AgentState) -> AgentState:
     analysis = await llm.analyze(prompt)
     logger.debug("analyze: response length=%d", len(analysis))
 
-    # Extract confidence from the last "Confidence: X.X" line.
-    match = _CONFIDENCE_RE.search(analysis)
-    confidence = float(match.group(1)) if match else 0.0
-    confidence = max(0.0, min(1.0, confidence))
-
-    return AgentState(analysis=analysis, confidence=confidence)  # type: ignore[return-value]
+    return AgentState(analysis=analysis, confidence=parse_confidence(analysis))

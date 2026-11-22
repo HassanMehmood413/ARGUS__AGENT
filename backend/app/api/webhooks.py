@@ -3,28 +3,31 @@
 POST /api/v1/webhooks/alertmanager
 
 Accepts the standard Alertmanager webhook payload (application/json).
-For each firing alert, creates an Incident and enqueues an agent run.
+For each firing alert that names a watched namespace and a target, creates an
+Incident and enqueues an agent run.
 
-Label extraction order:
-  1. labels.namespace  (required; defaults to "default" if absent)
-  2. labels.deployment (preferred target name)
-  3. labels.service    (fallback if deployment is absent)
-  4. labels.pod        (last resort)
+Label extraction:
+  1. labels.namespace  — required, and must be in WATCHED_NAMESPACES
+  2. labels.deployment — preferred target name
+  3. labels.service    — fallback if deployment is absent
+  4. labels.pod        — last resort
+
+An alert is skipped (counted in ``skipped``, no incident, no agent run) when
+it is not firing, has no namespace label, names a namespace Argus does not
+watch, or names no target.  Argus never guesses a namespace.
 """
 
 from __future__ import annotations
 
 import logging
-import uuid
-from datetime import datetime, timezone
-from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
-from sqlmodel import Session
 
+from app.api.agent import run_agent
+from app.api.deps import SessionDep, SettingsDep
+from app.config import Settings
 from app.db.models import Incident, IncidentStatus, Severity
-from app.db.session import get_session
 
 logger = logging.getLogger(__name__)
 
@@ -51,20 +54,21 @@ class AlertmanagerPayload(BaseModel):
 
 class WebhookResponse(BaseModel):
     created: list[str]   # incident IDs created
-    skipped: int         # resolved / non-firing alerts skipped
+    skipped: int         # alerts that did not start an investigation
 
 
 # ── Route ─────────────────────────────────────────────────────────────────────
 
 
 @router.post("/alertmanager", response_model=WebhookResponse)
-async def alertmanager_webhook(
+def alertmanager_webhook(
     payload: AlertmanagerPayload,
     background_tasks: BackgroundTasks,
-    session: Session = Depends(get_session),
+    session: SessionDep,
+    settings: SettingsDep,
 ) -> WebhookResponse:
     """Receive an Alertmanager webhook and create incidents for firing alerts."""
-    created_ids: list[str] = []
+    started: list[tuple[str, str, str]] = []  # (incident_id, target, namespace)
     skipped = 0
 
     for alert in payload.alerts:
@@ -72,46 +76,64 @@ async def alertmanager_webhook(
             skipped += 1
             continue
 
-        namespace, target = _extract_labels(alert.labels)
-        incident_id = str(uuid.uuid4())
-        severity = _map_severity(alert.labels.get("severity", "medium"))
+        extracted = _extract_labels(alert.labels, settings)
+        if extracted is None:
+            skipped += 1
+            continue
+        namespace, target = extracted
 
         inc = Incident(
-            id=incident_id,
             pod_name=target,
             namespace=namespace,
             status=IncidentStatus.pending,
-            severity=severity,
+            severity=_map_severity(alert.labels.get("severity", "medium")),
         )
         session.add(inc)
-        created_ids.append(incident_id)
+        started.append((inc.id, target, namespace))
 
         logger.info(
-            "alertmanager_webhook: created incident_id=%s pod=%s namespace=%s",
-            incident_id,
+            "alertmanager_webhook: created incident_id=%s target=%s namespace=%s",
+            inc.id,
             target,
             namespace,
         )
 
-        # Start the agent graph in the background.
-        background_tasks.add_task(_start_agent, incident_id, target, namespace)
-
+    # Commit before any agent run is queued: the runner updates these rows.
     session.commit()
-    return WebhookResponse(created=created_ids, skipped=skipped)
+    for incident_id, target, namespace in started:
+        background_tasks.add_task(run_agent, incident_id, target, namespace, settings)
+
+    return WebhookResponse(created=[incident_id for incident_id, _, _ in started], skipped=skipped)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _extract_labels(labels: dict[str, str]) -> tuple[str, str]:
-    """Return (namespace, target_name) from Alertmanager alert labels."""
-    namespace = labels.get("namespace", "default")
+def _extract_labels(labels: dict[str, str], settings: Settings) -> tuple[str, str] | None:
+    """Return (namespace, target_name), or None if the alert must be skipped."""
+    namespace = labels.get("namespace", "").strip()
+    if not namespace:
+        logger.warning("alertmanager_webhook: skipping alert without a namespace label")
+        return None
+    if namespace not in settings.watched_namespaces:
+        logger.warning(
+            "alertmanager_webhook: skipping alert for namespace '%s' - not in "
+            "WATCHED_NAMESPACES %s",
+            namespace,
+            settings.watched_namespaces,
+        )
+        return None
+
     target = (
-        labels.get("deployment")
-        or labels.get("service")
-        or labels.get("pod")
-        or "unknown"
-    )
+        labels.get("deployment") or labels.get("service") or labels.get("pod") or ""
+    ).strip()
+    if not target:
+        logger.warning(
+            "alertmanager_webhook: skipping alert in namespace '%s' with no "
+            "deployment, service or pod label",
+            namespace,
+        )
+        return None
     return namespace, target
 
 
@@ -125,79 +147,3 @@ def _map_severity(raw: str) -> Severity:
         "low": Severity.low,
     }
     return mapping.get(raw.lower(), Severity.medium)
-
-
-async def _start_agent(
-    incident_id: str,
-    pod_name: str,
-    namespace: str,
-) -> None:
-    """Launch the agent graph for a newly created incident."""
-    from app.agents.graph import build_graph, open_checkpointer
-    from app.agents.state import AgentState
-    from app.config import get_settings
-    from app.db.models import IncidentStatus
-    from app.db.session import get_session as _get_session
-
-    settings = get_settings()
-    initial: AgentState = AgentState(  # type: ignore[misc]
-        incident_id=incident_id,
-        pod_name=pod_name,
-        namespace=namespace,
-    )
-    config: dict[str, Any] = {"configurable": {"thread_id": incident_id}}
-
-    # Mark as investigating.
-    for s in _get_session():
-        inc = s.get(Incident, incident_id)
-        if inc:
-            inc.status = IncidentStatus.investigating
-            inc.updated_at = datetime.now(timezone.utc)
-            s.add(inc)
-            s.commit()
-        break
-
-    try:
-        async with open_checkpointer(settings) as cp:
-            graph = build_graph(settings, cp)
-            final = await graph.ainvoke(initial, config=config)
-
-        final_status_str = final.get("final_status", "resolved")
-        db_status = (
-            IncidentStatus.awaiting_approval
-            if final_status_str == "awaiting_approval"
-            else IncidentStatus.resolved
-            if final_status_str == "resolved"
-            else IncidentStatus.failed
-        )
-        # If the graph paused at interrupt, final state has no final_status yet.
-        # Detect interrupt by checking if report is absent.
-        if not final.get("report"):
-            db_status = IncidentStatus.awaiting_approval
-
-        proposed = None
-        if final.get("proposed_actions"):
-            proposed = ", ".join(a["name"] for a in final["proposed_actions"])
-
-        for s in _get_session():
-            inc = s.get(Incident, incident_id)
-            if inc:
-                inc.status = db_status
-                inc.proposed_action = proposed
-                inc.confidence = final.get("confidence")
-                inc.report = final.get("report")
-                inc.updated_at = datetime.now(timezone.utc)
-                s.add(inc)
-                s.commit()
-            break
-
-    except Exception:
-        logger.exception("Agent error for incident_id=%s", incident_id)
-        for s in _get_session():
-            inc = s.get(Incident, incident_id)
-            if inc:
-                inc.status = IncidentStatus.failed
-                inc.updated_at = datetime.now(timezone.utc)
-                s.add(inc)
-                s.commit()
-            break

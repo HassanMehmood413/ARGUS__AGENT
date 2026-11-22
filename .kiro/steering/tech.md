@@ -12,7 +12,7 @@
 
 - Local cluster: kind. Monitoring: kube-prometheus-stack via Helm.
 
-- Tests: pytest, Hypothesis (property-based tests).
+- Tests: pytest, Hypothesis (property-based tests). Async tests use `@pytest.mark.anyio`.
 
 # Safety rules (never break these)
 
@@ -29,7 +29,39 @@
 
 - Secrets come only from environment variables. Never hardcode or log them.
 
+- An action's risk comes from the ACTIONS registry, never from the proposal or the LLM.
+
+- Never report a fix that was not made. A stub raises; it does not return success.
+
 # Code rules
 
 Type hints everywhere, small functions, async I/O, structured logging,
 tests for every module.
+
+- One `Settings` object per run. It is passed in (`create_app(settings)`,
+  `build_graph(settings, ...)`, `run_agent(..., settings)`); code below the entry
+  points never calls `get_settings()` or reads the environment.
+
+- The incident table and the LangGraph checkpoints share one SQLite file. Inside an
+  agent run, write incidents with `asyncio.to_thread`, never directly on the event loop.
+
+- Resume a paused graph with `aupdate_state(...)` then a run whose input is `None`.
+  Passing a state dict restarts the investigation instead of resuming it.
+
+- Update the database before publishing the event that announces the change.
+
+- Log messages are ASCII only (a Windows console cannot print arrows).
+
+# Definition of done
+
+A task is finished only when `make backend-check` passes: `ruff check`, `mypy` (strict)
+and the full pytest suite. Do not tick a task in tasks.md before that.
+
+- Tests never read or write the real `argus.db`, the developer's environment or `.env`
+  (the autouse fixtures in `tests/conftest.py` enforce this; do not bypass them).
+
+- A test must exercise what its name claims. The approval path is only tested when the
+  graph really pauses: use the `medium_risk_proposal` fixture.
+
+- When code and spec disagree, fix one of them in the same change. Specs in
+  `.kiro/specs/` describe the code as it is.

@@ -53,6 +53,7 @@ needed to see the dashboard in action.
 | `make dev` | Start backend + frontend dev servers |
 | `make test` | Run pytest suite |
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
+| `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
 | `make cluster-up` | Create local kind cluster (`argus-local`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm |
@@ -94,10 +95,12 @@ cluster. The backend reads `.env` from the `backend/` directory.
 ## Safety
 
 - `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
-  `DRY_RUN=false`.
+  `DRY_RUN=false`. Real writes are not implemented yet: with `DRY_RUN=false` a fix
+  fails with a clear error instead of pretending to succeed.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
-- Argus never touches namespaces outside `WATCHED_NAMESPACES`.
+- Argus never touches namespaces outside `WATCHED_NAMESPACES`. Alerts for any other
+  namespace are skipped.
 - Any action with `medium` or `high` risk requires explicit human approval before it
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.

@@ -1,5 +1,11 @@
 """Shared pytest fixtures.
 
+Working-directory isolation rule
+--------------------------------
+`_isolated_cwd` runs automatically for every test and changes into an empty
+temporary directory, so a relative path such as the default `argus.db` can
+never resolve to a real file in `backend/`.
+
 Environment isolation rule
 --------------------------
 `_isolated_settings_env` runs automatically for every test.  It removes any
@@ -19,14 +25,34 @@ temporary file that is deleted after each test.  The module-level
 
 from __future__ import annotations
 
-from collections.abc import Generator
+import asyncio
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
+from app.actions.registry import ACTIONS
+from app.agents.state import AgentState, ProposedAction
+from app.api.stream import AgentEvent, broadcaster
 from app.config import Settings
+
+# ── Working-directory isolation ───────────────────────────────────────────────
+
+
+@pytest.fixture(autouse=True)
+def _isolated_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every test from an empty temporary directory.
+
+    The default DATABASE_URL (`sqlite:///argus.db`) is relative to the working
+    directory.  Running from a temp directory makes it impossible for any
+    code path that slips past `tmp_settings` to create or modify the real
+    `backend/argus.db`.
+    """
+    monkeypatch.chdir(tmp_path)
+
 
 # ── Async backend ─────────────────────────────────────────────────────────────
 
@@ -128,3 +154,73 @@ def db_session(db_engine: Engine) -> Generator[Session, None, None]:
     """
     with Session(db_engine) as s:
         yield s
+
+
+# ── API client ────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def client(db_engine: Engine, tmp_settings: Settings) -> Generator[TestClient, None, None]:
+    """TestClient for an app created with `tmp_settings`.
+
+    Requests, the agent runs they start and the LangGraph checkpointer all use
+    the per-test temporary database.  Background tasks finish before a request
+    returns, so a test can assert on the incident right after the call.
+    """
+    import app.db.session as db_session_module
+    from app.main import create_app
+
+    with TestClient(create_app(tmp_settings)) as test_client:
+        yield test_client
+    # The app's lifespan replaced the module engine via init_db(); release it.
+    if db_session_module.engine is not db_engine:
+        db_session_module.engine.dispose()
+
+
+# ── Agent helpers ─────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def medium_risk_proposal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `propose_fix` propose a medium-risk rollback.
+
+    The stub node in this phase always proposes a low-risk restart, which is
+    auto-approved.  Tests of the human-approval path use this fixture so the
+    graph really pauses before `await_approval`.
+    """
+
+    async def _propose_rollback(state: AgentState) -> AgentState:
+        return AgentState(
+            proposed_actions=[
+                ProposedAction(
+                    name="rollback_deployment",
+                    risk=ACTIONS["rollback_deployment"].risk,
+                    params={
+                        "deployment_name": state.get("deployment_name", "ghost-app"),
+                        "namespace": state.get("namespace", "default"),
+                    },
+                )
+            ]
+        )
+
+    # build_graph() looks the node up in its own module at call time.
+    monkeypatch.setattr("app.agents.graph.propose_fix", _propose_rollback)
+
+
+@pytest.fixture()
+def published_events() -> Generator[Callable[[], list[AgentEvent]], None, None]:
+    """Subscribe to the SSE broadcaster; call the result to drain new events."""
+    queue = broadcaster.subscribe()
+
+    def _drain() -> list[AgentEvent]:
+        events: list[AgentEvent] = []
+        while True:
+            try:
+                events.append(queue.get_nowait())
+            except asyncio.QueueEmpty:
+                return events
+
+    try:
+        yield _drain
+    finally:
+        broadcaster.unsubscribe(queue)

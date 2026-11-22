@@ -2,71 +2,79 @@
 
 Covers:
 - GET /healthz returns {"status": "ok"}.
-- GET /api/v1/incidents returns an empty list when no incidents exist.
-- GET /api/v1/incidents returns incidents sorted newest-first.
-- GET /api/v1/incidents/{id} returns 404 for unknown ID.
-- GET /api/v1/incidents/{id} returns the incident for a known ID.
-- POST /api/v1/incidents/{id}/decision returns 404 for unknown ID.
-- POST /api/v1/incidents/{id}/decision returns 409 when status is not awaiting_approval.
-- POST /api/v1/incidents/{id}/decision (approve) records decision and enqueues resume.
-- POST /api/v1/incidents/{id}/decision (reject) records decision and enqueues resume.
-- POST /api/v1/webhooks/alertmanager creates incidents for firing alerts.
-- POST /api/v1/webhooks/alertmanager skips resolved alerts.
-- POST /api/v1/webhooks/alertmanager extracts namespace + deployment from labels.
-- POST /api/v1/webhooks/alertmanager falls back to service when deployment absent.
+- GET /api/v1/incidents: empty list, newest first, camelCase shape, UTC timestamps.
+- GET /api/v1/incidents/{id}: 404 for unknown ID, incident for a known ID.
+- POST /api/v1/incidents/{id}/decision: 404, 409 when not awaiting approval,
+  decision recorded, a repeated decision is refused, and a decision for an
+  incident with no paused run ends as 'failed' rather than 'resolved'.
+- POST /api/v1/webhooks/alertmanager: creates incidents for firing alerts,
+  extracts namespace + deployment (falling back to service, then pod), maps
+  severity, and skips alerts that are resolved, have no namespace, name an
+  unwatched namespace, or name no target.
+- Full flows through the HTTP layer:
+    webhook → low-risk fix auto-applied → 'resolved' with a report;
+    webhook → medium-risk fix → 'awaiting_approval' → approve → 'resolved';
+    webhook → medium-risk fix → 'awaiting_approval' → reject  → 'rejected'.
 
-All tests use a temporary SQLite database via db_engine fixture.
-Background tasks (graph runs) are not awaited in these tests — we verify
-the HTTP layer only.
+All tests use the `client` fixture: an app created with `tmp_settings`, so the
+incident table and the LangGraph checkpoints live in a per-test temporary
+database.  Background tasks (agent runs) complete before a request returns.
 """
 
 from __future__ import annotations
 
+import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.db.models import Incident, IncidentStatus, Severity
-from app.main import create_app
 
-
-# ── Fixtures ──────────────────────────────────────────────────────────────────
-
-
-@pytest.fixture()
-def client(db_engine: Any, tmp_settings: Any) -> TestClient:  # type: ignore[no-untyped-def]
-    """TestClient backed by the per-test temporary database.
-
-    - tmp_settings points DATABASE_URL at a temp file.
-    - db_engine patches app.db.session.engine so get_session() uses the temp DB.
-    - create_app(tmp_settings) passes tmp_settings to lifespan so init_db()
-      also targets the temp DB.
-    """
-    app = create_app(tmp_settings)
-    with TestClient(app, raise_server_exceptions=True) as c:
-        yield c  # type: ignore[misc]
+# ── Helpers ───────────────────────────────────────────────────────────────────
 
 
 def _make_incident(session: Session, **kwargs: Any) -> Incident:
-    defaults: dict[str, Any] = dict(
-        id=str(uuid.uuid4()),
-        pod_name="ghost-app-xyz",
-        namespace="default",
-        status=IncidentStatus.pending,
-        severity=Severity.medium,
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
-    )
+    defaults: dict[str, Any] = {
+        "id": str(uuid.uuid4()),
+        "pod_name": "ghost-app-xyz",
+        "namespace": "default",
+        "status": IncidentStatus.pending,
+        "severity": Severity.medium,
+    }
     defaults.update(kwargs)
     inc = Incident(**defaults)
     session.add(inc)
     session.commit()
     session.refresh(inc)
     return inc
+
+
+def _firing_alert(**label_overrides: str) -> dict[str, Any]:
+    labels: dict[str, str] = {
+        "namespace": "default",
+        "deployment": "ghost-app",
+        "severity": "critical",
+    }
+    labels.update(label_overrides)
+    return {"status": "firing", "labels": labels, "annotations": {}}
+
+
+def _post_alerts(client: TestClient, *alerts: dict[str, Any]) -> dict[str, Any]:
+    resp = client.post("/api/v1/webhooks/alertmanager", json={"alerts": list(alerts)})
+    assert resp.status_code == 200
+    body: dict[str, Any] = resp.json()
+    return body
+
+
+def _get_incident(client: TestClient, incident_id: str) -> dict[str, Any]:
+    resp = client.get(f"/api/v1/incidents/{incident_id}")
+    assert resp.status_code == 200
+    body: dict[str, Any] = resp.json()
+    return body
 
 
 # ── /healthz ──────────────────────────────────────────────────────────────────
@@ -97,26 +105,38 @@ class TestListIncidents:
         assert data[0]["podName"] == "ghost-app-xyz"
 
     def test_newest_first(self, client: TestClient, db_session: Session) -> None:
-        import time
-        inc1 = _make_incident(db_session, id=str(uuid.uuid4()), pod_name="old-pod")
+        _make_incident(db_session, pod_name="old-pod")
         time.sleep(0.01)
-        inc2 = _make_incident(db_session, id=str(uuid.uuid4()), pod_name="new-pod")
-        resp = client.get("/api/v1/incidents")
-        data = resp.json()
-        assert len(data) == 2
-        # Newest first: inc2 should be first
-        assert data[0]["id"] == inc2.id
+        newest = _make_incident(db_session, pod_name="new-pod")
+        data = client.get("/api/v1/incidents").json()
+        assert [item["podName"] for item in data] == ["new-pod", "old-pod"]
+        assert data[0]["id"] == newest.id
 
-    def test_response_shape(self, client: TestClient, db_session: Session) -> None:
+    def test_response_shape_is_camel_case(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session)
-        resp = client.get("/api/v1/incidents")
-        item = resp.json()[0]
-        required_keys = {
-            "id", "podName", "namespace", "status", "severity",
+        item = client.get("/api/v1/incidents").json()[0]
+        assert set(item.keys()) == {
+            "id", "podName", "namespace", "status", "severity", "proposedAction",
+            "risk", "confidence", "decision", "decisionReason", "report",
             "createdAt", "updatedAt",
         }
-        assert required_keys <= set(item.keys())
         assert item["id"] == inc.id
+        assert item["status"] == "pending"
+        assert item["severity"] == "medium"
+        assert item["risk"] is None
+
+    def test_timestamps_carry_an_explicit_utc_offset(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        """Without an offset a browser would read the time as local time."""
+        before = datetime.now(UTC)
+        _make_incident(db_session)
+        item = client.get("/api/v1/incidents").json()[0]
+        for key in ("createdAt", "updatedAt"):
+            parsed = datetime.fromisoformat(item[key])
+            assert parsed.utcoffset() is not None, f"{key} has no timezone: {item[key]}"
+            assert parsed.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
+            assert abs((parsed - before).total_seconds()) < 60
 
 
 # ── GET /api/v1/incidents/{id} ────────────────────────────────────────────────
@@ -147,15 +167,16 @@ class TestDecision:
 
     def test_409_when_not_awaiting(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.pending)
-        resp = client.post(
-            f"/api/v1/incidents/{inc.id}/decision",
-            json={"approved": True},
-        )
+        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
         assert resp.status_code == 409
+        assert _get_incident(client, inc.id)["decision"] is None
 
-    def test_approve_records_decision(
-        self, client: TestClient, db_session: Session
-    ) -> None:
+    def test_422_when_body_is_invalid(self, client: TestClient, db_session: Session) -> None:
+        inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
+        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"reason": "no flag"})
+        assert resp.status_code == 422
+
+    def test_approve_records_decision(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
         resp = client.post(
             f"/api/v1/incidents/{inc.id}/decision",
@@ -165,10 +186,10 @@ class TestDecision:
         data = resp.json()
         assert data["decision"] == "approved"
         assert data["decisionReason"] == "looks good"
+        # The incident leaves 'awaiting_approval' in the same step.
+        assert data["status"] == "investigating"
 
-    def test_reject_records_decision(
-        self, client: TestClient, db_session: Session
-    ) -> None:
+    def test_reject_records_decision(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
         resp = client.post(
             f"/api/v1/incidents/{inc.id}/decision",
@@ -179,136 +200,198 @@ class TestDecision:
         assert data["decision"] == "rejected"
         assert data["decisionReason"] == "too risky"
 
-    def test_approve_without_reason(
-        self, client: TestClient, db_session: Session
-    ) -> None:
+    def test_approve_without_reason(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
-        resp = client.post(
-            f"/api/v1/incidents/{inc.id}/decision",
-            json={"approved": True},
-        )
+        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
         assert resp.status_code == 200
         assert resp.json()["decision"] == "approved"
+        assert resp.json()["decisionReason"] is None
+
+    def test_decision_without_a_paused_run_fails_instead_of_resolving(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        """An approval must never mark an incident resolved if nothing was applied."""
+        inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
+        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
+        assert resp.status_code == 200
+
+        after = _get_incident(client, inc.id)
+        assert after["status"] == "failed"
+        assert "no run paused for approval" in after["report"]
 
 
 # ── POST /api/v1/webhooks/alertmanager ────────────────────────────────────────
 
 
 class TestAlertmanagerWebhook:
-    def _firing_alert(self, **label_overrides: str) -> dict[str, Any]:
-        labels: dict[str, str] = {
-            "namespace": "default",
-            "deployment": "ghost-app",
-            "severity": "critical",
-        }
-        labels.update(label_overrides)
-        return {"status": "firing", "labels": labels, "annotations": {}}
-
-    def test_creates_incident_for_firing_alert(
-        self, client: TestClient, db_session: Session
-    ) -> None:
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": [self._firing_alert()]},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
+    def test_creates_incident_for_firing_alert(self, client: TestClient) -> None:
+        data = _post_alerts(client, _firing_alert())
         assert len(data["created"]) == 1
         assert data["skipped"] == 0
 
-    def test_skips_resolved_alerts(self, client: TestClient) -> None:
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": [{"status": "resolved", "labels": {}, "annotations": {}}]},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data["created"]) == 0
-        assert data["skipped"] == 1
+    def test_skips_resolved_alerts(self, client: TestClient, db_session: Session) -> None:
+        data = _post_alerts(client, {"status": "resolved", "labels": {}, "annotations": {}})
+        assert data == {"created": [], "skipped": 1}
+        assert db_session.exec(select(Incident)).all() == []
 
-    def test_extracts_namespace_and_deployment(
-        self, client: TestClient, db_session: Session
-    ) -> None:
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": [self._firing_alert(namespace="default", deployment="my-app")]},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert len(data["created"]) == 1
-        # Verify the incident was written to the DB with the right labels.
-        incident_id = data["created"][0]
-        db_session.expire_all()
-        inc = db_session.get(Incident, incident_id)
-        assert inc is not None
-        assert inc.namespace == "default"
-        assert inc.pod_name == "my-app"
+    def test_extracts_namespace_and_deployment(self, client: TestClient) -> None:
+        data = _post_alerts(client, _firing_alert(namespace="default", deployment="my-app"))
+        inc = _get_incident(client, data["created"][0])
+        assert inc["namespace"] == "default"
+        assert inc["podName"] == "my-app"
 
-    def test_falls_back_to_service_label(
-        self, client: TestClient, db_session: Session
-    ) -> None:
+    def test_falls_back_to_service_label(self, client: TestClient) -> None:
         alert = {
             "status": "firing",
             "labels": {"namespace": "default", "service": "my-svc"},
             "annotations": {},
         }
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": [alert]},
-        )
-        assert resp.status_code == 200
-        incident_id = resp.json()["created"][0]
-        db_session.expire_all()
-        inc = db_session.get(Incident, incident_id)
-        assert inc is not None
-        assert inc.pod_name == "my-svc"
+        data = _post_alerts(client, alert)
+        assert _get_incident(client, data["created"][0])["podName"] == "my-svc"
 
-    def test_multiple_firing_alerts(
-        self, client: TestClient, db_session: Session
-    ) -> None:
-        alerts = [self._firing_alert(deployment=f"app-{i}") for i in range(3)]
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": alerts},
-        )
-        assert resp.status_code == 200
-        assert len(resp.json()["created"]) == 3
+    def test_falls_back_to_pod_label(self, client: TestClient) -> None:
+        alert = {
+            "status": "firing",
+            "labels": {"namespace": "default", "pod": "ghost-app-7d9f8b6c5d-x2k4q"},
+            "annotations": {},
+        }
+        data = _post_alerts(client, alert)
+        inc = _get_incident(client, data["created"][0])
+        assert inc["podName"] == "ghost-app-7d9f8b6c5d-x2k4q"
+        # The fix still targets the Deployment, not the pod.
+        assert "would restart_deployment ghost-app in default" in inc["report"]
 
-    def test_mixed_firing_and_resolved(
-        self, client: TestClient, db_session: Session
-    ) -> None:
-        alerts = [
-            self._firing_alert(deployment="app-1"),
+    def test_deployment_label_wins_over_service_and_pod(self, client: TestClient) -> None:
+        data = _post_alerts(client, _firing_alert(service="svc", pod="pod-1"))
+        assert _get_incident(client, data["created"][0])["podName"] == "ghost-app"
+
+    def test_multiple_firing_alerts(self, client: TestClient) -> None:
+        alerts = [_firing_alert(deployment=f"app-{i}") for i in range(3)]
+        data = _post_alerts(client, *alerts)
+        assert len(data["created"]) == 3
+        assert len(set(data["created"])) == 3
+
+    def test_mixed_firing_and_resolved(self, client: TestClient) -> None:
+        data = _post_alerts(
+            client,
+            _firing_alert(deployment="app-1"),
             {"status": "resolved", "labels": {}, "annotations": {}},
-            self._firing_alert(deployment="app-2"),
-        ]
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": alerts},
+            _firing_alert(deployment="app-2"),
         )
-        assert resp.status_code == 200
-        data = resp.json()
         assert len(data["created"]) == 2
         assert data["skipped"] == 1
 
     def test_empty_alerts_list(self, client: TestClient) -> None:
-        resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": []},
-        )
-        assert resp.status_code == 200
-        assert resp.json() == {"created": [], "skipped": 0}
+        assert _post_alerts(client) == {"created": [], "skipped": 0}
 
-    def test_severity_mapping(
+    def test_severity_mapping(self, client: TestClient) -> None:
+        data = _post_alerts(
+            client,
+            _firing_alert(severity="critical"),
+            _firing_alert(severity="warning"),
+            _firing_alert(severity="info"),
+            _firing_alert(severity="something-else"),
+        )
+        severities = [_get_incident(client, i)["severity"] for i in data["created"]]
+        assert severities == ["critical", "medium", "low", "medium"]
+
+    def test_alert_without_namespace_is_skipped(
         self, client: TestClient, db_session: Session
     ) -> None:
+        """Argus never guesses a namespace."""
+        alert = {"status": "firing", "labels": {"deployment": "ghost-app"}, "annotations": {}}
+        assert _post_alerts(client, alert) == {"created": [], "skipped": 1}
+        assert db_session.exec(select(Incident)).all() == []
+
+    def test_alert_for_unwatched_namespace_is_skipped(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        data = _post_alerts(client, _firing_alert(namespace="kube-system"))
+        assert data == {"created": [], "skipped": 1}
+        assert db_session.exec(select(Incident)).all() == []
+
+    def test_alert_without_target_is_skipped(self, client: TestClient) -> None:
+        alert = {"status": "firing", "labels": {"namespace": "default"}, "annotations": {}}
+        assert _post_alerts(client, alert) == {"created": [], "skipped": 1}
+
+
+# ── Full flows through the HTTP layer ─────────────────────────────────────────
+
+
+class TestLowRiskFlow:
+    def test_webhook_to_resolved(self, client: TestClient) -> None:
+        data = _post_alerts(client, _firing_alert())
+        inc = _get_incident(client, data["created"][0])
+
+        assert inc["status"] == "resolved"
+        assert inc["proposedAction"] == "restart_deployment"
+        assert inc["risk"] == "low"
+        assert inc["confidence"] == 1.0
+        assert inc["decision"] is None
+        assert "would restart_deployment ghost-app in default" in inc["report"]
+
+    def test_run_stays_inside_the_temporary_database(self, client: TestClient) -> None:
+        """Neither the incident table nor the checkpoints may leak into argus.db."""
+        _post_alerts(client, _firing_alert())
+        assert not Path("argus.db").exists()
+
+
+class TestApprovalFlow:
+    def _paused_incident(self, client: TestClient) -> str:
+        data = _post_alerts(client, _firing_alert())
+        incident_id: str = data["created"][0]
+        return incident_id
+
+    def test_medium_risk_fix_waits_for_a_human(
+        self, client: TestClient, medium_risk_proposal: None
+    ) -> None:
+        inc = _get_incident(client, self._paused_incident(client))
+
+        assert inc["status"] == "awaiting_approval"
+        assert inc["proposedAction"] == "rollback_deployment"
+        assert inc["risk"] == "medium"
+        assert inc["confidence"] == 1.0
+        assert inc["report"] is None
+        assert inc["decision"] is None
+
+    def test_approve_applies_the_fix(self, client: TestClient, medium_risk_proposal: None) -> None:
+        incident_id = self._paused_incident(client)
         resp = client.post(
-            "/api/v1/webhooks/alertmanager",
-            json={"alerts": [self._firing_alert(severity="critical")]},
+            f"/api/v1/incidents/{incident_id}/decision",
+            json={"approved": True, "reason": "rollback is fine"},
         )
         assert resp.status_code == 200
-        incident_id = resp.json()["created"][0]
-        db_session.expire_all()
-        inc = db_session.get(Incident, incident_id)
-        assert inc is not None
-        assert inc.severity == Severity.critical
+
+        inc = _get_incident(client, incident_id)
+        assert inc["status"] == "resolved"
+        assert inc["decision"] == "approved"
+        assert "would rollback_deployment ghost-app in default" in inc["report"]
+        assert "Human decision: approved" in inc["report"]
+        assert "rollback is fine" in inc["report"]
+
+    def test_reject_applies_nothing(self, client: TestClient, medium_risk_proposal: None) -> None:
+        incident_id = self._paused_incident(client)
+        resp = client.post(
+            f"/api/v1/incidents/{incident_id}/decision",
+            json={"approved": False, "reason": "not during business hours"},
+        )
+        assert resp.status_code == 200
+
+        inc = _get_incident(client, incident_id)
+        assert inc["status"] == "rejected"
+        assert inc["decision"] == "rejected"
+        assert "No actions were applied." in inc["report"]
+        assert "not during business hours" in inc["report"]
+
+    def test_second_decision_is_refused(
+        self, client: TestClient, medium_risk_proposal: None
+    ) -> None:
+        incident_id = self._paused_incident(client)
+        first = client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": False})
+        second = client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": True})
+
+        assert first.status_code == 200
+        assert second.status_code == 409
+        inc = _get_incident(client, incident_id)
+        assert inc["status"] == "rejected"
+        assert inc["decision"] == "rejected"

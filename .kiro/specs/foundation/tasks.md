@@ -3,6 +3,8 @@
 Each task is self-contained. Unit tests for each module are written in the same task
 as the module. T14 is a final end-to-end integration test only.
 
+A task is done only when `make backend-check` passes (ruff, mypy, full test suite).
+
 ---
 
 - [x] **T01 — Repo scaffold**
@@ -35,10 +37,12 @@ as the module. T14 is a final end-to-end integration test only.
   stubs, `NamespaceNotWatchedError`.
   *Covers: R4*
 
-- [ ] **T06 — Actions registry**
-  Create `app/actions/registry.py`: `ActionDef`, `ACTIONS` allowlist, `execute_action`
-  (allowlist check → namespace guard → dry-run return → stub dispatch),
-  `ActionNotAllowedError`, `NamespaceNotWatchedError` (re-exported).
+- [x] **T06 — Actions registry**
+  Create `app/actions/registry.py`: `ActionDef`, `ACTIONS` allowlist, async
+  `execute_action` (allowlist check → namespace guard → dry-run return → dispatch to the
+  `KubernetesClient` write method, which raises `NotImplementedError` in this phase),
+  `ActionNotAllowedError`, `NamespaceNotWatchedError` (re-exported), and the approval
+  rule: `should_auto_approve`, `effective_risk`, `may_auto_apply`.
   Write `tests/test_actions.py`: dry-run returns dict (never raises), unknown action
   raises `ActionNotAllowedError`, bad namespace raises `NamespaceNotWatchedError`.
   Hypothesis tests: (a) any action whose risk is not in `AUTO_APPROVE_RISK_LEVELS`
@@ -46,46 +50,59 @@ as the module. T14 is a final end-to-end integration test only.
   called for any allowlisted action in a watched namespace.
   *Covers: R5, R10.5*
 
-- [ ] **T07 — Agent state & graph**
+- [x] **T07 — Agent state & graph**
   Create `app/agents/state.py` (`AgentState` TypedDict with `confidence`, `decision`,
   `decision_reason`; no `approved` field; `decision` not in initial state).
   Create `app/agents/graph.py`: wire the six-node `StateGraph` with routing from
   `propose_fix` using the `confidence + AUTO_APPROVE_RISK_LEVELS` rule, `await_approval`
   interrupt, approve/reject branches after resume, `summarize` as terminal node,
-  `langgraph-checkpoint-sqlite` checkpointer.
-  *Covers: R6.1, R6.2, R6.3, R6.4, R6.6*
+  `langgraph-checkpoint-sqlite` checkpointer. `build_graph(settings, checkpointer)`
+  hands `settings` to the nodes.
+  *Covers: R6.1, R6.2, R6.3, R6.4, R6.6, R6.8*
 
-- [ ] **T08 — Agent node stubs**
+- [x] **T08 — Agent node stubs**
   Implement the six node files under `app/agents/nodes/`:
-  `collect_evidence`, `analyze` (calls `FakeLLM`, sets `confidence=1.0`), `propose_fix`,
-  `await_approval`, `apply_fix` (calls `execute_action`, handles dry-run result as
-  success, sets status `resolved`), `summarize` (writes report, sets final status).
+  `collect_evidence` (reads through the fake `KubernetesClient`, resolves the
+  Deployment), `analyze` (calls `FakeLLM`, sets `confidence=1.0`), `propose_fix`,
+  `await_approval`, `apply_fix` (re-checks approval, calls `execute_action`, handles
+  dry-run result as success, sets status `resolved`), `summarize` (writes report, sets
+  final status).
   Write `tests/test_agent_graph.py`: run full graph with `FakeLLM` and fake k8s client
-  on the low-risk auto-approve path; assert every node visited and final report non-empty.
-  *Covers: R6.5, R10.6*
+  on the low-risk auto-approve path; assert every node visited and final report
+  non-empty. Test the approval path with a medium-risk proposal that really pauses the
+  graph: paused state, approve, reject, resume after a rebuild.
+  *Covers: R6.5, R6.7, R6.9, R10.6*
 
-- [ ] **T09 — FastAPI app & REST routes**
+- [x] **T09 — FastAPI app & REST routes**
   Create `app/main.py` and `app/api/incidents.py`: `/healthz`, list/get incidents,
   `POST /api/v1/incidents/{id}/decision` (approve → resume to apply_fix; reject →
-  resume to summarize with `decision="rejected"`).
+  resume to summarize with `decision="rejected"`; `409` unless `awaiting_approval`).
   Create `app/api/webhooks.py`: `POST /api/v1/webhooks/alertmanager` (parse payload,
-  extract namespace + deployment/service, create Incident, enqueue agent run).
+  extract namespace + deployment/service/pod, skip alerts that cannot be acted on,
+  create Incident, enqueue agent run).
+  Create `app/api/deps.py`: `SessionDep`, `SettingsDep` (settings from `app.state`).
   Write `tests/test_api.py`: healthz, incidents list, decision endpoint (both paths),
-  alertmanager webhook return expected shapes.
-  *Covers: R2.3, R2.4, R10.7*
+  alertmanager webhook return expected shapes, full webhook → decision flows.
+  *Covers: R2.3, R2.4, R2.7, R2.8, R10.7*
 
-- [ ] **T10 — SSE stream & agent runner**
-  Create `app/api/stream.py` (SSE endpoint + per-client queue fan-out broadcaster).
-  Create `app/api/agent.py` (background task: starts graph run, publishes typed events
-  for each node transition).
-  *Covers: R7*
+- [x] **T10 — SSE stream & agent runner**
+  Create `app/api/stream.py` (SSE endpoint + per-client queue fan-out broadcaster;
+  agent events sent as unnamed SSE messages).
+  Create `app/api/agent.py` (background tasks `run_agent` and `resume_agent`: drive the
+  graph, write the incident first and publish the typed event second, publish
+  `awaiting_approval` when the graph pauses, turn any failure into status `failed` plus
+  an `error` event).
+  Write `tests/test_agent_runner.py` and `tests/test_stream.py`.
+  *Covers: R7, R10.7*
 
 - [ ] **T11 — Frontend scaffold**
   Init Vite + React + TypeScript project in `frontend/`, configure Tailwind with
   graveyard theme tokens. Add `src/api/client.ts` with typed fetch wrappers for
   incidents, decision, and `EventSource` helper.
   Implement `App.tsx`: fetch incidents on mount first, then open SSE; re-fetch on
-  each SSE event.
+  each SSE event. Agent events arrive as unnamed SSE messages: handle them in
+  `EventSource.onmessage` and switch on the JSON `type` field.
+  Add a `typecheck` npm script (`tsc --noEmit`); `make lint` calls it.
   *Covers: R8.1, R8.2, R8.7, R8.8*
 
 - [ ] **T12 — Frontend components**
@@ -99,6 +116,8 @@ as the module. T14 is a final end-to-end integration test only.
   Create `cluster/kind-config.yaml` (single-node, cluster name `argus-local`).
   Create `cluster/victims/ghost-app.yaml` (crash-loop Deployment).
   Create `cluster/monitoring/prometheus-values.yaml` (minimal Helm values).
+  Create `scripts/seed_incident.py` (POST a fake Alertmanager payload to the local
+  backend, for manual testing and the demo).
   Verify `cluster-up`, `cluster-down`, and `monitoring-up` Makefile targets.
   *Covers: R9*
 

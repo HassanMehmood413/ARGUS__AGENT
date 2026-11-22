@@ -31,6 +31,7 @@ from app.integrations.kubernetes import (
     NamespaceNotWatchedError,
     PodEvent,
     PodInfo,
+    deployment_name_for,
 )
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -132,6 +133,42 @@ class TestReadMethods:
         pod = (await client_dry.list_pods("default"))[0]
         with pytest.raises(dataclasses.FrozenInstanceError):
             pod.phase = "Running"  # type: ignore[misc]
+
+
+# ── Deployment name resolution ────────────────────────────────────────────────
+
+
+class TestDeploymentNameFor:
+    @pytest.mark.parametrize(
+        ("target", "expected"),
+        [
+            # Already a Deployment / Service name (Alertmanager label): unchanged.
+            ("ghost-app", "ghost-app"),
+            ("web", "web"),
+            ("my-svc", "my-svc"),
+            # Deployment-managed pod names: generated suffixes are removed.
+            ("ghost-app-7d9f8b6c5d-x2k4q", "ghost-app"),
+            ("web-5d4f8c7b9-zx8kq", "web"),
+            ("payments-api-6b474476c4-m7xqz", "payments-api"),
+            # Looks like a pod but is not: must NOT be shortened.
+            ("ghost-app-xyz", "ghost-app-xyz"),
+            ("data-pipeline-worker", "data-pipeline-worker"),
+        ],
+    )
+    def test_resolution_from_the_name_alone(self, target: str, expected: str) -> None:
+        assert deployment_name_for(target) == expected
+
+    @pytest.mark.anyio
+    async def test_app_label_of_a_listed_pod_wins(self, client_dry: KubernetesClient) -> None:
+        pods = await client_dry.list_pods("default")
+        assert deployment_name_for("ghost-app-xyz", pods) == "ghost-app"
+
+    @pytest.mark.anyio
+    async def test_other_pods_do_not_influence_the_result(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        pods = await client_dry.list_pods("default")
+        assert deployment_name_for("other-app", pods) == "other-app"
 
 
 # ── Namespace guard — reads ───────────────────────────────────────────────────

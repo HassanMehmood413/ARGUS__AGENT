@@ -1,0 +1,307 @@
+"""Agent runner: starts and resumes graph runs and publishes SSE events.
+
+``run_agent`` is started as a FastAPI background task by the Alertmanager
+webhook; ``resume_agent`` is started by the ``/decision`` endpoint.
+
+Event types emitted
+-------------------
+node_entered        — a graph node finished its work (payload: ``{"node": name}``)
+analysis_complete   — the analyze node finished
+fix_proposed        — the propose_fix node chose actions
+awaiting_approval   — the graph paused before await_approval; a human must decide
+fix_applied         — the apply_fix node completed
+report_written      — the summarize node completed; incident is terminal
+error               — the run failed; incident status is ``failed``
+
+Ordering guarantee
+------------------
+The incident row is always updated BEFORE the matching event is broadcast.
+The dashboard re-fetches incidents on every event, so it must never be told
+about a change the database does not show yet.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
+from sqlmodel import Session
+
+import app.db.session as db_session_module
+from app.actions.registry import effective_risk, highest_risk
+from app.agents.graph import APPROVAL_NODE, build_graph, open_checkpointer
+from app.agents.state import AgentState
+from app.api.stream import AgentEvent, broadcaster
+from app.config import Settings, get_settings
+from app.db.models import Incident, IncidentStatus, Risk
+
+logger = logging.getLogger(__name__)
+
+_TERMINAL_STATUS: dict[str, IncidentStatus] = {
+    "resolved": IncidentStatus.resolved,
+    "rejected": IncidentStatus.rejected,
+}
+"""Graph ``final_status`` → incident status.  Anything else means ``failed``."""
+
+_DECISIONS = frozenset({"approved", "rejected"})
+
+
+# ── Public entry points ───────────────────────────────────────────────────────
+
+
+async def run_agent(
+    incident_id: str,
+    pod_name: str,
+    namespace: str,
+    settings: Settings | None = None,
+) -> None:
+    """Run the agent graph for a new incident and publish SSE events.
+
+    Never raises: any failure marks the incident ``failed`` and emits an
+    ``error`` event, so a background task cannot crash silently.
+
+    Args:
+        incident_id: UUID of the Incident row already created by the caller.
+        pod_name:    Pod / deployment name under investigation.
+        namespace:   Kubernetes namespace.
+        settings:    Settings to run with (environment default if None).
+    """
+    resolved = settings or get_settings()
+    initial = AgentState(incident_id=incident_id, pod_name=pod_name, namespace=namespace)
+
+    try:
+        await _update_incident(incident_id, status=IncidentStatus.investigating)
+        await _publish("node_entered", incident_id, {"node": "start"})
+        async with open_checkpointer(resolved) as checkpointer:
+            graph = build_graph(resolved, checkpointer)
+            await _stream_run(graph, initial, incident_id)
+    except Exception as exc:  # noqa: BLE001 — a background task must not raise
+        await _fail(incident_id, exc)
+
+
+async def resume_agent(
+    incident_id: str,
+    decision: str,
+    reason: str | None,
+    settings: Settings | None = None,
+) -> None:
+    """Resume a graph that is paused before ``await_approval``.
+
+    The decision is written into the checkpointed state with
+    ``aupdate_state`` and the run is continued with ``None`` as input.  The
+    run is refused (incident ``failed``) if there is no checkpoint paused at
+    the approval node, so a decision can never start a fresh investigation.
+
+    Args:
+        incident_id: UUID of the incident.
+        decision:    ``"approved"`` or ``"rejected"``.
+        reason:      Optional human-supplied reason string.
+        settings:    Settings to run with (environment default if None).
+    """
+    resolved = settings or get_settings()
+    config = _config(incident_id)
+
+    try:
+        if decision not in _DECISIONS:
+            raise ValueError(f"decision must be one of {sorted(_DECISIONS)}, got {decision!r}")
+        async with open_checkpointer(resolved) as checkpointer:
+            graph = build_graph(resolved, checkpointer)
+            snapshot = await graph.aget_state(config)
+            if tuple(snapshot.next) != (APPROVAL_NODE,):
+                raise RuntimeError(
+                    f"Incident {incident_id} has no run paused for approval "
+                    f"(next nodes: {tuple(snapshot.next)!r})."
+                )
+            await graph.aupdate_state(
+                config, {"decision": decision, "decision_reason": reason}
+            )
+            await _stream_run(graph, None, incident_id)
+    except Exception as exc:  # noqa: BLE001 — a background task must not raise
+        await _fail(incident_id, exc)
+
+
+# ── Internal helpers ──────────────────────────────────────────────────────────
+
+
+def _config(incident_id: str) -> RunnableConfig:
+    """LangGraph run config: one checkpoint thread per incident."""
+    return {"configurable": {"thread_id": incident_id}}
+
+
+async def _publish(event_type: str, incident_id: str, payload: dict[str, Any]) -> None:
+    await broadcaster.broadcast(AgentEvent(event_type, incident_id, payload))
+
+
+def _action_summaries(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """Name and registry-derived risk of each proposed action, for event payloads."""
+    return [
+        {
+            "name": str(action.get("name", "")),
+            "risk": effective_risk(str(action.get("name", "")), action.get("risk")) or "high",
+        }
+        for action in actions
+    ]
+
+
+async def _stream_run(
+    graph: CompiledStateGraph[Any, Any, Any, Any],
+    graph_input: AgentState | None,
+    incident_id: str,
+) -> None:
+    """Drive the graph until it finishes or pauses, publishing each step.
+
+    *graph_input* is the initial state for a new run, or ``None`` to continue
+    a paused run from its checkpoint.
+    """
+    config = _config(incident_id)
+    finished = False
+
+    async for chunk in graph.astream(graph_input, config=config, stream_mode="updates"):
+        for node_name, node_output in chunk.items():
+            if node_name.startswith("__"):
+                # Internal markers such as "__interrupt__" carry no node output.
+                continue
+            await _on_node_finished(incident_id, node_name, node_output or {})
+            finished = finished or node_name == "summarize"
+
+    if finished:
+        return
+
+    snapshot = await graph.aget_state(config)
+    if APPROVAL_NODE in snapshot.next:
+        actions = snapshot.values.get("proposed_actions", [])
+        await _update_incident(incident_id, status=IncidentStatus.awaiting_approval)
+        await _publish(
+            "awaiting_approval",
+            incident_id,
+            {
+                "message": "Human approval required before applying fix.",
+                "proposed_actions": _action_summaries(actions),
+            },
+        )
+        return
+
+    raise RuntimeError(
+        f"Agent run for incident {incident_id} stopped before the report was written "
+        f"(next nodes: {tuple(snapshot.next)!r})."
+    )
+
+
+async def _on_node_finished(
+    incident_id: str,
+    node_name: str,
+    node_output: Mapping[str, Any],
+) -> None:
+    """Persist what a node produced, then broadcast the matching events."""
+    fields: dict[str, Any] = {}
+    typed_event: tuple[str, dict[str, Any]] | None = None
+
+    if node_name == "analyze":
+        fields = {"confidence": node_output.get("confidence")}
+        typed_event = (
+            "analysis_complete",
+            {
+                "analysis": node_output.get("analysis", ""),
+                "confidence": node_output.get("confidence", 0.0),
+            },
+        )
+
+    elif node_name == "propose_fix":
+        actions = node_output.get("proposed_actions", [])
+        risk = highest_risk(actions)
+        fields = {
+            "proposed_action": ", ".join(str(a.get("name", "")) for a in actions) or None,
+            "risk": Risk(risk) if risk else None,
+        }
+        typed_event = (
+            "fix_proposed",
+            {"proposed_actions": _action_summaries(actions), "risk": risk},
+        )
+
+    elif node_name == "apply_fix":
+        typed_event = ("fix_applied", {"results": node_output.get("action_results", [])})
+
+    elif node_name == "summarize":
+        status = _TERMINAL_STATUS.get(
+            str(node_output.get("final_status", "")), IncidentStatus.failed
+        )
+        report = node_output.get("report")
+        fields = {"status": status, "report": report}
+        typed_event = (
+            "report_written",
+            {"status": status.value, "report_length": len(report or "")},
+        )
+
+    if fields:
+        await _update_incident(incident_id, **fields)
+    await _publish("node_entered", incident_id, {"node": node_name})
+    if typed_event is not None:
+        await _publish(typed_event[0], incident_id, typed_event[1])
+
+
+async def _fail(incident_id: str, exc: Exception) -> None:
+    """Mark the incident failed, keep a short failure note, and emit ``error``."""
+    logger.error("Agent run failed for incident_id=%s", incident_id, exc_info=exc)
+    message = f"{type(exc).__name__}: {exc}"
+    failure_note = (
+        "# Incident Report\n\n"
+        "**Final status:** failed  \n\n"
+        "The agent run stopped with an error and no fix was applied:\n\n"
+        f"```\n{message}\n```\n"
+    )
+    try:
+        await _update_incident(
+            incident_id, status=IncidentStatus.failed, report_if_missing=failure_note
+        )
+    except Exception:  # noqa: BLE001 — still tell the dashboard about the failure
+        logger.exception("Could not mark incident_id=%s as failed", incident_id)
+    await _publish("error", incident_id, {"message": message})
+
+
+async def _update_incident(
+    incident_id: str,
+    *,
+    report_if_missing: str | None = None,
+    **fields: Any,
+) -> None:
+    """Update incident columns in the database without blocking the event loop.
+
+    The incident table and the LangGraph checkpoints share one SQLite file.
+    The checkpointer commits through the event loop, so a blocking write made
+    on the loop thread while a checkpoint is in flight deadlocks until SQLite
+    gives up with "database is locked".  Running the write on a worker thread
+    lets the checkpoint finish first.
+    """
+    await asyncio.to_thread(
+        _write_incident, incident_id, report_if_missing=report_if_missing, **fields
+    )
+
+
+def _write_incident(
+    incident_id: str,
+    *,
+    report_if_missing: str | None = None,
+    **fields: Any,
+) -> None:
+    """Blocking part of ``_update_incident``.
+
+    ``None`` values are skipped, so callers can pass optional data straight
+    through.  ``report_if_missing`` sets the report only when none exists.
+    """
+    # Looked up at call time so init_db() and test fixtures can swap the engine.
+    with Session(db_session_module.engine) as session:
+        incident = session.get(Incident, incident_id)
+        if incident is None:
+            logger.warning("_write_incident: incident_id=%s not found", incident_id)
+            return
+        for name, value in fields.items():
+            if value is not None:
+                setattr(incident, name, value)
+        if report_if_missing is not None and not incident.report:
+            incident.report = report_if_missing
+        session.add(incident)
+        session.commit()

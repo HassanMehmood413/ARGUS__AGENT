@@ -53,10 +53,19 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   - `POST /api/v1/incidents/{id}/decision` — human decision: `{approved: bool, reason?: string}`.
     Approve → graph resumes to `apply_fix`. Reject → graph resumes to `summarize`,
     final incident status becomes `"rejected"`.
+    Only an incident in status `awaiting_approval` accepts a decision; anything else,
+    including a repeated decision, returns `409`.
   - `GET  /api/v1/stream` — SSE stream of agent events.
   - `POST /api/v1/webhooks/alertmanager` — receives a standard Alertmanager webhook
     payload. Extracts `namespace` and `deployment` from alert labels (falls back to
-    `service` if `deployment` is absent). Creates an Incident and starts the agent.
+    `service`, then `pod`, if `deployment` is absent). Creates an Incident and starts
+    the agent. An alert is skipped — no incident, no agent run — when it is not firing,
+    has no `namespace` label, names a namespace outside `WATCHED_NAMESPACES`, or names
+    no target. Argus never guesses a namespace.
+- R2.7 The `Settings` passed to `create_app(settings)` are the only settings used by
+  request handlers, the agent runs they start, and the checkpointer. Nothing in the
+  request path reads the environment again.
+- R2.8 API timestamps are serialised in UTC with an explicit offset.
 - R2.5 SQLModel models for `Incident` and `IncidentEvent` are defined in `app/db/models.py`.
   Schema: see Design section.
 - R2.6 A `get_session` dependency and `init_db()` function live in `app/db/session.py`.
@@ -95,53 +104,90 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R5.1 `app/actions/registry.py` defines the allowlist:
   `restart_deployment`, `rollback_deployment`, `scale_deployment`, `set_memory_limit`.
 - R5.2 Each action is a dataclass with fields: `name`, `description`, `risk`
-  (`low | medium | high`), `requires_approval` (derived from risk at construction time
-  using `settings.AUTO_APPROVE_RISK_LEVELS`).
-- R5.3 `execute_action(action_name, params, settings)`:
+  (`low | medium | high`). Whether it requires approval is derived at runtime by
+  `needs_approval(settings)`.
+- R5.3 `async execute_action(action_name, params, settings, client=None)`:
   1. Checks the allowlist → raises `ActionNotAllowedError` if missing.
   2. Checks that the target namespace is in `settings.WATCHED_NAMESPACES` →
      raises `NamespaceNotWatchedError` if not.
   3. If `settings.DRY_RUN` is true → returns `{"status": "dry_run", "message":
-     "would <action_name> <target>"}` without calling the Kubernetes client.
-  4. Otherwise dispatches to the action implementation (stubs in this phase).
+     "would <action_name> <target> in <namespace>"}` without calling the Kubernetes client.
+  4. Otherwise dispatches to the matching `KubernetesClient` write method. In this
+     phase those methods raise `NotImplementedError` (R4.5), so a live run fails
+     loudly; nothing ever returns a success result for a change it did not make.
 - R5.4 `DryRunError` exists in `app/integrations/kubernetes.py` as a client-level guard
   only. `execute_action` never raises it; it returns the dry-run result dict instead.
+- R5.5 The registry is the single source of truth for risk. `effective_risk(name,
+  declared)` returns the registry risk, raised to the declared risk if that is higher;
+  a proposal can never lower an action's risk, and an unknown action has no risk.
+- R5.6 `may_auto_apply(proposed_actions, confidence, settings)` is the one function
+  that decides whether a fix may run without a human. It is true only when the list is
+  non-empty and every action is allowlisted, has effective risk `low`, that risk is in
+  `AUTO_APPROVE_RISK_LEVELS`, and `confidence >= CONFIDENCE_THRESHOLD`.
 
 ### R6 — LangGraph agent skeleton
 
 - R6.1 `app/agents/state.py` defines `AgentState` as a TypedDict with fields:
-  `incident_id`, `pod_name`, `namespace`, `logs`, `events`, `analysis`, `confidence`,
-  `proposed_action`, `risk`, `decision`, `decision_reason`, `report`.
+  `incident_id`, `pod_name`, `namespace`, `deployment_name`, `logs`, `events`,
+  `analysis`, `confidence`, `proposed_actions`, `decision`, `decision_reason`,
+  `action_results`, `report`, `final_status`.
+  - `proposed_actions` is a list of `{name, risk, params}`; one investigation may
+    propose several fixes.
+  - `deployment_name` is resolved by `collect_evidence` and is the target of every fix.
   - `decision` replaces the old `approved` bool: values are `None | "approved" | "rejected"`.
-  - `confidence` is a float in [0, 1] set by the `analyze` node.
+  - `confidence` is a float in [0, 1] set by the `analyze` node. A missing or
+    out-of-range score counts as `0.0`, which always forces human approval.
   - Initial state must never pre-set `decision`; it starts as `None`.
 - R6.2 `app/agents/graph.py` wires a LangGraph `StateGraph` with these nodes:
   `collect_evidence` → `analyze` → `propose_fix` → (conditional) → `await_approval`
   or `apply_fix` → `summarize`.
   The `summarize` node is the terminal node on every path (approved, rejected, low-risk).
-- R6.3 `await_approval` uses LangGraph's human-in-the-loop interrupt so the graph pauses
-  and resumes only when `/decision` is called. Resuming with `approved=true` routes to
-  `apply_fix`; resuming with `approved=false` routes directly to `summarize` with
-  `decision="rejected"`.
-- R6.4 Routing from `propose_fix` skips `await_approval` only when ALL of these are true
-  for EVERY action in `state["proposed_actions"]`:
+- R6.3 `await_approval` uses LangGraph's human-in-the-loop interrupt
+  (`interrupt_before=["await_approval"]`) so the graph pauses and resumes only when
+  `/decision` is called. Resuming with `approved=true` routes to `apply_fix`; resuming
+  with `approved=false` routes directly to `summarize` with `decision="rejected"`.
+  Resuming means `graph.aupdate_state(config, {decision, decision_reason})` followed by
+  a run with `None` as input. A state dict must never be passed as input to a paused
+  thread: that starts a new investigation from `collect_evidence` and applies nothing.
+- R6.4 Routing from `propose_fix` skips `await_approval` only when `may_auto_apply`
+  (R5.6) is true, i.e. ALL of these hold for EVERY action in `state["proposed_actions"]`:
   - `state["confidence"] >= settings.CONFIDENCE_THRESHOLD`
-  - every action's `risk` is in `settings.AUTO_APPROVE_RISK_LEVELS`
-  If any single proposed action fails either condition, the graph routes to
-  `await_approval`. No other condition may bypass approval.
-- R6.5 Node stubs log their name and return fake state updates. `analyze` calls
-  `FakeLLM.analyze()` and sets `confidence=1.0`.
+  - the action is allowlisted and its registry risk is in
+    `settings.AUTO_APPROVE_RISK_LEVELS`
+  If any single proposed action fails either condition, or the list is empty, the graph
+  routes to `await_approval`. No other condition may bypass approval.
+- R6.5 Node stubs log their name and return fake state updates. `collect_evidence`
+  reads through `KubernetesClient`, so the namespace guard applies to the graph's reads.
+  `analyze` calls `FakeLLM.analyze()`, which yields `confidence=1.0`.
+- R6.7 `apply_fix` re-checks approval itself: it raises `ApprovalRequiredError` unless
+  `decision == "approved"` or `may_auto_apply` is true. Routing alone is never the only
+  thing between a risky action and execution.
+- R6.8 `build_graph(settings, checkpointer)` passes `settings` to every node that
+  needs configuration. Nodes do not read the environment.
+- R6.9 `summarize` reports `resolved` only when a fix ran, `rejected` when a human
+  rejected it, and `failed` otherwise.
 - R6.6 Checkpointing uses `langgraph-checkpoint-sqlite` pointed at `argus.db`. A paused
   incident survives a server restart; the `/decision` endpoint reloads the checkpoint
   by `thread_id=incident_id` and resumes the graph.
 
 ### R7 — Agent runner & SSE
 
-- R7.1 A background task in `app/api/agent.py` starts one graph run per new incident.
+- R7.1 A background task in `app/api/agent.py` starts one graph run per new incident
+  (`run_agent`) and continues a paused run after a decision (`resume_agent`).
 - R7.2 Agent events (node entered, analysis result, fix proposed, awaiting approval,
-  fix applied, report written) are published to an in-process event bus.
+  fix applied, report written, error) are published to an in-process event bus.
 - R7.3 `GET /api/v1/stream` streams those events as SSE to the browser using
-  `sse-starlette`. Each event is a JSON object: `{type, incident_id, payload}`.
+  `sse-starlette`. Each event is a JSON object: `{type, incident_id, payload}`, sent as
+  an unnamed SSE message so a single `EventSource.onmessage` handler receives them all.
+- R7.4 The incident row is updated before the matching event is published, so a client
+  that re-fetches on every event never reads stale data. `awaiting_approval` is
+  published at the moment the graph pauses.
+- R7.5 A failed run never raises out of the background task: the incident becomes
+  `failed`, a short failure note is stored as its report, and an `error` event is
+  published. `resume_agent` refuses (same failure path) when the incident has no run
+  paused for approval.
+- R7.6 Incident writes made during a run happen off the event loop thread, because the
+  incident table and the checkpoints share one SQLite file.
 
 ### R8 — Frontend skeleton
 
@@ -193,13 +239,21 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   - Hypothesis property test: for any action list where at least one action has risk
     not in `AUTO_APPROVE_RISK_LEVELS`, the routing function returns `"await_approval"`.
   - Hypothesis property test: with `DRY_RUN=true`, calling `execute_action` on any
-    allowlisted action with a watched namespace never calls the Kubernetes write client.
+    allowlisted action with a watched namespace never calls the Kubernetes write client
+    (verified with a spy client).
+  - With `DRY_RUN=false`, every action raises `NotImplementedError`.
 - R10.6 `test_agent_graph.py` (written in T07/T08): runs the full graph with `FakeLLM`
   and a fake k8s client; asserts every node is visited and the final state contains a
-  non-empty `report`.
+  non-empty `report`. The approval path is tested with a proposal that really pauses the
+  graph (a medium-risk action): paused state, approve, reject, and resume after the
+  graph and checkpointer are rebuilt.
 - R10.7 `test_api.py` (written in T09/T10): uses FastAPI `TestClient`; asserts
   `/healthz`, `/api/v1/incidents`, the `/decision` endpoint (approve and reject paths),
-  and the alertmanager webhook return expected shapes.
+  and the alertmanager webhook return expected shapes, plus the full
+  webhook → pause → decision flows. `test_agent_runner.py` and `test_stream.py`
+  (written in T10) cover the runner's event order, failure handling and the SSE stream.
+- R10.9 Tests never read or write the real `argus.db`: every test runs from a temporary
+  working directory, with the developer's environment and `.env` removed.
 - R10.8 `T14` end-to-end test: seeds an incident via the alertmanager webhook, runs the
   full graph to completion (low-risk path, so no approval needed), and asserts the
   incident status is `"resolved"` and `report` is non-empty.

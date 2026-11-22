@@ -17,6 +17,8 @@ before doing anything else.  This applies to both reads and writes.
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, NoReturn
@@ -54,7 +56,7 @@ class DryRunError(Exception):
         self.action = action
         super().__init__(
             f"DRY_RUN=true: Kubernetes write '{action}' was called directly. "
-            "This is a programming error — execute_action should have "
+            "This is a programming error - execute_action should have "
             "intercepted this before reaching the client."
         )
 
@@ -81,6 +83,35 @@ class PodEvent:
     first_time: datetime
     last_time: datetime
     type: str                         # "Normal" | "Warning"
+
+
+# ── Deployment name resolution ────────────────────────────────────────────────
+
+# Pods created by a Deployment are named <deployment>-<pod-template-hash>-<suffix>.
+# Both generated parts use Kubernetes' "safe" alphabet (no vowels, no 0/1/3).
+_SAFE = "bcdfghjklmnpqrstvwxz2456789"
+_DEPLOYMENT_POD_RE = re.compile(rf"^(?P<deployment>.+)-[{_SAFE}]{{5,10}}-[{_SAFE}]{{5}}$")
+
+
+def deployment_name_for(target: str, pods: Sequence[PodInfo] = ()) -> str:
+    """Return the name of the Deployment that *target* refers to.
+
+    *target* is whatever the alert named: a Deployment or Service name
+    (Alertmanager ``deployment`` / ``service`` label) or a pod name.
+
+    Resolution order:
+      1. A pod in *pods* with exactly this name and an ``app`` label → that label.
+      2. A name shaped like a Deployment-managed pod
+         (``web-7d9f8b6c5d-x2k4q``) → the part before the generated suffixes.
+      3. Anything else is returned unchanged; it is already a Deployment name.
+    """
+    for pod in pods:
+        if pod.name == target and pod.labels.get("app"):
+            return pod.labels["app"]
+    match = _DEPLOYMENT_POD_RE.match(target)
+    if match:
+        return match.group("deployment")
+    return target
 
 
 # ── Fake data constants ───────────────────────────────────────────────────────

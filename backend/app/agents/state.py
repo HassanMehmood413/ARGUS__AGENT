@@ -27,7 +27,11 @@ class ProposedAction(TypedDict):
     """Action name from the ACTIONS allowlist."""
 
     risk: str
-    """Risk level: 'low' | 'medium' | 'high'."""
+    """Risk level: 'low' | 'medium' | 'high'.
+
+    Informational copy of the registry value.  Routing never trusts it to be
+    lower than the registry's risk for ``name`` (see ``effective_risk``).
+    """
 
     params: dict[str, Any]
     """Parameters to pass to execute_action (must include 'namespace')."""
@@ -52,6 +56,9 @@ class AgentState(TypedDict, total=False):
     """Kubernetes namespace of the pod."""
 
     # ── Evidence collected by collect_evidence ────────────────────────────────
+    deployment_name: str
+    """Deployment that owns the pod; the target of every proposed action."""
+
     logs: str
     """Raw log lines retrieved from the pod."""
 
