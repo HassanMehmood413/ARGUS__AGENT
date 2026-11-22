@@ -69,6 +69,25 @@ pointed at in the repository.
   tech.md: "Never report a fix that was not made."
 - Tests wrote to the real `argus.db`. Fix: autouse fixtures in `tests/conftest.py`.
 
+### End of phase (November 22)
+
+- All 20 foundation tasks are done. Kiro built T01–T10; Claude Code built T11–T20
+  and reviewed T01–T10.
+- Numbers at the end of the phase: 443 backend tests (pytest, 6 of them Hypothesis
+  properties), 57 frontend tests (Vitest), ruff and mypy strict clean.
+- The cluster task (T13) was checked on a real kind cluster, not only written: the
+  three broken victims show exactly the signals the fake data imitates (exit code 1,
+  `OOMKilled`, `ErrImagePull`), and the two fixes Argus proposes were applied by hand
+  and healed the victims (memory limit 256Mi; rollback to revision 1).
+- Found while doing that, and written into roadmap task P2-T01 before Phase 2 starts:
+  on kind, a crashed container's previous log is sometimes not retrievable, and real
+  pods report phase `Running` with the failure in the container state.
+- The spec was kept in step with the code in every commit (rule in tech.md). By the
+  end, requirements.md had grown from 10 requirement groups to 11 and design.md had
+  six correctness properties.
+- To record after first use inside Kiro: the validator result for the final spec
+  files, and whether the two hooks fired.
+
 ### MCP
 
 - No MCP server has been used so far. If one is added (for example a Kubernetes MCP
