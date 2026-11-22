@@ -19,6 +19,13 @@ What is recognised
 Each secret is replaced by ``[REDACTED]``; the key or header name stays, so
 the line still says what was there.  Redacting too much is acceptable,
 letting a secret through is not.  The function is idempotent.
+
+No rule matches across a line break (only a PEM block spans lines).  A log
+line is one record; a rule that reached into the next line could take that
+line's key name for its own value, and the key's secret would then be left
+behind (Hypothesis found ``bearer`` at the end of one line followed by
+``password: ...`` on the next).  So the gap between a key and its value is
+``[ \\t]``, never ``\\s``.
 """
 
 from __future__ import annotations
@@ -50,15 +57,15 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             r"""(?ix)
-            ( (?<![\w-]) (?:proxy-)? authorization ["']? \s* [:=] \s* ["']? )
-            ( (?:basic|bearer|token|digest|negotiate|apikey) \s+ )?
+            ( (?<![\w-]) (?:proxy-)? authorization ["']? [ \t]* [:=] [ \t]* ["']? )
+            ( (?:basic|bearer|token|digest|negotiate|apikey) [ \t]+ )?
             [^\s"',;]+
             """
         ),
         rf"\1\2{REDACTED}",
     ),
     # A bearer token quoted outside a header.
-    (re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
     # scheme://user:password@host
     (
         re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+(@)"),
@@ -69,7 +76,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(
             rf"""(?ix)
             ( (?<![\w.-]) ["']? [\w.-]*? (?:{_SECRET_WORDS}) [\w.-]* ["']?
-              \s* (?:=>|=|:) \s* )
+              [ \t]* (?:=>|=|:) [ \t]* )
             {_VALUE}
             """
         ),
@@ -79,7 +86,7 @@ _RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             rf"""(?ix)
-            ( (?<![\w-]) --? [\w-]*? (?:{_SECRET_WORDS}) [\w-]* \s+ )
+            ( (?<![\w-]) --? [\w-]*? (?:{_SECRET_WORDS}) [\w-]* [ \t]+ )
             {_VALUE}
             """
         ),

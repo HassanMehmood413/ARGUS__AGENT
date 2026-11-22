@@ -1,10 +1,11 @@
 """Tests for app.integrations.redaction.
 
 Covers each kind of secret the module recognises, what it must leave alone,
-and two Hypothesis properties:
+and these Hypothesis properties:
 
 - For ANY secret value placed in any of the recognised forms, anywhere in a
   log, the secret is absent from the redacted text.
+- Each line is redacted on its own: no rule reaches across a line break.
 - Redaction is idempotent: redacting twice equals redacting once.
 """
 
@@ -156,6 +157,32 @@ def test_ordinary_log_lines_are_unchanged(line: str) -> None:
     assert redact_secrets(line) == line
 
 
+@pytest.mark.parametrize(
+    "first_line",
+    [
+        "bearer",  # the case Hypothesis found
+        "sending it as bearer",
+        "Authorization:",
+        "Authorization: Bearer",
+        '"authorization": "',
+        "password:",
+        "api_key =",
+        "token =>",
+        "--token",
+        "-password",
+    ],
+)
+def test_a_rule_never_reaches_into_the_next_line(first_line: str) -> None:
+    """Had it, it would take the next line's key name for its value, and the
+    secret after that key would be left in the log."""
+    log = f"{first_line}\npassword: hunter2secret\napi_key=k1234567890"
+    redacted = redact_secrets(log)
+
+    assert "hunter2secret" not in redacted
+    assert "k1234567890" not in redacted
+    assert redacted.splitlines()[1:] == ["password: [REDACTED]", "api_key=[REDACTED]"]
+
+
 # ── Properties ────────────────────────────────────────────────────────────────
 
 # A secret: a single word of characters that occur in real credentials.
@@ -264,6 +291,39 @@ def test_any_secret_in_a_known_form_is_removed(
     redacted = redact_secrets(log(secret))
     assert redacted == redact_secrets(log(other))
     assert REDACTED in redacted
+
+
+# Lines that end in the start of a rule, lines with a secret, and random text.
+_line = st.one_of(
+    st.text(
+        alphabet=st.characters(codec="utf-8", exclude_categories=("Cs",), exclude_characters="\n"),
+        max_size=40,
+    ),
+    st.sampled_from(
+        [
+            "bearer",
+            "Authorization:",
+            "Authorization: Bearer",
+            "password:",
+            'api_key = "',
+            "token =>",
+            "--token",
+            "-pwd",
+            "",
+        ]
+    ),
+    st.builds(lambda key, sep, value: f"{key}{sep}{value}", _key_names, _separators, _secret),
+    st.builds(lambda form, value: form.format(s=value), _forms, _plain_secret),
+)
+
+
+@h_settings(max_examples=300, deadline=None)
+@given(lines=st.lists(_line, min_size=2, max_size=5))
+def test_each_line_is_redacted_on_its_own(lines: list[str]) -> None:
+    """Redacting a log equals redacting each of its lines alone: no rule reaches
+    across a line break.  (PEM blocks span lines on purpose and are left out.)"""
+    assume(all("-----" not in line for line in lines))
+    assert redact_secrets("\n".join(lines)) == "\n".join(redact_secrets(line) for line in lines)
 
 
 @h_settings(max_examples=200, deadline=None)
