@@ -161,7 +161,7 @@ frontend task is done only when `make frontend-check` passes.
   `GET /api/v1/incidents/{id}/events`.
   *Covers: R11.8*
 
-- [ ] **T19 — Operational hardening** *(owner: Claude)*
+- [x] **T19 — Operational hardening** *(owner: Claude)*
   Schema-version guard with `make db-reset`; restart recovery for interrupted
   incidents; `MAX_CONCURRENT_RUNS`; `CORS_ORIGINS`.
   *Covers: R11.9, R11.10, R11.11, R11.12*

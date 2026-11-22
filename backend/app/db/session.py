@@ -1,20 +1,52 @@
 """Database session management for Argus Agent.
 
 Provides:
-    init_db()      — create all tables (called at app startup).
+    init_db()      — create or verify the schema (called at app startup).
     get_session()  — FastAPI dependency that yields a SQLModel Session.
+    reset_db()     — delete the SQLite file (``make db-reset``).
     engine         — module-level SQLAlchemy engine (also used by LangGraph
                      checkpointer via the raw connection string).
+
+Schema version
+--------------
+There are no migrations in this project.  Instead the database file records
+the schema version it was created with (SQLite ``PRAGMA user_version``), and
+Argus refuses to start on a file created by a different version.  A clear
+"run make db-reset" is better than a crash on a missing column in the middle
+of an incident.
 """
 
 from __future__ import annotations
 
 from collections.abc import Generator
+from pathlib import Path
 
 from sqlalchemy import Engine
+from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings, get_settings
+
+SCHEMA_VERSION = 2
+"""Bump whenever a table or column changes.
+
+History:
+    1  incident, incident_event (T03)
+    2  incident: deployment_name, source, fingerprint, evidence, diagnosis (T15)
+"""
+
+
+class SchemaVersionError(RuntimeError):
+    """The database file was created by a different version of Argus."""
+
+    def __init__(self, found: int, database_url: str) -> None:
+        self.found = found
+        super().__init__(
+            f"The database at {database_url} has schema version {found}, but this "
+            f"version of Argus needs version {SCHEMA_VERSION}. Stop the server and run "
+            "`make db-reset` to delete it; a new one is created on the next start. "
+            "(Incident history in the old file is lost.)"
+        )
 
 
 def _make_engine(database_url: str) -> Engine:
@@ -33,24 +65,82 @@ def _make_engine(database_url: str) -> Engine:
 engine: Engine = _make_engine(get_settings().database_url)
 
 
-def init_db(settings: Settings | None = None) -> None:
-    """Create all SQLModel tables that do not already exist.
+def create_schema(target: Engine) -> None:
+    """Create the tables in a fresh database, or verify an existing one.
 
-    Safe to call multiple times (uses CREATE TABLE IF NOT EXISTS).
-    Call this once at application startup before accepting requests.
+    - No ``incident`` table yet: create everything and stamp SCHEMA_VERSION.
+      (The LangGraph checkpoint tables may already be in the file; they are
+      not ours and are left alone.)
+    - Tables exist with the current version: nothing to do.
+    - Tables exist with another version: raise SchemaVersionError.
+    """
+    # Import models so SQLModel's metadata is populated before create_all.
+    import app.db.models  # noqa: F401
+
+    with target.connect() as connection:
+        has_tables = "incident" in sa_inspect(connection).get_table_names()
+        found = int(connection.exec_driver_sql("PRAGMA user_version").scalar_one())
+
+    if has_tables and found != SCHEMA_VERSION:
+        raise SchemaVersionError(found, target.url.render_as_string(hide_password=True))
+
+    SQLModel.metadata.create_all(target)
+
+    if not has_tables:
+        with target.begin() as connection:
+            connection.exec_driver_sql(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+
+def init_db(settings: Settings | None = None) -> None:
+    """Create or verify the database schema.
+
+    Safe to call multiple times.  Call this once at application startup before
+    accepting requests.
 
     Args:
         settings: Optional Settings override.  When given, the module-level
             engine is replaced with one bound to ``settings.database_url``.
+
+    Raises:
+        SchemaVersionError: the file was created by a different schema version.
     """
     global engine
     if settings is not None:
         engine.dispose()
         engine = _make_engine(settings.database_url)
-    # Import models so SQLModel's metadata is populated before create_all.
-    import app.db.models  # noqa: F401
+    create_schema(engine)
 
-    SQLModel.metadata.create_all(engine)
+
+def database_file(database_url: str) -> Path | None:
+    """Return the file behind a SQLite URL, or None for an in-memory database."""
+    prefix = "sqlite:///"
+    if not database_url.startswith(prefix):
+        return None
+    path = database_url.removeprefix(prefix)
+    if not path or path == ":memory:":
+        return None
+    return Path(path)
+
+
+def reset_db(settings: Settings | None = None) -> list[Path]:
+    """Delete the SQLite database file and its WAL/SHM companions.
+
+    Removes incidents, events and LangGraph checkpoints.  Returns the files
+    that were deleted.  The server must not be running.
+    """
+    resolved = settings or get_settings()
+    engine.dispose()
+
+    base = database_file(resolved.database_url)
+    if base is None:
+        return []
+
+    deleted: list[Path] = []
+    for candidate in (base, base.with_name(base.name + "-wal"), base.with_name(base.name + "-shm")):
+        if candidate.exists():
+            candidate.unlink()
+            deleted.append(candidate)
+    return deleted
 
 
 def get_session() -> Generator[Session, None, None]:
@@ -58,7 +148,7 @@ def get_session() -> Generator[Session, None, None]:
 
     Usage:
         @router.get("/incidents")
-        def list_incidents(session: Session = Depends(get_session)):
+        def list_incidents(session: SessionDep):
             ...
     """
     with Session(engine) as session:

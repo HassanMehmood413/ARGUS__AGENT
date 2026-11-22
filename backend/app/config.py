@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Annotated
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 VALID_RISK_LEVELS: frozenset[str] = frozenset({"low", "medium", "high"})
@@ -91,9 +91,24 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///argus.db"
     """SQLModel / SQLite connection string."""
 
+    # ── Runtime ───────────────────────────────────────────────────────────────
+
+    max_concurrent_runs: int = Field(default=4, ge=1, le=64)
+    """How many agent runs may execute at once.  Further incidents stay pending
+    until a slot is free, so an alert storm cannot start hundreds of runs."""
+
+    cors_origins: Annotated[list[str], NoDecode] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    """Browser origins allowed to call the API.  A wildcard is not accepted:
+    this API can approve changes to a cluster."""
+
     # ── Validators ────────────────────────────────────────────────────────────
 
-    @field_validator("watched_namespaces", "auto_approve_risk_levels", mode="before")
+    @field_validator(
+        "watched_namespaces", "auto_approve_risk_levels", "cors_origins", mode="before"
+    )
     @classmethod
     def _parse_list(cls, v: object) -> object:
         """Accept a comma-separated string or a JSON array from env vars."""
@@ -123,6 +138,21 @@ class Settings(BaseSettings):
             )
         # Drop duplicates while keeping order.
         return list(dict.fromkeys(levels))
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _cors_origins_explicit(cls, v: list[str]) -> list[str]:
+        origins = [origin.strip().rstrip("/") for origin in v]
+        if "*" in origins:
+            raise ValueError(
+                "cors_origins must list each allowed origin; the wildcard '*' is not accepted"
+            )
+        for origin in origins:
+            if not origin.startswith(("http://", "https://")):
+                raise ValueError(
+                    f"cors_origins entry '{origin}' must start with http:// or https://"
+                )
+        return origins
 
     @field_validator("confidence_threshold")
     @classmethod

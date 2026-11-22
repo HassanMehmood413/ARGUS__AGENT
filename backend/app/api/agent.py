@@ -31,13 +31,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 import app.db.session as db_session_module
 from app.actions.registry import effective_risk, highest_risk
@@ -66,6 +67,7 @@ async def run_agent(
     pod_name: str,
     namespace: str,
     settings: Settings | None = None,
+    slots: asyncio.Semaphore | None = None,
 ) -> None:
     """Run the agent graph for a new incident and publish SSE events.
 
@@ -77,21 +79,24 @@ async def run_agent(
         pod_name:    Pod / deployment name under investigation.
         namespace:   Kubernetes namespace.
         settings:    Settings to run with (environment default if None).
+        slots:       Limits how many runs execute at once (MAX_CONCURRENT_RUNS).
+                     The incident stays ``pending`` while it waits for a slot.
     """
     resolved = settings or get_settings()
-    initial = AgentState(
-        incident_id=incident_id,
-        pod_name=pod_name,
-        namespace=namespace,
-        started_at=datetime.now(UTC).isoformat(),
-    )
 
     try:
-        await _update_incident(incident_id, status=IncidentStatus.investigating)
-        await _publish("node_entered", incident_id, {"node": "start"})
-        async with open_checkpointer(resolved) as checkpointer:
-            graph = build_graph(resolved, checkpointer)
-            await _stream_run(graph, initial, incident_id)
+        async with _run_slot(slots):
+            initial = AgentState(
+                incident_id=incident_id,
+                pod_name=pod_name,
+                namespace=namespace,
+                started_at=datetime.now(UTC).isoformat(),
+            )
+            await _update_incident(incident_id, status=IncidentStatus.investigating)
+            await _publish("node_entered", incident_id, {"node": "start"})
+            async with open_checkpointer(resolved) as checkpointer:
+                graph = build_graph(resolved, checkpointer)
+                await _stream_run(graph, initial, incident_id)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
 
@@ -101,6 +106,7 @@ async def resume_agent(
     decision: str,
     reason: str | None,
     settings: Settings | None = None,
+    slots: asyncio.Semaphore | None = None,
 ) -> None:
     """Resume a graph that is paused before ``await_approval``.
 
@@ -114,6 +120,7 @@ async def resume_agent(
         decision:    ``"approved"`` or ``"rejected"``.
         reason:      Optional human-supplied reason string.
         settings:    Settings to run with (environment default if None).
+        slots:       Limits how many runs execute at once (MAX_CONCURRENT_RUNS).
     """
     resolved = settings or get_settings()
     config = _config(incident_id)
@@ -121,7 +128,7 @@ async def resume_agent(
     try:
         if decision not in _DECISIONS:
             raise ValueError(f"decision must be one of {sorted(_DECISIONS)}, got {decision!r}")
-        async with open_checkpointer(resolved) as checkpointer:
+        async with _run_slot(slots), open_checkpointer(resolved) as checkpointer:
             graph = build_graph(resolved, checkpointer)
             snapshot = await graph.aget_state(config)
             if tuple(snapshot.next) != (APPROVAL_NODE,):
@@ -137,7 +144,72 @@ async def resume_agent(
         await _fail(incident_id, exc)
 
 
+def recover_interrupted_incidents() -> list[str]:
+    """Close incidents that a previous process left in the middle of a run.
+
+    Called once at startup.  A run lives in the process that started it, so an
+    incident still ``pending`` or ``investigating`` when Argus starts can never
+    finish; without this it would look busy forever.  Such incidents become
+    ``failed`` with a note saying why.  Incidents in ``awaiting_approval`` are
+    left alone: their run is checkpointed and resumes when a human decides.
+
+    Returns the ids of the incidents that were closed.
+    """
+    recovered: list[str] = []
+    with Session(db_session_module.engine) as session:
+        stuck = session.exec(
+            select(Incident).where(
+                col(Incident.status).in_(
+                    [IncidentStatus.pending, IncidentStatus.investigating]
+                )
+            )
+        ).all()
+        for incident in stuck:
+            message = (
+                "Argus was restarted while this incident was being handled, "
+                "so the run was lost."
+            )
+            if incident.decision == "approved":
+                message += (
+                    " A fix had been approved and may or may not have been applied: "
+                    "check the deployment before acting again."
+                )
+            else:
+                message += " No fix was applied by that run."
+            incident.status = IncidentStatus.failed
+            if not incident.report:
+                incident.report = (
+                    f"# Incident Report\n\n**Final status:** failed  \n\n{message}\n"
+                )
+            session.add(incident)
+            session.add(
+                IncidentEvent(
+                    incident_id=incident.id,
+                    type="error",
+                    payload=json.dumps({"message": message}),
+                )
+            )
+            recovered.append(incident.id)
+        session.commit()
+
+    if recovered:
+        logger.warning(
+            "Closed %d incident(s) interrupted by a restart: %s", len(recovered), recovered
+        )
+    return recovered
+
+
 # ── Internal helpers ──────────────────────────────────────────────────────────
+
+
+@asynccontextmanager
+async def _run_slot(slots: asyncio.Semaphore | None) -> AsyncIterator[None]:
+    """Hold one of the concurrent-run slots for the duration of a run."""
+    if slots is None:
+        yield
+        return
+    async with slots:
+        yield
 
 
 def _config(incident_id: str) -> RunnableConfig:

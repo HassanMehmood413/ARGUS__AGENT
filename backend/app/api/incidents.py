@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlmodel import Session, col, select, update
 
 from app.api.agent import resume_agent, run_agent
-from app.api.deps import SessionDep, SettingsDep
+from app.api.deps import RunSlotsDep, SessionDep, SettingsDep
 from app.api.schemas import (
     DecisionRequest,
     IncidentEventResponse,
@@ -67,6 +67,7 @@ def create_incident(
     background_tasks: BackgroundTasks,
     session: SessionDep,
     settings: SettingsDep,
+    slots: RunSlotsDep,
     body: ManualTriggerRequest | None = None,
 ) -> IncidentResponse:
     """Start an investigation by hand ("Summon test incident").
@@ -108,7 +109,7 @@ def create_incident(
         target,
         namespace,
     )
-    background_tasks.add_task(run_agent, inc.id, target, namespace, settings)
+    background_tasks.add_task(run_agent, inc.id, target, namespace, settings, slots)
 
     return IncidentResponse.model_validate(inc)
 
@@ -138,6 +139,7 @@ def post_decision(
     background_tasks: BackgroundTasks,
     session: SessionDep,
     settings: SettingsDep,
+    slots: RunSlotsDep,
 ) -> IncidentResponse:
     """Record a human approval or rejection and resume the paused agent graph.
 
@@ -179,6 +181,6 @@ def post_decision(
     logger.info("Decision recorded: incident_id=%s decision=%s", incident_id, decision)
 
     # Resume the graph in the background so the HTTP response returns immediately.
-    background_tasks.add_task(resume_agent, incident_id, decision, body.reason, settings)
+    background_tasks.add_task(resume_agent, incident_id, decision, body.reason, settings, slots)
 
     return IncidentResponse.model_validate(inc)

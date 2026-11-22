@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.api.agent import recover_interrupted_incidents
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.stream import router as stream_router
@@ -38,7 +40,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Argus Agent starting up - db=%s", resolved.database_url)
+        # Fails here, before any request is served, if the database file was
+        # created by a different schema version.
         init_db(resolved)
+        # Created inside the running event loop that will use it.
+        app.state.run_slots = asyncio.Semaphore(resolved.max_concurrent_runs)
+        # Runs belong to the process that started them; close what a previous
+        # process left unfinished so nothing looks busy forever.
+        recover_interrupted_incidents()
         yield
         logger.info("Argus Agent shutting down")
 
@@ -50,10 +59,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = resolved
 
-    # CORS — allow the Vite dev server on :5173.
+    # Only the listed origins may call the API from a browser (CORS_ORIGINS).
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+        allow_origins=resolved.cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

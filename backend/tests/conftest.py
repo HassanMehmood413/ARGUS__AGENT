@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 
 from app.actions.registry import ACTIONS
 from app.agents.state import AgentState, ProposedAction
@@ -125,7 +125,6 @@ def db_engine(tmp_settings: Settings) -> Generator[Engine, None, None]:
     code which calls get_session() via the module reference also hits the
     temp database.
     """
-    import app.db.models  # noqa: F401 — populate SQLModel metadata
     import app.db.session as db_session_module
 
     engine = create_engine(
@@ -133,7 +132,8 @@ def db_engine(tmp_settings: Settings) -> Generator[Engine, None, None]:
         connect_args={"check_same_thread": False},
         echo=False,
     )
-    SQLModel.metadata.create_all(engine)
+    # Same routine the app uses, so the file carries the current schema version.
+    db_session_module.create_schema(engine)
 
     # Patch the module-level engine so get_session() uses the temp DB.
     original_engine = db_session_module.engine

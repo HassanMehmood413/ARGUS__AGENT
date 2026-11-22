@@ -7,7 +7,8 @@ BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
-.PHONY: dev test lint backend-check frontend-check cluster-up cluster-down monitoring-up \
+.PHONY: dev test lint backend-check frontend-check db-reset \
+        cluster-up cluster-down monitoring-up \
         victims-up victims-down \
         backend-dev frontend-dev backend-install frontend-install
 
@@ -63,6 +64,14 @@ frontend-check: frontend-install
 	cd $(FRONTEND_DIR) && npm run typecheck
 	cd $(FRONTEND_DIR) && npm test
 	cd $(FRONTEND_DIR) && npm run build
+
+# ── Database ──────────────────────────────────────────────────────────────────
+
+# Delete the local SQLite database (incidents, events, checkpoints).  Argus
+# refuses to start on a file created by an older schema version; run this,
+# with the server stopped, and a new file is created on the next start.
+db-reset:
+	cd $(BACKEND_DIR) && uv run python -m app.db.reset
 
 # ── Cluster ───────────────────────────────────────────────────────────────────
 

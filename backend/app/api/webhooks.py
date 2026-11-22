@@ -31,7 +31,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, col, select
 
 from app.api.agent import run_agent
-from app.api.deps import SessionDep, SettingsDep
+from app.api.deps import RunSlotsDep, SessionDep, SettingsDep
 from app.config import Settings
 from app.db.models import OPEN_STATUSES, Incident, IncidentSource, IncidentStatus, Severity
 
@@ -75,6 +75,7 @@ def alertmanager_webhook(
     background_tasks: BackgroundTasks,
     session: SessionDep,
     settings: SettingsDep,
+    slots: RunSlotsDep,
 ) -> WebhookResponse:
     """Receive an Alertmanager webhook and create incidents for firing alerts.
 
@@ -132,7 +133,7 @@ def alertmanager_webhook(
     # Commit before any agent run is queued: the runner updates these rows.
     session.commit()
     for incident_id, target, namespace in started:
-        background_tasks.add_task(run_agent, incident_id, target, namespace, settings)
+        background_tasks.add_task(run_agent, incident_id, target, namespace, settings, slots)
 
     return WebhookResponse(
         created=[incident_id for incident_id, _, _ in started],

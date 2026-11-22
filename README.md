@@ -55,6 +55,7 @@ needed to see the dashboard in action.
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
 | `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
 | `make frontend-check` | Frontend quality gate: typecheck, tests and build |
+| `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm |
@@ -74,6 +75,8 @@ needed to see the dashboard in action.
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
 | `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
+| `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
 | `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
 | `AUTO_APPROVE_RISK_LEVELS` | `low` | Risk levels eligible for auto-approval. Only `low` or empty (approve everything by hand) is accepted; the backend refuses to start if `medium` or `high` is listed |
 

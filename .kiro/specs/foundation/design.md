@@ -69,7 +69,8 @@ argus-agent/
 │   │   └── db/
 │   │       ├── __init__.py
 │   │       ├── models.py
-│   │       └── session.py
+│   │       ├── session.py       # engine, schema-version guard, reset_db
+│   │       └── reset.py         # `make db-reset`
 │   └── tests/
 │       ├── conftest.py          # isolation: temp cwd, clean env, temp database
 │       ├── test_config.py
@@ -766,7 +767,19 @@ proposes nothing for a healthy or unknown workload.
   of the batch.
 - **Configuration errors fail at startup.** Invalid settings (unknown LLM provider,
   out-of-range confidence, `medium`/`high` in `AUTO_APPROVE_RISK_LEVELS`,
-  `LLM_PROVIDER=openai` without a key) raise before the app serves a request.
+  `LLM_PROVIDER=openai` without a key, a wildcard in `CORS_ORIGINS`) raise before the
+  app serves a request.
+- **Schema changes fail at startup, not mid-incident.** There are no migrations. The
+  database file records its schema version (`PRAGMA user_version`); a file from another
+  version raises `SchemaVersionError`, whose message says to run `make db-reset`.
+- **A restart never leaves an incident looking busy.** At startup, incidents still
+  `pending` or `investigating` become `failed` with a note; if a fix had been approved,
+  the note says it may or may not have been applied. Incidents in `awaiting_approval`
+  keep waiting: their run is checkpointed and resumes when a human decides.
+- **An alert storm cannot start unlimited runs.** At most `MAX_CONCURRENT_RUNS` runs
+  execute at once; the rest wait as `pending`. A failed run releases its slot.
+- **A repeated alert is not a new incident** while the first one is still open
+  (matched by alert fingerprint).
 - **Action errors.** `ActionNotAllowedError`, `NamespaceNotWatchedError`,
   `InvalidActionParamsError`, `ApprovalRequiredError`, `DryRunError` and
   `NotImplementedError` all propagate out of `apply_fix` and fail the run; none is
@@ -804,6 +817,7 @@ proposes nothing for a healthy or unknown workload.
 | test_agent_graph.py     | routing, nodes, full graph: auto path, pause, approve, reject, restart|
 | test_agent_runner.py    | event order, DB-before-event ordering, failure handling               |
 | test_stream.py          | broadcaster fan-out, SSE wire format                                  |
+| test_hardening.py       | schema version, restart recovery, concurrent-run limit, CORS          |
 | test_api.py             | every route, full webhook → decision flows through HTTP               |
 | test_e2e.py (T14)       | webhook → resolved, end to end                                        |
 

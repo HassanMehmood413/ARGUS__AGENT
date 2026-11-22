@@ -131,8 +131,8 @@ class TestEnvironmentOverrides:
         assert Settings().auto_approve_risk_levels == []
 
     def test_openai_api_key_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-a-real-key")
-        assert Settings().openai_api_key.get_secret_value() == "sk-test-not-a-real-key"
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-a-real-key")
+        assert Settings().openai_api_key.get_secret_value() == "test-key-not-a-real-key"
 
     def test_unknown_env_vars_are_ignored(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SOME_UNRELATED_VARIABLE", "1")
@@ -285,7 +285,7 @@ def test_loaded_settings_never_auto_approve_medium_or_high(levels: list[str]) ->
 
 
 class TestSecretHandling:
-    SECRET = "sk-test-not-a-real-key"
+    SECRET = "test-key-not-a-real-key"
 
     def test_api_key_not_in_repr(self) -> None:
         s = Settings(openai_api_key=self.SECRET)  # type: ignore[arg-type]
