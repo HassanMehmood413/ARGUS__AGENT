@@ -1,0 +1,67 @@
+# cursed-release, revision 2 — the bad release.
+#
+# Identical to ../cursed-release.yaml except for the image tag, which does not
+# exist. Applied by `make victims-up` after revision 1 is running. It lives in
+# its own folder so that `kubectl apply -f cluster/victims/` (which does not
+# descend into subfolders) only ever applies the healthy revision.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cursed-release
+  namespace: crypt
+  labels:
+    app: cursed-release
+    argus.dev/victim: "true"
+  annotations:
+    kubernetes.io/change-cause: "release 2.0 (cursed)"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cursed-release
+  template:
+    metadata:
+      labels:
+        app: cursed-release
+        argus.dev/victim: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:2.0-cursed
+          command:
+            - sh
+            - -c
+            - |
+              echo "Starting cursed-release 2.0..."
+              echo "ok" > /www/index.html
+              echo "Listening on :8080"
+              exec httpd -f -p 8080 -h /www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: www
+              mountPath: /www
+      volumes:
+        - name: www
+          emptyDir: {}

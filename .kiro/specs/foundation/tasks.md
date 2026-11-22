@@ -119,16 +119,19 @@ frontend task is done only when `make frontend-check` passes.
   report) and the "Summon test incident" button with its scenario picker.
   *Covers: R8.3, R8.4, R8.5, R8.6, R8.9, R8.10*
 
-- [ ] **T13 — kind cluster & victims** *(owner: Kiro)*
+- [x] **T13 — kind cluster & victims** *(owner: Claude)*
   Create `cluster/kind-config.yaml` (single-node, cluster name `argus`).
   Create `cluster/victims/`: namespace `crypt` and the four victim Deployments
   (`healthy-ghost`, `memory-zombie`, `crash-wraith`, `cursed-release`), each labelled
-  `argus.dev/victim: "true"` with a container named `app`.
+  `argus.dev/victim: "true"` with a container named `app`; the bad second revision of
+  `cursed-release` goes in `cluster/victims/broken/`.
   Create `cluster/monitoring/prometheus-values.yaml` (minimal Helm values).
   Create `scripts/seed_incident.py` (POST a fake Alertmanager payload to the local
   backend, for manual testing and the demo).
-  Verify the `cluster-up`, `cluster-down`, `monitoring-up`, `victims-up` and
-  `victims-down` Makefile targets. Needs `kind` and `helm` installed.
+  Verify the `cluster-up`, `cluster-down`, `monitoring-up`, `victims-up`,
+  `victims-status` and `victims-down` Makefile targets on a real kind cluster, and that
+  the intended fixes (raise the memory limit, roll back) really heal the victims.
+  Needs Docker, `kind` and `helm` installed.
   *Covers: R9*
 
 - [x] **T14 — End-to-end integration test** *(owner: Claude)*

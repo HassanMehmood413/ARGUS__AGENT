@@ -1,0 +1,54 @@
+# memory-zombie — needs about 100 MiB but is limited to 64 MiB, so the kernel
+# kills it every time it starts (last termination reason: OOMKilled).
+#
+# The fix Argus proposes is `set_memory_limit` on container "app". With a limit
+# of 256Mi the app loads its data and stays up, so the fix can be verified.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memory-zombie
+  namespace: crypt
+  labels:
+    app: memory-zombie
+    argus.dev/victim: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: memory-zombie
+  template:
+    metadata:
+      labels:
+        app: memory-zombie
+        argus.dev/victim: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: python:3.11-alpine
+          command: ["python", "-u", "-c"]
+          args:
+            - |
+              import time
+
+              print("Starting memory-zombie...")
+              print("Loading catalogue into memory (96 MiB)")
+              catalogue = b"z" * (96 * 1024 * 1024)
+              print("Catalogue loaded, serving")
+              while True:
+                  time.sleep(60)
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

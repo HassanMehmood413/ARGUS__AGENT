@@ -52,7 +52,7 @@ Two tracks run in parallel.
 
 | Dates        | Claude (backend)                                   | Kiro (UI, cluster)                                        |
 |--------------|----------------------------------------------------|-----------------------------------------------------------|
-| Nov 22–23    | T11, T12, T14–T20                                  | T13 → tag `phase-1-foundation`                            |
+| Nov 22–23    | T11–T20 → tag `phase-1-foundation`                 | Phase 2 spec                                              |
 | Nov 24–25    | Phase 2 backend                                    | P2-T05, P2-T06; start P5-T01, P5-T02 on fake scenarios    |
 | Nov 26–27    | Phase 3; backend image for P4-T09                  | P5-T03; manifests for P4-T09; you create the demo VM      |
 | Nov 28–29    | Phase 4, including the early hosted deploy (P4-T09) | P5-T04 (slim), P5-T05 UI, P5-T07                         |
@@ -78,7 +78,7 @@ Tasks:
   list, then SSE through `EventSource.onmessage`).
 - T12 [Claude] Plain components: incident list, incident detail (evidence, diagnosis,
   timeline, report), approve/reject, "Summon test incident" with a scenario picker.
-- T13 [Kiro] kind cluster `argus`, kube-prometheus-stack, victims in namespace `crypt`
+- T13 [Claude] kind cluster `argus`, kube-prometheus-stack, victims in namespace `crypt`
   (healthy-ghost, memory-zombie, crash-wraith, cursed-release), `make victims-up`.
 - T14 [Claude] End-to-end test: webhook → graph → resolved.
 - T15 [Claude] Evidence and Diagnosis contracts; pattern-based FakeLLM; fake cluster
@@ -109,7 +109,12 @@ The LLM is still FakeLLM and DRY_RUN stays true.
   offline demo never need a cluster). Real reads: pods, container states, restart
   counts, last termination reason (e.g. OOMKilled), events, Deployment and ReplicaSet
   revisions, pod logs (current and previous container, last 200 lines). Namespace
-  guard on all. Timeouts on every call.
+  guard on all. Timeouts on every call. Known from T13: on the kind cluster, reading a
+  crashed container's previous log can fail ("unable to retrieve container logs"); the
+  client must then fall back to the current log and record a warning in the evidence,
+  not fail the incident. Real pods also report phase `Running` with the failure in the
+  container state (waiting reason `CrashLoopBackOff`, last termination `OOMKilled`),
+  which the evidence builder has to map.
 - P2-T02 [Claude] Deployment resolver: find the owning Deployment from a pod name
   (pod → ReplicaSet → Deployment) when an alert only has a pod label.
 - P2-T03 [Claude] Prometheus client: CPU, memory usage vs limit and restart rate for a

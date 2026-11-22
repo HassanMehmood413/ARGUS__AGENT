@@ -1,0 +1,11 @@
+# The demo victims live in their own namespace. Run the backend with
+# WATCHED_NAMESPACES=crypt to let Argus watch them.
+#
+# The file name starts with "00-" so `kubectl apply -f cluster/victims/` creates
+# the namespace before the Deployments that go into it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: crypt
+  labels:
+    app.kubernetes.io/part-of: argus-victims

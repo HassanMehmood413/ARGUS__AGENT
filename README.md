@@ -17,10 +17,16 @@ as undead, severity shows as fog, and approving a risky fix is "sealing the ritu
 | Python | 3.11 (uv downloads it automatically if it is missing) |
 | [uv](https://github.com/astral-sh/uv) | latest |
 | Node.js | 22.13+ or 24+ |
-| [kind](https://kind.sigs.k8s.io/) | latest |
-| kubectl | latest |
-| Helm | 3+ |
 | make | any |
+
+Only for the local cluster (not needed for the quickstart):
+
+| Tool | Version |
+|------|---------|
+| Docker | running (Docker Desktop on Windows and macOS) |
+| [kind](https://kind.sigs.k8s.io/) | 0.30+ |
+| kubectl | latest |
+| Helm | 3 or 4 |
 
 ---
 
@@ -35,7 +41,8 @@ cd Argus-Agent
 make dev
 ```
 
-Then open the dashboard at **http://localhost:5173**.
+Then open the dashboard at **http://localhost:5173** and click
+**Summon test incident**.
 
 `make dev` starts:
 - FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
@@ -43,6 +50,41 @@ Then open the dashboard at **http://localhost:5173**.
 
 Both use `DRY_RUN=true` and `LLM_PROVIDER=fake` by default — no API key or cluster
 needed to see the dashboard in action.
+
+---
+
+## Local cluster with the demo victims
+
+A real Kubernetes cluster on your machine, with monitoring and four small apps, three
+of which are broken on purpose.
+
+```bash
+make cluster-up       # kind cluster "argus" (kubectl context: kind-argus)
+make monitoring-up    # Prometheus, Alertmanager, kube-state-metrics (first run: a few minutes)
+make victims-up       # the four demo apps in namespace "crypt"
+make victims-status   # see what is broken
+```
+
+| App | What is wrong | The fix |
+|-----|---------------|---------|
+| `healthy-ghost` | nothing; it is the control | none |
+| `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit |
+| `crash-wraith` | exits with code 1 on every start | none; it needs a human |
+| `cursed-release` | its second release uses an image that does not exist | roll back |
+
+Every make target names the `kind-argus` context, so these commands can never change
+another cluster in your kubeconfig. `make victims-down` and `make cluster-down` remove
+everything again.
+
+To send a hand-made alert to a running backend (it must watch the namespace:
+`WATCHED_NAMESPACES=crypt`):
+
+```bash
+python scripts/seed_incident.py --deployment memory-zombie
+```
+
+Until Phase 2, Argus diagnoses these apps from built-in fake data that mirrors them;
+it does not read the cluster yet.
 
 ---
 
@@ -60,6 +102,7 @@ needed to see the dashboard in action.
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm |
 | `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
+| `make victims-status` | Show the demo apps and their pods |
 | `make victims-down` | Remove the demo apps |
 
 ---

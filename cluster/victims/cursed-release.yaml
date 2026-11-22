@@ -1,0 +1,68 @@
+# cursed-release, revision 1 — the healthy release.
+#
+# `make victims-up` applies this first, waits until it is running, and then
+# applies broken/cursed-release.yaml: the same Deployment with an image that
+# does not exist. That creates revision 2, whose pod can never start
+# (ErrImagePull / ImagePullBackOff), while the Deployment still has a healthy
+# revision to go back to. The fix Argus proposes is `rollback_deployment`.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cursed-release
+  namespace: crypt
+  labels:
+    app: cursed-release
+    argus.dev/victim: "true"
+  annotations:
+    kubernetes.io/change-cause: "release 1.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cursed-release
+  template:
+    metadata:
+      labels:
+        app: cursed-release
+        argus.dev/victim: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Starting cursed-release 1.0..."
+              echo "ok" > /www/index.html
+              echo "Listening on :8080"
+              exec httpd -f -p 8080 -h /www
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: www
+              mountPath: /www
+      volumes:
+        - name: www
+          emptyDir: {}

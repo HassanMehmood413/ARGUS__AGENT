@@ -32,8 +32,9 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
 - R1.1 The repo root is `argus-agent/` and matches the layout in `structure.md` exactly.
 - R1.2 A `Makefile` at the root exposes: `make dev`, `make test`, `make lint`,
-  `make backend-check`, `make cluster-up`, `make cluster-down`, `make monitoring-up`,
-  `make victims-up`, `make victims-down`.
+  `make backend-check`, `make frontend-check`, `make db-reset`, `make cluster-up`,
+  `make cluster-down`, `make monitoring-up`, `make victims-up`, `make victims-status`,
+  `make victims-down`.
 - R1.3 A `README.md` documents prerequisites and the `make dev` quickstart.
 - R1.4 A `.gitignore` covers Python, Node, and kind artefacts. `.kiro/` is never gitignored.
 - R1.5 MIT `LICENSE` file is present.
@@ -247,18 +248,30 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R9.3 `make cluster-down` tears down the cluster.
 - R9.4 `make monitoring-up` installs `kube-prometheus-stack` via Helm into the
   `monitoring` namespace, using values from `cluster/monitoring/prometheus-values.yaml`.
-- R9.5 `cluster/victims/` contains the namespace `crypt` and four Deployments, each
-  labelled `argus.dev/victim: "true"` and each with a container named `app`:
+  The chart version is pinned in the Makefile. Grafana and the control-plane scrape
+  targets that cannot work in kind are switched off.
+- R9.5 `cluster/victims/` contains the namespace `crypt` (`00-namespace.yaml`, so it is
+  applied first) and four Deployments, each labelled `argus.dev/victim: "true"`, each
+  with a container named `app`, each running as a non-root user with a read-only root
+  filesystem:
   - `healthy-ghost` — runs normally (the control).
-  - `memory-zombie` — allocates memory until it is OOMKilled (memory limit too low).
+  - `memory-zombie` — needs about 100 MiB but is limited to 64 MiB, so it is OOMKilled
+    on every start. With a limit of 256Mi it starts and stays up.
   - `crash-wraith` — exits with code 1 on start (crash loop caused by its own code).
-  - `cursed-release` — a healthy first revision, then a second revision that cannot
-    start, so a rollback fixes it.
-- R9.6 `make victims-up` applies `cluster/victims/`; `make victims-down` removes the
-  victims by deleting the `crypt` namespace. (A developer command run by a human; the
-  agent's own rule against deleting resources is unaffected.)
+  - `cursed-release` — a healthy first revision, then a second revision
+    (`cluster/victims/broken/`) whose image does not exist, so a rollback fixes it.
+- R9.6 `make victims-up` applies `cluster/victims/`, waits until `healthy-ghost` and
+  revision 1 of `cursed-release` are running, then applies `cluster/victims/broken/`.
+  Afterwards `healthy-ghost` runs and the other three are broken on purpose.
+  `make victims-status` shows them. `make victims-down` removes the victims by deleting
+  the `crypt` namespace. (A developer command run by a human; the agent's own rule
+  against deleting resources is unaffected.)
 - R9.7 To watch the victims, the backend is run with `WATCHED_NAMESPACES=crypt`. The
   default stays `default`.
+- R9.8 Every `kubectl` and `helm` command in the Makefile names the context
+  `kind-argus`. No make target can change another cluster in the user's kubeconfig.
+- R9.9 `scripts/seed_incident.py` posts one Alertmanager-shaped alert to a running
+  backend, using only the Python standard library.
 
 ### R10 — Tests
 

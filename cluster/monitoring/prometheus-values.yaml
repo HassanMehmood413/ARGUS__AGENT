@@ -1,0 +1,55 @@
+# Helm values for kube-prometheus-stack on the local kind cluster.
+# Installed by `make monitoring-up` into the "monitoring" namespace.
+#
+# Kept small on purpose: a laptop runs this next to the victims and Argus.
+
+# Control-plane components cannot be scraped inside kind. Leaving them on only
+# produces permanent "target down" alerts that have nothing to do with the demo.
+kubeEtcd:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeProxy: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+
+# Argus has its own dashboard, and replacing Grafana is a non-goal (product.md).
+grafana:
+  enabled: false
+
+prometheus:
+  prometheusSpec:
+    retention: 6h
+    # Pick up PrometheusRule, ServiceMonitor and PodMonitor objects from every
+    # namespace, with or without the Helm release label. The alert rules for the
+    # "crypt" namespace (Phase 2) are plain PrometheusRule objects.
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+
+# Docker Desktop cannot share the host's root mount with the node exporter;
+# without this the exporter pod never starts on Windows and macOS.
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false

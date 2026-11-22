@@ -1,0 +1,50 @@
+# crash-wraith — exits with code 1 every time it starts, so it sits in
+# CrashLoopBackOff. The cause is in the app itself: no restart, rollback or
+# resource change fixes it. From Phase 3 on Argus must escalate this one to a
+# human instead of proposing a fix.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crash-wraith
+  namespace: crypt
+  labels:
+    app: crash-wraith
+    argus.dev/victim: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: crash-wraith
+  template:
+    metadata:
+      labels:
+        app: crash-wraith
+        argus.dev/victim: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              echo "Starting crash-wraith..."
+              echo "ERROR Lost connection to the spirit realm"
+              echo "FATAL Unrecoverable startup error - exiting with code 1"
+              exit 1
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

@@ -111,15 +111,17 @@ argus-agent/
 │       └── types/
 │           └── incident.ts      # mirrors "Incident JSON" below
 ├── cluster/
-│   ├── kind-config.yaml
+│   ├── kind-config.yaml         # kind cluster "argus" (kubectl context kind-argus)
 │   ├── monitoring/
 │   │   └── prometheus-values.yaml
 │   └── victims/                 # namespace "crypt", label argus.dev/victim: "true"
-│       ├── namespace.yaml
+│       ├── 00-namespace.yaml    # "00-" so it is applied before the Deployments
 │       ├── healthy-ghost.yaml
 │       ├── memory-zombie.yaml
 │       ├── crash-wraith.yaml
-│       └── cursed-release.yaml
+│       ├── cursed-release.yaml  # revision 1, healthy
+│       └── broken/
+│           └── cursed-release.yaml   # revision 2, image that does not exist
 ├── scripts/
 │   └── seed_incident.py         # POST a fake alertmanager payload for manual testing
 ├── Makefile

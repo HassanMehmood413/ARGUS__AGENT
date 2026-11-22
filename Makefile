@@ -9,7 +9,7 @@ CLUSTER_DIR  := cluster
 
 .PHONY: dev test lint backend-check frontend-check db-reset \
         cluster-up cluster-down monitoring-up \
-        victims-up victims-down \
+        victims-up victims-status victims-down \
         backend-dev frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -74,29 +74,50 @@ db-reset:
 	cd $(BACKEND_DIR) && uv run python -m app.db.reset
 
 # ── Cluster ───────────────────────────────────────────────────────────────────
+#
+# Every kubectl and helm command below names the kind cluster's context.  They
+# can never touch another cluster, whatever your current kubeconfig context is.
+
+CLUSTER_NAME := argus
+KUBE_CONTEXT := kind-$(CLUSTER_NAME)
+KUBECTL      := kubectl --context $(KUBE_CONTEXT)
+HELM         := helm --kube-context $(KUBE_CONTEXT)
+
+# Pinned so every machine installs the same monitoring stack.
+KPS_CHART_VERSION := 93.7.0
 
 cluster-up:
-	kind create cluster --config $(CLUSTER_DIR)/kind-config.yaml
+	kind create cluster --config $(CLUSTER_DIR)/kind-config.yaml --wait 120s
 
 cluster-down:
-	kind delete cluster --name argus
-
-# ── Victims (demo apps that break on purpose, namespace "crypt") ──────────────
-
-victims-up:
-	kubectl apply -f $(CLUSTER_DIR)/victims/
-
-# A developer command.  The agent itself never deletes Kubernetes resources.
-victims-down:
-	kubectl delete namespace crypt --ignore-not-found
+	kind delete cluster --name $(CLUSTER_NAME)
 
 # ── Monitoring ────────────────────────────────────────────────────────────────
 
+# Prometheus, Alertmanager and kube-state-metrics in the "monitoring" namespace.
+# The first run downloads the images and can take several minutes.
 monitoring-up:
-	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-	helm repo update
-	kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
-	helm upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack \
-	  --namespace monitoring \
-	  --values $(CLUSTER_DIR)/monitoring/prometheus-values.yaml \
-	  --wait
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
+	helm repo update prometheus-community
+	$(HELM) upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version $(KPS_CHART_VERSION) --namespace monitoring --create-namespace --values $(CLUSTER_DIR)/monitoring/prometheus-values.yaml --wait --timeout 10m
+
+# ── Victims (demo apps that break on purpose, namespace "crypt") ──────────────
+
+# 1. Apply the namespace and the four apps (cursed-release as healthy revision 1).
+# 2. Wait until the two apps that can run are running.
+# 3. Apply the bad release of cursed-release (revision 2, an image that does not
+#    exist), so the Deployment has a healthy revision to roll back to.
+# Afterwards healthy-ghost runs and the other three are broken on purpose.
+victims-up:
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/
+	$(KUBECTL) --namespace crypt rollout status deployment/healthy-ghost --timeout=180s
+	$(KUBECTL) --namespace crypt rollout status deployment/cursed-release --timeout=180s
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/broken/
+	@echo Victims are up. healthy-ghost runs; the other three are broken on purpose.
+
+victims-status:
+	$(KUBECTL) --namespace crypt get deployments,pods
+
+# A developer command.  The agent itself never deletes Kubernetes resources.
+victims-down:
+	$(KUBECTL) delete namespace crypt --ignore-not-found
