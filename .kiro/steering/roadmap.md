@@ -42,6 +42,12 @@ exit criteria checked on the real thing → merge → tag.
   same commit.
 - After every phase, add what was learned to `docs/KIRO-notes.md` (it becomes
   `docs/KIRO.md` in Phase 6). Only write down what really happened.
+- The pipeline has one name everywhere: **Detect, Investigate, Approve, Fix, Verify**.
+  The landing page (P5-T08), the scroll story (P5-T09), the dashboard and the README
+  use these five words, in this order, and no others. They map onto an incident's
+  status: Detect is the alert arriving (`pending`), Investigate is evidence and
+  diagnosis (`investigating`), Approve is the decision, by a human or automatic
+  (`awaiting_approval`), Fix is `fixing` and Verify is `verifying` (both from Phase 4).
 - Pre-approved dependencies. Frontend: react, react-dom, vite, @vitejs/plugin-react,
   typescript, tailwindcss (with its Vite plugin @tailwindcss/vite), react-router-dom,
   vitest, @testing-library/react, @testing-library/jest-dom, jsdom, and the type
@@ -66,8 +72,9 @@ Two tracks run in parallel.
 
 **Cut order if a phase runs late:** P5-T09 3D hero first (it is optional; the static
 landing page of P5-T08 stands on its own), then P6-T01 incident memory, P5-T06 sound,
-P5-T04 reduced to a health strip, P4-T02 reduced to the patched fields, P6-T03 reduced
-to what the hosted demo needs.
+P5-T04 reduced to a health strip (the Alertmanager snippet with its copy button stays:
+install step 4 needs it), P4-T02 reduced to the patched fields, P6-T03 reduced to what
+the hosted demo and the five install steps need.
 
 ## Phase 1 — Foundation (spec: foundation)
 
@@ -182,8 +189,10 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   container's current limit (64Mi → 128Mi, not 256Mi), and never exceeds
   `MAX_MEMORY_LIMIT`, so a memory leak cannot take ever more memory unchecked. The
   current limit is read from the evidence (the Deployment's container resources),
-  never taken from the LLM; when the evidence does not contain it, no memory limit is
-  proposed. The step rule applies to every source of a proposal, the pattern rules
+  never taken from the LLM; when the evidence does not contain it, no memory fix is
+  proposed, and the diagnosis says so in plain words (the cause is still named; what
+  is missing is the number a safe increase would start from). The step rule applies to
+  every source of a proposal, the pattern rules
   included: `suggest_memory_limit` from Phase 2 proposes at least 256Mi and has to
   change. Property test: for ANY LLM output, final actions are allowlisted, bounded
   (a memory limit is at most twice the current one and at most `MAX_MEMORY_LIMIT`) and
@@ -200,14 +209,38 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   crash-wraith exits with code 1 because of its own code, so a restart can never help
   (Kubernetes is already restarting it). The evidence shows this case: the container
   terminates on its own with a non-zero exit code (reason `Error`), with no OOM kill
-  and no failed image pull. The spec must say how this is guaranteed when the LLM
-  proposes a restart anyway, and what the pattern rules and the offline demo (FakeLLM)
-  do for crash-wraith, which gets an automatic low-risk restart today.
+  and no failed image pull. The rule holds whatever produced the diagnosis: it is
+  applied after the LLM (a restart proposed for such a crash loop is dropped), and the
+  pattern rules and FakeLLM follow it too, so crash-wraith is escalated in the offline
+  demo as well. The scenario that shows an automatic low-risk fix is frozen-specter
+  (P3-T08), not crash-wraith.
 - P3-T07 [Claude] Tests use recorded fixtures. No network calls in the test suite.
+- P3-T08 [Claude, cluster files included as in Phase 2] Fifth victim `frozen-specter`
+  in namespace `crypt`, the case a restart really fixes. It serves normally, then stops
+  responding a few minutes after every start. Its readiness probe fails, but it has NO
+  liveness probe, so Kubernetes does not restart it: the pod stays `Running`, not
+  ready, with no restart and no crash. Parts:
+  - the Deployment in `cluster/victims/`, labelled `argus.dev/victim: "true"` like the
+    others, and applied by `make victims-up`;
+  - an alert rule for a pod that has not been ready for 2 minutes
+    (`cluster/monitoring/argus-alert-rules.yaml`). The other broken victims are not
+    ready either and already have their own alerts: the new rule must apply to a
+    container that is running but not ready, and the specific alerts must inhibit it,
+    so one problem still sends one alert;
+  - the diagnosis: a hung process (running, not ready, readiness probe failing, no
+    restarts), fixed by `restart_deployment`, which is low risk and therefore applied
+    automatically when the confidence is high enough;
+  - the same app in the built-in demo data (fake cluster, fake metrics, a scenario for
+    the "Summon test incident" button), so the offline demo shows the automatic fix.
+  The time until it freezes must be longer than `VERIFY_TIMEOUT_SECONDS`, so that
+  Phase 4 can see it healthy after the restart. It freezes again later; the cooldown
+  of P4-T04 is what prevents a restart loop.
 
 Exit criteria: with `LLM_PROVIDER=openai`, each victim gets a sensible diagnosis:
 memory-zombie proposes a memory increase from 64Mi to 128Mi (one doubling), cursed-release
-a rollback, crash-wraith is escalated with no fix. Tests still pass without an API key.
+a rollback, crash-wraith is escalated with no fix, and frozen-specter is diagnosed as a
+hung process with a low-risk restart that is approved automatically (still a dry run in
+this phase). Tests still pass without an API key.
 Tag: `phase-3-analyzer`
 
 ## Phase 4 — Real fixes (spec folder: phase-4-executor)
@@ -225,7 +258,9 @@ Goal: approved fixes really change the cluster, and Argus checks that they worke
   evidence. New statuses `fixing` and `verifying`. At most one fix attempt per
   incident. Never retry a fix automatically.
 - P4-T04 [Claude] Cooldown: the same deployment cannot be auto-fixed again within
-  `FIX_COOLDOWN_MINUTES`; such incidents always require approval.
+  `FIX_COOLDOWN_MINUTES`; such incidents always require approval. frozen-specter is
+  the test of it: it freezes again a few minutes after its automatic restart, and that
+  second incident must wait for a human instead of restarting it in a loop.
 - P4-T05 [Claude] Idempotency: a fix runs only once, even if the graph resumes twice.
   An intent record is written before each action and checked before executing.
 - P4-T06 [Claude] Audit trail: every action, decision and result is an IncidentEvent,
@@ -251,8 +286,9 @@ Goal: approved fixes really change the cluster, and Argus checks that they worke
 
 Exit criteria: with `DRY_RUN=false` on the local cluster, memory-zombie is fixed after
 approval and stays healthy, cursed-release is rolled back, crash-wraith is escalated
-with no action, a second alert inside the cooldown requires approval, and a Slack
-message arrives with a working link to the approval page.
+with no action, frozen-specter is restarted automatically and verified as recovered,
+its next freeze inside the cooldown requires approval instead of a second automatic
+restart, and a Slack message arrives with a working link to the approval page.
 `DRY_RUN` still defaults to true.
 Tag: `phase-4-executor`
 
@@ -272,6 +308,9 @@ the visual and the plain label.
   (calm, candle lit), investigating (Argus's eyes open on it), awaiting approval
   (glowing seal), fixing (ritual animation), resolved (peaceful), failed/escalated
   (restless spirit). Crash loop = undead rising, OOM = zombie. Fog density = severity.
+  frozen-specter (P3-T08) adds a state the others do not have: running but not
+  responding. It needs a visual and a plain label in the state language of design.md
+  before this task draws it.
 - P5-T02 [Kiro] Every spooky state also has a plain-language label and an icon; a
   legend is always visible; never rely on color alone; WCAG AA contrast; keyboard
   accessible; animations respect prefers-reduced-motion.
@@ -285,7 +324,8 @@ the visual and the plain label.
   component statuses.
 - P5-T05 [Kiro UI, Claude backend] Chaos panel ("Summon chaos"), only when
   `DEMO_MODE=true`: buttons that break memory-zombie, crash-wraith or cursed-release on
-  demand. See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
+  demand. (frozen-specter needs no button: it freezes by itself a few minutes after
+  every start.) See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
   agent action; victims only; watched namespaces only; access code; rate limited; no
   deletes.
 - P5-T06 [Kiro] (optional) Sound effects generated with the Web Audio API, off by
@@ -299,10 +339,16 @@ the visual and the plain label.
      Kubernetes. Sleep through the 3 AM crash.", and the buttons "Open live demo" and
      "Install".
   2. The problem: the 3 AM page and 30 minutes of manual work, in a few words.
-  3. How it works: Monitor, Analyze, Approve, Fix, Verify.
+  3. How it works: Detect, Investigate, Approve, Fix, Verify.
   4. Real product: a screen recording of the actual dashboard.
   5. Install: a copy button for the kubectl command, a "Download install.yaml" button
-     linking to the latest GitHub Release asset, and the 5 user steps.
+     linking to the latest GitHub Release asset, and the 5 user steps:
+     1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY.
+     2. `kubectl apply -f <latest release install.yaml URL>`
+     3. Set WATCHED_NAMESPACES in the ConfigMap to the namespaces Argus may watch.
+     4. Copy the Alertmanager webhook snippet from the Summoning Circle page into
+        their Alertmanager config.
+     5. Open the dashboard. Argus starts in dry-run; switch DRY_RUN=false when ready.
   6. Why it's safe: 4 actions only, no deletes, dry-run first, human approval for risky
      fixes.
   7. Built with Kiro: specs, steering, hooks, property-based tests.
@@ -310,14 +356,16 @@ the visual and the plain label.
 
   The page needs things other tasks deliver: the live demo URL (P6-T04) for "Open live
   demo"; the install manifest as a GitHub Release asset (P6-T03) for section 5; the
-  finished dashboard for the recording in section 4. Everything the page says must be
-  true of the product on the day it goes live (for example "Verify" exists from
-  Phase 4 on).
+  finished dashboard for the recording in section 4; the Summoning Circle page (P5-T04)
+  for install step 4. Everything the page says must be true of the product on the day
+  it goes live (for example "Verify" exists from Phase 4 on), and the five steps must
+  work exactly as written when followed on a fresh cluster (see P6-T03).
 - P5-T09 [Kiro] (optional) 3D hero and scroll story with React Three Fiber, added on
   top of P5-T08: an isometric haunted cluster (server blocks as tombstones, pods as
   glowing crystals, drifting fog), Argus's eye follows the cursor, and a pinned scroll
-  story in 5 steps synced with HTML text: Detect, Investigate, Diagnose, Approve,
-  Fix & verify. Must follow the 3D rules in design.md (geometry made in code, under
+  story in 5 steps synced with HTML text: Detect, Investigate, Approve, Fix, Verify
+  (the same five words as everywhere else). Must follow the 3D rules in design.md
+  (geometry made in code, under
   50k triangles, device pixel ratio capped at 1.5, lazy-loaded after first paint,
   paused off-screen, poster image on mobile and with reduced motion, no text inside
   the scene). Target: Lighthouse performance of 90+ on desktop. The only task that may
@@ -342,7 +390,27 @@ Tag: `phase-5-haunted-ui`
   Secret template and the RBAC from P4-T07. (First version built in P4-T09.) Also
   published as one `install.yaml` attached to a GitHub Release: the landing page
   (P5-T08, section 5) links to the latest release asset and shows the `kubectl apply`
-  command for it together with the five steps a user follows.
+  command for it together with the five steps a user follows:
+  1. Create namespace "argus" and the secret "argus-secrets" with OPENAI_API_KEY.
+  2. `kubectl apply -f <latest release install.yaml URL>`
+  3. Set WATCHED_NAMESPACES in the ConfigMap to the namespaces Argus may watch.
+  4. Copy the Alertmanager webhook snippet from the Summoning Circle page into their
+     Alertmanager config.
+  5. Open the dashboard. Argus starts in dry-run; switch DRY_RUN=false when ready.
+
+  The manifests are done when these five steps, followed exactly on a fresh cluster,
+  give a working Argus. Three things in the steps depend on rules made elsewhere, and
+  the manifests have to make them work:
+  - Step 1: `install.yaml` reads the secret "argus-secrets" and does not create it, so
+    no key is ever in a file. Besides OPENAI_API_KEY the secret must be able to carry
+    ACCESS_CODE and WEBHOOK_TOKEN.
+  - Step 3: the RBAC of P4-T07 is a Role and RoleBinding in each watched namespace,
+    not a ClusterRole. Setting WATCHED_NAMESPACES alone gives Argus no permission
+    there; the manifests must make granting it one obvious command per namespace, and
+    step 3 must say so.
+  - Step 5: with DRY_RUN=false Argus refuses to start without ACCESS_CODE (tech.md,
+    P4-T10). Switching dry-run off therefore means setting ACCESS_CODE in the secret
+    first, and the step must say so.
 - P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
   kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
   `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
@@ -353,8 +421,9 @@ Tag: `phase-5-haunted-ui`
   VM and the OpenAI cap for about eight weeks.
 - P6-T05 Moved to Phase 1 (T20).
 - P6-T06 [You, drafts by Kiro] Final README: problem, features, architecture diagram
-  (Mermaid), screenshots, demo link, quickstart, safety model, settings table and a
-  "How we used Kiro" section.
+  (Mermaid), screenshots, demo link, quickstart, the five install steps of P6-T03,
+  safety model, settings table and a "How we used Kiro" section. The pipeline is named
+  as everywhere: Detect, Investigate, Approve, Fix, Verify.
 - P6-T07 [You, from docs/KIRO-notes.md] docs/KIRO.md: write-up of the specs, steering,
   hooks and property-based tests used in this project, with concrete examples from the
   build, and an honest account of which parts Kiro built and which were built or

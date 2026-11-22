@@ -47,4 +47,6 @@ Every state always shows its plain label and an icon. Never rely on color alone.
 
 ## Brand
 - Argus is the hundred-eyed watcher; the eye is the main motif.
+- The pipeline has one name everywhere (landing page, scroll story, dashboard, README):
+  Detect, Investigate, Approve, Fix, Verify. Always these five words, in this order.
 - No third-party logos, characters or copyrighted assets anywhere.
