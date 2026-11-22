@@ -4,6 +4,7 @@ Endpoints:
     GET  /api/v1/incidents           — list all incidents, newest first
     POST /api/v1/incidents           — manual trigger ("Summon test incident")
     GET  /api/v1/incidents/{id}      — single incident detail
+    GET  /api/v1/incidents/{id}/events — stored event timeline, oldest first
     POST /api/v1/incidents/{id}/decision — approve or reject a pending fix
 """
 
@@ -16,8 +17,14 @@ from sqlmodel import Session, col, select, update
 
 from app.api.agent import resume_agent, run_agent
 from app.api.deps import SessionDep, SettingsDep
-from app.api.schemas import DecisionRequest, IncidentResponse, ManualTriggerRequest, Scenario
-from app.db.models import Incident, IncidentSource, IncidentStatus, Severity
+from app.api.schemas import (
+    DecisionRequest,
+    IncidentEventResponse,
+    IncidentResponse,
+    ManualTriggerRequest,
+    Scenario,
+)
+from app.db.models import Incident, IncidentEvent, IncidentSource, IncidentStatus, Severity
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +117,18 @@ def create_incident(
 def get_incident(incident_id: str, session: SessionDep) -> IncidentResponse:
     """Return a single incident by ID."""
     return IncidentResponse.model_validate(_get_or_404(incident_id, session))
+
+
+@router.get("/{incident_id}/events", response_model=list[IncidentEventResponse])
+def list_incident_events(incident_id: str, session: SessionDep) -> list[IncidentEventResponse]:
+    """Return the incident's stored event timeline, oldest first."""
+    _get_or_404(incident_id, session)
+    events = session.exec(
+        select(IncidentEvent)
+        .where(col(IncidentEvent.incident_id) == incident_id)
+        .order_by(col(IncidentEvent.id))
+    ).all()
+    return [IncidentEventResponse.model_validate(event) for event in events]
 
 
 @router.post("/{incident_id}/decision", response_model=IncidentResponse)

@@ -58,6 +58,19 @@ class IncidentResponse(CamelModel):
     _json = field_validator("evidence", "diagnosis", mode="before")(_parse_json)
 
 
+class IncidentEventResponse(CamelModel):
+    """One entry of an incident's timeline."""
+
+    id: int
+    incident_id: str
+    type: str
+    payload: dict[str, Any]
+    created_at: datetime
+
+    _utc = field_validator("created_at")(as_utc)
+    _json = field_validator("payload", mode="before")(_parse_json)
+
+
 class DecisionRequest(BaseModel):
     approved: bool
     reason: str | None = None

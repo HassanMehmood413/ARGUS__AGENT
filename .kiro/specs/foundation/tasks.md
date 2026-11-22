@@ -155,7 +155,7 @@ Claude builds `backend/` and `.github/`. T01–T10 are complete.
   matches an open incident; report `duplicates` in the webhook response.
   *Covers: R11.7*
 
-- [ ] **T18 — Event log** *(owner: Claude)*
+- [x] **T18 — Event log** *(owner: Claude)*
   Store every agent event as an `IncidentEvent` before it is broadcast; add
   `GET /api/v1/incidents/{id}/events`.
   *Covers: R11.8*

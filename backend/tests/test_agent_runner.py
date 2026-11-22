@@ -24,13 +24,13 @@ from collections.abc import Callable
 
 import pytest
 from sqlalchemy import Engine
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.api import agent as agent_module
 from app.api.agent import resume_agent, run_agent
 from app.api.stream import AgentEvent
 from app.config import Settings
-from app.db.models import Incident, IncidentStatus, Risk
+from app.db.models import Incident, IncidentEvent, IncidentStatus, Risk
 
 Drain = Callable[[], list[AgentEvent]]
 
@@ -133,6 +133,107 @@ class TestRunAgentLowRisk:
         assert by_type["fix_applied"]["results"][0]["status"] == "dry_run"
         assert by_type["report_written"]["status"] == "resolved"
         assert by_type["report_written"]["report_length"] > 0
+
+
+class TestEventLog:
+    """Every broadcast event is also stored, in the same order (task T18)."""
+
+    @staticmethod
+    def _stored(engine: Engine, incident_id: str) -> list[IncidentEvent]:
+        with Session(engine) as session:
+            return list(
+                session.exec(
+                    select(IncidentEvent)
+                    .where(IncidentEvent.incident_id == incident_id)
+                    .order_by(IncidentEvent.id)  # type: ignore[arg-type]
+                ).all()
+            )
+
+    @pytest.mark.anyio
+    async def test_stored_events_match_the_broadcast_events(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+
+        broadcast = published_events()
+        stored = self._stored(db_engine, incident_id)
+
+        assert [event.type for event in stored] == _types(broadcast)
+        assert [json.loads(event.payload) for event in stored] == [
+            event.payload for event in broadcast
+        ]
+
+    @pytest.mark.anyio
+    async def test_log_continues_across_pause_and_resume(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+    ) -> None:
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await resume_agent(incident_id, "approved", "ok", tmp_settings)
+
+        types = [event.type for event in self._stored(db_engine, incident_id)]
+        assert types.index("awaiting_approval") < types.index("fix_applied")
+        assert types[-1] == "report_written"
+
+    @pytest.mark.anyio
+    async def test_failure_is_logged_too(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings
+    ) -> None:
+        live = tmp_settings.model_copy(update={"dry_run": False})
+        await run_agent(incident_id, "crash-wraith", "default", live)
+
+        last = self._stored(db_engine, incident_id)[-1]
+        assert last.type == "error"
+        assert "real writes arrive in Phase 4" in json.loads(last.payload)["message"]
+
+    @pytest.mark.anyio
+    async def test_event_is_stored_before_it_is_broadcast(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A client that fetches the timeline on an event must already find it there."""
+        counts_at_broadcast: list[int] = []
+        original = agent_module.broadcaster.broadcast
+
+        async def _counting_broadcast(event: AgentEvent) -> None:
+            counts_at_broadcast.append(len(self._stored(db_engine, event.incident_id)))
+            await original(event)
+
+        monkeypatch.setattr(agent_module.broadcaster, "broadcast", _counting_broadcast)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+
+        assert counts_at_broadcast == list(range(1, len(counts_at_broadcast) + 1))
+
+    @pytest.mark.anyio
+    async def test_a_failing_event_log_does_not_stop_the_investigation(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+        published_events: Drain,
+    ) -> None:
+        def _broken_store(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("event log unavailable")
+
+        monkeypatch.setattr(agent_module, "_store_event", _broken_store)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+
+        assert _load(db_engine, incident_id).status is IncidentStatus.resolved
+        assert _types(published_events())[-1] == "report_written"
+
+    @pytest.mark.anyio
+    async def test_no_events_are_stored_for_an_unknown_incident(
+        self, db_engine: Engine, tmp_settings: Settings
+    ) -> None:
+        await run_agent("does-not-exist", "crash-wraith", "default", tmp_settings)
+        assert self._stored(db_engine, "does-not-exist") == []
 
 
 class TestRunAgentNeedsApproval:

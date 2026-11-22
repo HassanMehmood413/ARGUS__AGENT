@@ -18,6 +18,12 @@ Ordering guarantee
 The incident row is always updated BEFORE the matching event is broadcast.
 The dashboard re-fetches incidents on every event, so it must never be told
 about a change the database does not show yet.
+
+Event log
+---------
+Every event is also stored as an ``IncidentEvent`` row before it is broadcast.
+That log is the incident's timeline (``GET /api/v1/incidents/{id}/events``) and
+the base of the audit trail.
 """
 
 from __future__ import annotations
@@ -39,7 +45,7 @@ from app.agents.graph import APPROVAL_NODE, build_graph, open_checkpointer
 from app.agents.state import AgentState
 from app.api.stream import AgentEvent, broadcaster
 from app.config import Settings, get_settings
-from app.db.models import Incident, IncidentStatus, Risk
+from app.db.models import Incident, IncidentEvent, IncidentStatus, Risk
 
 logger = logging.getLogger(__name__)
 
@@ -140,7 +146,31 @@ def _config(incident_id: str) -> RunnableConfig:
 
 
 async def _publish(event_type: str, incident_id: str, payload: dict[str, Any]) -> None:
+    """Record an agent event, then broadcast it to the dashboard.
+
+    The event is stored first, so the timeline a client fetches after
+    receiving an event already contains it.  The event log must never stop an
+    investigation: if storing fails, the failure is logged and the event is
+    still broadcast.
+    """
+    try:
+        await asyncio.to_thread(_store_event, incident_id, event_type, payload)
+    except Exception:  # noqa: BLE001 — the log is not allowed to break a run
+        logger.exception(
+            "Could not store event type=%s for incident_id=%s", event_type, incident_id
+        )
     await broadcaster.broadcast(AgentEvent(event_type, incident_id, payload))
+
+
+def _store_event(incident_id: str, event_type: str, payload: dict[str, Any]) -> None:
+    """Append one row to the incident's event log (blocking)."""
+    with Session(db_session_module.engine) as session:
+        if session.get(Incident, incident_id) is None:
+            return  # Nothing to attach the event to.
+        session.add(
+            IncidentEvent(incident_id=incident_id, type=event_type, payload=json.dumps(payload))
+        )
+        session.commit()
 
 
 def _action_summaries(actions: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:

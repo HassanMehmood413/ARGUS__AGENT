@@ -553,6 +553,71 @@ class TestManualTrigger:
         assert resp.status_code == 403
 
 
+# ── GET /api/v1/incidents/{id}/events ────────────────────────────────────────
+
+
+class TestIncidentEvents:
+    def test_timeline_of_an_auto_resolved_incident(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "crash_loop"})
+
+        resp = client.get(f"/api/v1/incidents/{created['id']}/events")
+        assert resp.status_code == 200
+        events = resp.json()
+
+        assert [event["type"] for event in events] == [
+            "node_entered",
+            "node_entered",
+            "node_entered",
+            "analysis_complete",
+            "node_entered",
+            "fix_proposed",
+            "node_entered",
+            "fix_applied",
+            "node_entered",
+            "report_written",
+        ]
+        assert [event["id"] for event in events] == sorted(event["id"] for event in events)
+
+    def test_event_shape(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "crash_loop"})
+        first = client.get(f"/api/v1/incidents/{created['id']}/events").json()[0]
+
+        assert set(first) == {"id", "incidentId", "type", "payload", "createdAt"}
+        assert first["incidentId"] == created["id"]
+        assert first["payload"] == {"node": "start"}
+        assert datetime.fromisoformat(first["createdAt"]).utcoffset() is not None
+
+    def test_timeline_shows_the_wait_for_approval_and_the_decision(
+        self, client: TestClient
+    ) -> None:
+        created = _summon(client, {"scenario": "oom"})
+        url = f"/api/v1/incidents/{created['id']}/events"
+        assert client.get(url).json()[-1]["type"] == "awaiting_approval"
+
+        client.post(f"/api/v1/incidents/{created['id']}/decision", json={"approved": True})
+
+        types = [event["type"] for event in client.get(url).json()]
+        assert types.index("awaiting_approval") < types.index("fix_applied")
+        assert types[-1] == "report_written"
+
+    def test_events_belong_to_their_own_incident(self, client: TestClient) -> None:
+        first = _summon(client, {"scenario": "crash_loop"})
+        second = _summon(client, {"scenario": "oom"})
+
+        for created in (first, second):
+            events = client.get(f"/api/v1/incidents/{created['id']}/events").json()
+            assert {event["incidentId"] for event in events} == {created["id"]}
+
+    def test_empty_timeline_for_an_incident_that_has_not_run(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        inc = _make_incident(db_session)
+        assert client.get(f"/api/v1/incidents/{inc.id}/events").json() == []
+
+    def test_404_for_unknown_incident(self, client: TestClient) -> None:
+        assert client.get(f"/api/v1/incidents/{uuid.uuid4()}/events").status_code == 404
+
+
 # ── GET /api/v1/health ────────────────────────────────────────────────────────
 
 
