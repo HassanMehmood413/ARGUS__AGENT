@@ -1,7 +1,8 @@
 # crash-wraith — exits with code 1 every time it starts, so it sits in
 # CrashLoopBackOff. The cause is in the app itself: no restart, rollback or
-# resource change fixes it. From Phase 3 on Argus must escalate this one to a
-# human instead of proposing a fix.
+# resource change fixes it. Argus proposes nothing and escalates it to a human
+# ("Needs a human"), with the reason: the app exits by itself, and Kubernetes
+# is already restarting it.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

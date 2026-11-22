@@ -74,8 +74,8 @@ export const oomDiagnosis: Diagnosis = {
   proposedActions: [
     {
       type: "set_memory_limit",
-      parameters: { container: "app", memory_limit: "256Mi" },
-      reason: "Raises the memory limit to 256Mi so the container is no longer killed.",
+      parameters: { container: "app", memory_limit: "128Mi" },
+      reason: "Raises the memory limit from 64Mi to 128Mi so the container is no longer killed.",
     },
   ],
   escalate: false,

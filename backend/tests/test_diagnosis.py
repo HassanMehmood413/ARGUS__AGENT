@@ -39,7 +39,7 @@ from app.agents.evidence import (
 )
 from app.agents.patterns import detect, diagnose_from_patterns
 from app.config import Settings
-from app.integrations.kubernetes import PodEvent, PodInfo
+from app.integrations.kubernetes import ContainerSpec, DeploymentInfo, PodEvent, PodInfo
 from app.integrations.kubernetes_fake import FakeKubernetesClient
 
 T0 = datetime(2026, 10, 31, tzinfo=UTC)
@@ -76,6 +76,8 @@ async def _victim_context(deployment: str) -> IncidentContext:
         pod,
         await client.get_pod_logs(pod.name, "default"),
         await client.get_events("default", pod_name=pod.name),
+        deployment=await client.get_deployment(deployment, "default"),
+        replicasets=await client.get_replicasets("default", deployment),
     )
     return IncidentContext(
         pod_name=deployment, deployment_name=deployment, namespace="default", evidence=evidence
@@ -208,7 +210,7 @@ class TestDetect:
         assert detect(evidence)[0] == "unknown"
 
 
-# ── Diagnosis from patterns: the four fake victims ────────────────────────────
+# ── Diagnosis from patterns: the fake victims ─────────────────────────────────
 
 
 class TestVictimDiagnoses:
@@ -222,8 +224,9 @@ class TestVictimDiagnoses:
         assert "last termination reason: OOMKilled" in diagnosis.evidence_refs
         (fix,) = diagnosis.proposed_actions
         assert fix.type == "set_memory_limit"
-        assert fix.parameters == {"container": "app", "memory_limit": "256Mi"}
-        assert fix.reason
+        # One fix at most doubles the limit: 64Mi becomes 128Mi.
+        assert fix.parameters == {"container": "app", "memory_limit": "128Mi"}
+        assert "from 64Mi to 128Mi" in fix.reason
 
     @pytest.mark.anyio
     async def test_cursed_release_needs_a_rollback(self) -> None:
@@ -234,11 +237,16 @@ class TestVictimDiagnoses:
         assert any("ImagePullBackOff" in ref for ref in diagnosis.evidence_refs)
 
     @pytest.mark.anyio
-    async def test_crash_wraith_gets_a_restart(self) -> None:
+    async def test_crash_wraith_is_handed_to_a_human(self) -> None:
+        """It exits with code 1 by itself; Kubernetes already restarts it."""
         diagnosis = diagnose_from_patterns(await _victim_context("crash-wraith"))
 
         assert diagnosis.category == "crash_loop"
-        assert [fix.type for fix in diagnosis.proposed_actions] == ["restart_deployment"]
+        assert diagnosis.proposed_actions == []
+        assert diagnosis.escalate is True
+        assert diagnosis.escalation_reason.startswith(
+            "crash-wraith exits by itself with code 1; a restart cannot help."
+        )
         assert any("CrashLoopBackOff (42 restarts)" in ref for ref in diagnosis.evidence_refs)
 
     @pytest.mark.anyio
@@ -258,13 +266,29 @@ class TestVictimDiagnoses:
         assert diagnosis.category == "unknown"
         assert diagnosis.confidence == 0.0
         assert diagnosis.proposed_actions == []
+        assert diagnosis.escalate is True
+        assert "a human has to find the cause" in diagnosis.escalation_reason
 
     def test_diagnosis_serialises_to_camel_case(self) -> None:
         context = IncidentContext(
             pod_name="web",
             deployment_name="web",
             namespace="default",
-            evidence=build_evidence("web", _pod(last_termination_reason="OOMKilled"), "x", []),
+            evidence=build_evidence(
+                "web",
+                _pod(last_termination_reason="OOMKilled", container="app"),
+                "x",
+                [],
+                deployment=DeploymentInfo(
+                    name="web",
+                    namespace="default",
+                    revision=1,
+                    replicas=1,
+                    ready_replicas=0,
+                    updated_replicas=1,
+                    containers=(ContainerSpec(name="app", image="web:1.0", memory_limit="128Mi"),),
+                ),
+            ),
         )
         as_json = diagnose_from_patterns(context).model_dump(by_alias=True)
 
@@ -280,6 +304,7 @@ class TestVictimDiagnoses:
         }
         # Action parameters are passed through untouched (snake_case).
         assert as_json["proposedActions"][0]["parameters"]["memory_limit"] == "256Mi"
+        assert as_json["escalate"] is False
         assert Diagnosis.model_validate(as_json).category == "oom"
 
 

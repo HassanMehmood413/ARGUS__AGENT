@@ -28,6 +28,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.integrations.kubernetes import parse_memory_quantity
 
 ENV_EXAMPLE = Path(__file__).resolve().parents[1] / ".env.example"
 
@@ -238,6 +239,55 @@ class TestOpenAIBaseUrl:
 
     def test_blank_counts_as_empty(self) -> None:
         assert Settings(openai_base_url="   ").openai_base_url == ""
+
+
+class TestFixBounds:
+    """MAX_MEMORY_LIMIT, MIN_REPLICAS, MAX_REPLICAS: what one fix may set (Phase 3)."""
+
+    def test_defaults(self) -> None:
+        s = Settings()
+        assert (s.max_memory_limit, s.min_replicas, s.max_replicas) == ("1Gi", 1, 5)
+
+    def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MAX_MEMORY_LIMIT", " 512Mi ")
+        monkeypatch.setenv("MIN_REPLICAS", "2")
+        monkeypatch.setenv("MAX_REPLICAS", "8")
+        s = Settings()
+        assert (s.max_memory_limit, s.min_replicas, s.max_replicas) == ("512Mi", 2, 8)
+
+    @pytest.mark.parametrize("value", ["", "lots", "1e9", "-1Gi", "0", "0Mi", "1GiB", "100m"])
+    def test_unreadable_memory_limit_is_rejected(self, value: str) -> None:
+        with pytest.raises(ValueError, match="max_memory_limit"):
+            Settings(max_memory_limit=value)
+
+    @pytest.mark.parametrize(
+        "value", ["", "lots", "1e9", "-1Gi", "0", "1GiB", "100m", "1Gi", "512Mi", "1.5Gi", "1000M"]
+    )
+    def test_accepts_exactly_what_the_guardrails_can_read(self, value: str) -> None:
+        """The setting is checked in config.py, which cannot import the parser the
+        guardrails use; the two must agree."""
+        readable = (parse_memory_quantity(value) or 0) > 0
+        try:
+            Settings(max_memory_limit=value)
+        except ValueError:
+            assert not readable
+        else:
+            assert readable
+
+    @pytest.mark.parametrize(
+        "values",
+        [{"min_replicas": 0}, {"max_replicas": 0}, {"max_replicas": 51}, {"min_replicas": -1}],
+    )
+    def test_replicas_out_of_range_are_rejected(self, values: dict[str, int]) -> None:
+        with pytest.raises(ValueError):
+            Settings(**values)
+
+    def test_min_above_max_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="min_replicas"):
+            Settings(min_replicas=6, max_replicas=5)
+
+    def test_min_equal_to_max_is_allowed(self) -> None:
+        assert Settings(min_replicas=3, max_replicas=3).max_replicas == 3
 
 
 class TestCsvParsing:

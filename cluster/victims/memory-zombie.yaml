@@ -1,8 +1,9 @@
 # memory-zombie — needs about 100 MiB but is limited to 64 MiB, so the kernel
 # kills it every time it starts (last termination reason: OOMKilled).
 #
-# The fix Argus proposes is `set_memory_limit` on container "app". With a limit
-# of 256Mi the app loads its data and stays up, so the fix can be verified.
+# The fix Argus proposes is `set_memory_limit` on container "app", from 64Mi to
+# 128Mi: one fix at most doubles a limit. Checked on the kind cluster: with 128Mi
+# the app loads its data and stays up (peak 112 MiB), so the fix can be verified.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

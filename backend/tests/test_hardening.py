@@ -53,7 +53,7 @@ def _user_version(engine: Engine) -> int:
 
 
 def _add(session: Session, **fields: object) -> str:
-    inc = Incident(pod_name="crash-wraith", namespace="default", **fields)  # type: ignore[arg-type]
+    inc = Incident(pod_name="frozen-specter", namespace="default", **fields)  # type: ignore[arg-type]
     session.add(inc)
     session.commit()
     return inc.id
@@ -89,7 +89,7 @@ class TestSchemaVersion:
             with Session(engine) as session:
                 incident_id = _add(session)
             create_schema(engine)
-            assert _get(engine, incident_id).pod_name == "crash-wraith"
+            assert _get(engine, incident_id).pod_name == "frozen-specter"
         finally:
             engine.dispose()
 
@@ -294,7 +294,7 @@ class TestConcurrentRunLimit:
         await slots.acquire()  # every slot is taken
 
         task = asyncio.create_task(
-            run_agent(incident_id, "crash-wraith", "default", tmp_settings, slots)
+            run_agent(incident_id, "frozen-specter", "default", tmp_settings, slots)
         )
         await asyncio.sleep(0.2)
         assert not task.done()
@@ -327,7 +327,7 @@ class TestConcurrentRunLimit:
         slots = asyncio.Semaphore(2)
 
         await asyncio.gather(
-            *(run_agent(i, "crash-wraith", "default", tmp_settings, slots) for i in ids)
+            *(run_agent(i, "frozen-specter", "default", tmp_settings, slots) for i in ids)
         )
 
         assert peak == 2
@@ -339,10 +339,10 @@ class TestConcurrentRunLimit:
         slots = asyncio.Semaphore(1)
         live = tmp_settings.model_copy(update={"dry_run": False})
 
-        await run_agent(_add(db_session), "crash-wraith", "default", live, slots)  # fails
+        await run_agent(_add(db_session), "frozen-specter", "default", live, slots)  # fails
         second = _add(db_session)
         await asyncio.wait_for(
-            run_agent(second, "crash-wraith", "default", tmp_settings, slots), timeout=10
+            run_agent(second, "frozen-specter", "default", tmp_settings, slots), timeout=10
         )
 
         assert _get(db_engine, second).status is IncidentStatus.resolved

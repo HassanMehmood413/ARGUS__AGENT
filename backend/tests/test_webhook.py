@@ -190,15 +190,15 @@ class TestSameAlert:
 
     def test_repeat_of_a_resolved_alert_is_a_duplicate(self, client: TestClient) -> None:
         """Alertmanager repeats a firing alert for hours; it is still the same alert."""
-        alert = _alert(T1, "f-wraith", deployment="crash-wraith")  # resolves by itself
+        alert = _alert(T1, "f-specter", deployment="frozen-specter")  # resolves by itself
         first = _post(client, alert)
         assert _status(client, first["created"][0]) == "resolved"
 
         assert _post(client, alert) == {"created": [], "skipped": 0, "duplicates": 1}
 
     def test_same_rule_firing_again_later_is_a_new_incident(self, client: TestClient) -> None:
-        first = _post(client, _alert(T1, "f-wraith", deployment="crash-wraith"))
-        second = _post(client, _alert(T2, "f-wraith", deployment="crash-wraith"))
+        first = _post(client, _alert(T1, "f-specter", deployment="frozen-specter"))
+        second = _post(client, _alert(T2, "f-specter", deployment="frozen-specter"))
 
         assert len(second["created"]) == 1
         assert second["created"] != first["created"]
@@ -218,16 +218,16 @@ class TestSameAlert:
         """Argus could not finish (say, the cluster was unreachable): try again."""
         db_session.add(
             Incident(
-                pod_name="crash-wraith",
+                pod_name="frozen-specter",
                 namespace="default",
-                deployment_name="crash-wraith",
-                fingerprint=f"f-wraith@{T1}",
+                deployment_name="frozen-specter",
+                fingerprint=f"f-specter@{T1}",
                 status=IncidentStatus.failed,
             )
         )
         db_session.commit()
 
-        body = _post(client, _alert(T1, "f-wraith", deployment="crash-wraith"))
+        body = _post(client, _alert(T1, "f-specter", deployment="frozen-specter"))
         assert len(body["created"]) == 1
         assert body["duplicates"] == 0
 
@@ -235,16 +235,16 @@ class TestSameAlert:
         self, client: TestClient
     ) -> None:
         """A repeat cannot be told from a new occurrence, so it is investigated."""
-        alert = _alert(None, "f-wraith", deployment="crash-wraith")
+        alert = _alert(None, "f-specter", deployment="frozen-specter")
         _post(client, alert)
         assert len(_post(client, alert)["created"]) == 1
 
     def test_stored_fingerprint_identifies_the_occurrence(
         self, client: TestClient, db_session: Session
     ) -> None:
-        _post(client, _alert(T1, "f-wraith", deployment="crash-wraith"))
+        _post(client, _alert(T1, "f-specter", deployment="frozen-specter"))
         (incident,) = db_session.exec(select(Incident)).all()
-        assert incident.fingerprint == f"f-wraith@{T1}"
+        assert incident.fingerprint == f"f-specter@{T1}"
         assert incident.source == IncidentSource.alertmanager
 
 
@@ -306,9 +306,9 @@ class TestSameDeployment:
         assert _post(client, _alert(T1, "f-oom", deployment="memory-zombie"))["duplicates"] == 1
 
     def test_closed_incident_does_not_absorb_a_different_alert(self, client: TestClient) -> None:
-        first = _post(client, _alert(T1, "f-1", deployment="crash-wraith"))
+        first = _post(client, _alert(T1, "f-1", deployment="frozen-specter"))
         assert _status(client, first["created"][0]) == "resolved"
-        assert len(_post(client, _alert(T1, "f-2", deployment="crash-wraith"))["created"]) == 1
+        assert len(_post(client, _alert(T1, "f-2", deployment="frozen-specter"))["created"]) == 1
 
     def test_same_name_in_another_namespace_is_another_workload(
         self, make_client: ClientFactory
@@ -392,7 +392,7 @@ class TestApplicationClients:
         client.app.state.clients = Clients(  # type: ignore[attr-defined]
             kubernetes=counting, metrics=FakeMetricsClient(tmp_settings)
         )
-        _post(client, _alert(deployment="crash-wraith"))
+        _post(client, _alert(deployment="frozen-specter"))
         assert counting.namespaces_listed == ["default"]
 
     def test_manual_runs_and_resumed_runs_use_them_too(

@@ -33,7 +33,7 @@ describe("ApprovalModal", () => {
     expect(screen.getByText("last termination reason: OOMKilled")).toBeVisible();
     expect(screen.getByText("Set memory limit")).toBeVisible();
     expect(screen.getByText("Medium risk")).toBeVisible();
-    expect(screen.getByText(/Raises the memory limit to 256Mi/)).toBeVisible();
+    expect(screen.getByText(/Raises the memory limit from 64Mi to 128Mi/)).toBeVisible();
     expect(screen.getByText("Confidence: 100%")).toBeVisible();
   });
 

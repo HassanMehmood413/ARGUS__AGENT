@@ -419,22 +419,37 @@ class TestPatternsOnRealShapes:
 
 
 class TestMemoryLimitProposal:
+    """Phase 3: one fix at most doubles the limit and never exceeds MAX_MEMORY_LIMIT.
+    The 256Mi floor of Phase 2 is gone: 64Mi becomes 128Mi, not 256Mi."""
+
     @pytest.mark.parametrize(
         ("current", "proposed"),
         [
-            ("64Mi", "256Mi"),  # doubling would still be below the floor
+            ("64Mi", "128Mi"),
             ("128Mi", "256Mi"),
-            ("256Mi", "512Mi"),  # never proposes the limit it already has
-            ("1Gi", "2048Mi"),
-            ("300M", "573Mi"),  # decimal units, rounded up to whole Mi
-            (None, "256Mi"),
-            ("unreadable", "256Mi"),
+            ("256Mi", "512Mi"),
+            ("400Mi", "800Mi"),
+            ("512Mi", "1Gi"),  # exactly the maximum
+            ("600Mi", "1Gi"),  # doubling would pass the maximum: the maximum
+            ("300M", "600000000"),  # decimal units are kept exact, never rounded up
+            ("1.5Mi", "3Mi"),
         ],
     )
-    def test_twice_the_current_limit_and_at_least_the_floor(
-        self, current: str | None, proposed: str
+    def test_twice_the_current_limit_up_to_the_maximum(
+        self, current: str, proposed: str
     ) -> None:
         assert suggest_memory_limit(current) == proposed
+
+    @pytest.mark.parametrize("current", [None, "", "unreadable", "1e9", "0", "1Gi", "2Gi"])
+    def test_no_proposal_without_a_known_limit_or_at_the_maximum(
+        self, current: str | None
+    ) -> None:
+        assert suggest_memory_limit(current) is None
+
+    def test_the_maximum_is_a_parameter(self) -> None:
+        assert suggest_memory_limit("64Mi", "100Mi") == "100Mi"
+        assert suggest_memory_limit("100Mi", "100Mi") is None
+        assert suggest_memory_limit("2Gi", "8Gi") == "4Gi"
 
     def test_fix_names_the_container_and_a_larger_limit(self) -> None:
         pod = _crash_looping(
@@ -449,14 +464,14 @@ class TestMemoryLimitProposal:
             updated_replicas=1,
             containers=(
                 ContainerSpec(name="proxy", image="p:1", memory_limit="32Mi"),
-                ContainerSpec(name="worker", image="w:1", memory_limit="512Mi"),
+                ContainerSpec(name="worker", image="w:1", memory_limit="384Mi"),
             ),
         )
         evidence = build_evidence("web", pod, "x", [], deployment=deployment)
         (fix,) = diagnose_from_patterns(_context(evidence)).proposed_actions
 
-        assert fix.parameters == {"container": "worker", "memory_limit": "1024Mi"}
-        assert "1024Mi" in fix.reason
+        assert fix.parameters == {"container": "worker", "memory_limit": "768Mi"}
+        assert "from 384Mi to 768Mi" in fix.reason
 
 
 class TestRollbackProposal:

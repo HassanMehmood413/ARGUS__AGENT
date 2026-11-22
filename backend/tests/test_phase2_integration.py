@@ -9,7 +9,7 @@ recorded cluster in ``tests.kube_fixtures`` and Prometheus by an
 Journeys (roadmap Phase 2 exit criteria, on recorded data):
 - memory-zombie: OOM-killed → real evidence → waits for approval → dry-run fix.
 - cursed-release: image that cannot be pulled → rollback proposed.
-- crash-wraith: crash loop → low-risk restart, dry run.
+- crash-wraith: crash loop → handed to a human (Phase 3; it was a restart before).
 - frozen-specter (added in Phase 3): running but not responding → low-risk
   restart, dry run, although the alert is critical.
 - One notification per broken pod gives exactly one incident per victim.
@@ -193,9 +193,10 @@ def test_memory_zombie_gets_real_evidence_and_waits_for_approval(
         "last termination reason: OOMKilled",
         "memory limit of container app: 64Mi",
     ]
+    # Phase 3: one fix at most doubles the limit.
     assert diagnosis["proposedActions"][0]["parameters"] == {
         "container": "app",
-        "memory_limit": "256Mi",
+        "memory_limit": "128Mi",
     }
 
     # Prometheus was asked about this pod and no other.
@@ -246,12 +247,16 @@ def test_cursed_release_proposes_a_rollback_to_the_revision_that_ran(
     assert cluster.core.called("read_namespaced_pod_log") == []
 
 
-def test_crash_wraith_is_restarted_in_dry_run(investigate: Investigate) -> None:
+def test_crash_wraith_is_handed_to_a_human(investigate: Investigate) -> None:
+    """Phase 3: it exits with code 1 by itself; a restart cannot help."""
     incident = investigate("ArgusContainerCrashLooping", kf.WRAITH_POD)
 
-    assert incident["status"] == "resolved"
+    assert incident["status"] == "escalated"
     assert incident["deploymentName"] == "crash-wraith"
-    assert (incident["proposedAction"], incident["risk"]) == ("restart_deployment", "low")
+    assert (incident["proposedAction"], incident["risk"]) == (None, None)
+    assert incident["diagnosis"]["escalationReason"].startswith(
+        "crash-wraith exits by itself with code 1; a restart cannot help."
+    )
     assert incident["evidence"]["pod"]["lastExitCode"] == 1
     assert "FATAL Unrecoverable startup error" in incident["evidence"]["logs"]
     assert incident["diagnosis"]["evidenceRefs"] == [
@@ -259,7 +264,8 @@ def test_crash_wraith_is_restarted_in_dry_run(investigate: Investigate) -> None:
         "event BackOff x42",
         "last exit code: 1",
     ]
-    assert "would restart_deployment crash-wraith in crypt" in incident["report"]
+    assert "would restart_deployment" not in incident["report"]
+    assert "## Why Argus did not act" in incident["report"]
 
 
 def test_frozen_specter_is_restarted_in_dry_run(investigate: Investigate, cluster: Cluster) -> None:
@@ -318,7 +324,7 @@ def test_one_notification_per_broken_pod_gives_one_incident_per_victim(
 
     incidents = app_client.get("/api/v1/incidents").json()
     assert sorted((i["deploymentName"], i["status"]) for i in incidents) == [
-        ("crash-wraith", "resolved"),
+        ("crash-wraith", "escalated"),
         ("cursed-release", "awaiting_approval"),
         ("frozen-specter", "resolved"),
         ("memory-zombie", "awaiting_approval"),
@@ -374,7 +380,7 @@ def test_unreadable_previous_log_falls_back_to_the_current_one(
     incident = investigate("ArgusContainerCrashLooping", kf.WRAITH_POD)
 
     evidence = incident["evidence"]
-    assert incident["status"] == "resolved"
+    assert incident["status"] == "escalated"
     assert "FATAL Unrecoverable startup error" in evidence["logs"]
     assert evidence["logSource"] == "current"
     assert evidence["warnings"] == [

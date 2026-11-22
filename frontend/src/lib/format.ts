@@ -34,12 +34,12 @@ export const SCENARIOS: { value: Scenario; label: string; hint: string }[] = [
   {
     value: "crash_loop",
     label: "Crash loop",
-    hint: "crash-wraith keeps crashing. Low-risk fix, applied automatically.",
+    hint: "crash-wraith exits by itself. No safe fix exists, so Argus hands it to a human.",
   },
   {
     value: "oom",
     label: "Out of memory",
-    hint: "memory-zombie is OOM-killed. Medium-risk fix, needs your approval.",
+    hint: "memory-zombie is OOM-killed. Medium-risk memory fix, needs your approval.",
   },
   {
     value: "bad_release",

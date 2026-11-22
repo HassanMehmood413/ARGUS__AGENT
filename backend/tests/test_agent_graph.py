@@ -98,7 +98,8 @@ def _default_settings(**kwargs: Any) -> Settings:
 def _initial_state(incident_id: str, **kwargs: Any) -> AgentState:
     base: dict[str, Any] = {
         "incident_id": incident_id,
-        "pod_name": "crash-wraith",
+        # The victim a low-risk restart really fixes (a hung process).
+        "pod_name": "frozen-specter",
         "namespace": "default",
     }
     base.update(kwargs)
@@ -569,17 +570,12 @@ class TestLowRiskPath:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        ("target", "deployment"),
-        [
-            ("crash-wraith", "crash-wraith"),
-            ("crash-wraith-7d9f8b6c5d-x2k4q", "crash-wraith"),
-            ("ghost-app", "ghost-app"),
-            ("ghost-app-7d9f8b6c5d-x2k4q", "ghost-app"),
-        ],
-        ids=["victim-deployment", "victim-pod", "unknown-deployment", "unknown-pod"],
+        "target",
+        ["frozen-specter", "frozen-specter-6c8b7d9f54-t9v2c"],
+        ids=["deployment-name", "pod-name"],
     )
     async def test_fix_targets_the_owning_deployment(
-        self, tmp_settings: Settings, target: str, deployment: str
+        self, tmp_settings: Settings, target: str
     ) -> None:
         incident_id = str(uuid.uuid4())
         async with open_checkpointer(tmp_settings) as cp:
@@ -588,10 +584,37 @@ class TestLowRiskPath:
                 _initial_state(incident_id, pod_name=target), config=_config(incident_id)
             )
 
-        assert final["deployment_name"] == deployment
+        assert final["deployment_name"] == "frozen-specter"
         assert final["action_results"] == [
-            {"status": "dry_run", "message": f"would restart_deployment {deployment} in default"}
+            {"status": "dry_run", "message": "would restart_deployment frozen-specter in default"}
         ]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("target", "deployment"),
+        [
+            ("crash-wraith-7d9f8b6c5d-x2k4q", "crash-wraith"),
+            ("ghost-app", "ghost-app"),
+            ("ghost-app-7d9f8b6c5d-x2k4q", "ghost-app"),
+        ],
+        ids=["victim-pod", "unknown-deployment", "unknown-pod"],
+    )
+    async def test_a_crash_loop_resolves_its_deployment_and_is_never_restarted(
+        self, tmp_settings: Settings, target: str, deployment: str
+    ) -> None:
+        """The fake cluster reports an unknown workload as a plain crash loop."""
+        incident_id = str(uuid.uuid4())
+        async with open_checkpointer(tmp_settings) as cp:
+            graph = build_graph(tmp_settings, cp)
+            final = await graph.ainvoke(
+                _initial_state(incident_id, pod_name=target), config=_config(incident_id)
+            )
+
+        assert final["deployment_name"] == deployment
+        assert final["diagnosis"]["category"] == "crash_loop"
+        assert final["proposed_actions"] == []
+        assert "action_results" not in final
+        assert final["final_status"] == "escalated"
 
     @pytest.mark.anyio
     async def test_evidence_and_diagnosis_come_from_the_cluster_data(
@@ -600,7 +623,9 @@ class TestLowRiskPath:
         incident_id = str(uuid.uuid4())
         async with open_checkpointer(tmp_settings) as cp:
             graph = build_graph(tmp_settings, cp)
-            final = await graph.ainvoke(_initial_state(incident_id), config=_config(incident_id))
+            final = await graph.ainvoke(
+                _initial_state(incident_id, pod_name="crash-wraith"), config=_config(incident_id)
+            )
 
         evidence = final["evidence"]
         assert evidence["pod"]["name"] == "crash-wraith-7d9f8b6c5d-x2k4q"
@@ -610,6 +635,8 @@ class TestLowRiskPath:
         assert {event["reason"] for event in evidence["events"]} == {"BackOff", "Pulled"}
 
         assert final["diagnosis"]["category"] == "crash_loop"
+        assert final["diagnosis"]["escalate"] is True
+        assert final["final_status"] == "escalated"
         assert final["confidence"] == 1.0
         # The report cites the evidence behind the diagnosis.
         assert "pod status: CrashLoopBackOff (42 restarts)" in final["report"]
@@ -724,7 +751,7 @@ class TestApprovalPath:
         final = snapshot.values
         assert final["final_status"] == "resolved"
         assert final["action_results"] == [
-            {"status": "dry_run", "message": "would rollback_deployment crash-wraith in default"}
+            {"status": "dry_run", "message": "would rollback_deployment frozen-specter in default"}
         ]
         assert "Human decision: approved" in final["report"]
         assert "Looks safe to me." in final["report"]

@@ -71,10 +71,10 @@ def _timeline(client: TestClient, incident_id: str) -> list[str]:
 
 
 def test_alert_to_resolved_without_a_human(client: TestClient, published_events: Drain) -> None:
-    """A crash loop is diagnosed, restarted and reported with nobody involved."""
+    """A hung app is diagnosed, restarted and reported with nobody involved."""
     response = client.post(
         "/api/v1/webhooks/alertmanager",
-        json=_alertmanager_payload("crash-wraith", "KubePodCrashLooping", "critical"),
+        json=_alertmanager_payload("frozen-specter", "ArgusContainerNotResponding", "critical"),
     )
     assert response.status_code == 200
     assert response.json()["skipped"] == 0
@@ -89,13 +89,13 @@ def test_alert_to_resolved_without_a_human(client: TestClient, published_events:
     # What was found, what was done, and that nobody had to decide.
     assert incident["source"] == "alertmanager"
     assert incident["severity"] == "critical"
-    assert incident["deploymentName"] == "crash-wraith"
-    assert incident["diagnosis"]["category"] == "crash_loop"
+    assert incident["deploymentName"] == "frozen-specter"
+    assert incident["diagnosis"]["category"] == "not_responding"
     assert incident["diagnosis"]["evidenceRefs"]
     assert incident["proposedAction"] == "restart_deployment"
     assert incident["risk"] == "low"
     assert incident["decision"] is None
-    assert "would restart_deployment crash-wraith in default" in incident["report"]
+    assert "would restart_deployment frozen-specter in default" in incident["report"]
     assert "Auto-approved" in incident["report"]
     assert "Time to resolution" in incident["report"]
 

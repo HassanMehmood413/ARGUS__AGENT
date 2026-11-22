@@ -259,14 +259,14 @@ class TestAlertmanagerWebhook:
     def test_falls_back_to_pod_label(self, client: TestClient) -> None:
         alert = {
             "status": "firing",
-            "labels": {"namespace": "default", "pod": "ghost-app-7d9f8b6c5d-x2k4q"},
+            "labels": {"namespace": "default", "pod": "frozen-specter-6c8b7d9f54-t9v2c"},
             "annotations": {},
         }
         data = _post_alerts(client, alert)
         inc = _get_incident(client, data["created"][0])
-        assert inc["podName"] == "ghost-app-7d9f8b6c5d-x2k4q"
+        assert inc["podName"] == "frozen-specter-6c8b7d9f54-t9v2c"
         # The fix still targets the Deployment, not the pod.
-        assert "would restart_deployment ghost-app in default" in inc["report"]
+        assert "would restart_deployment frozen-specter in default" in inc["report"]
 
     def test_deployment_label_wins_over_service_and_pod(self, client: TestClient) -> None:
         data = _post_alerts(client, _firing_alert(service="svc", pod="pod-1"))
@@ -347,7 +347,7 @@ class TestDuplicateAlerts:
 
     def test_alert_fires_again_after_its_incident_was_closed(self, client: TestClient) -> None:
         """Once the incident is resolved, a new firing alert is a new problem."""
-        alert = _firing_alert(deployment="crash-wraith")  # resolves by itself
+        alert = _firing_alert(deployment="frozen-specter")  # resolves by itself
         first = _post_alerts(client, alert)
         assert _get_incident(client, first["created"][0])["status"] == "resolved"
 
@@ -405,16 +405,16 @@ class TestDuplicateAlerts:
 
 class TestLowRiskFlow:
     def test_webhook_to_resolved(self, client: TestClient) -> None:
-        data = _post_alerts(client, _firing_alert())
+        data = _post_alerts(client, _firing_alert(deployment="frozen-specter"))
         inc = _get_incident(client, data["created"][0])
 
         assert inc["status"] == "resolved"
-        assert inc["deploymentName"] == "ghost-app"
+        assert inc["deploymentName"] == "frozen-specter"
         assert inc["proposedAction"] == "restart_deployment"
         assert inc["risk"] == "low"
         assert inc["confidence"] == 1.0
         assert inc["decision"] is None
-        assert "would restart_deployment ghost-app in default" in inc["report"]
+        assert "would restart_deployment frozen-specter in default" in inc["report"]
 
     def test_incident_carries_evidence_and_diagnosis_in_camel_case(
         self, client: TestClient
@@ -436,7 +436,7 @@ class TestLowRiskFlow:
         assert diagnosis["proposedActions"] == [
             {
                 "type": "set_memory_limit",
-                "parameters": {"container": "app", "memory_limit": "256Mi"},
+                "parameters": {"container": "app", "memory_limit": "128Mi"},
                 "reason": diagnosis["proposedActions"][0]["reason"],
             }
         ]
@@ -555,15 +555,21 @@ class TestManualTrigger:
             assert created["podName"] == "crash-wraith"
             assert created["namespace"] == "default"
 
-    def test_crash_loop_resolves_by_itself(self, client: TestClient) -> None:
+    def test_crash_loop_is_handed_to_a_human(self, client: TestClient) -> None:
+        """crash-wraith exits with code 1 by itself: no restart can help."""
         created = _summon(client, {"scenario": "crash_loop"})
         inc = _get_incident(client, created["id"])
 
-        assert inc["status"] == "resolved"
-        assert inc["proposedAction"] == "restart_deployment"
-        assert inc["risk"] == "low"
+        assert inc["status"] == "escalated"
+        assert inc["proposedAction"] is None
+        assert inc["risk"] is None
         assert inc["diagnosis"]["category"] == "crash_loop"
-        assert "would restart_deployment crash-wraith in default" in inc["report"]
+        assert inc["diagnosis"]["proposedActions"] == []
+        assert inc["diagnosis"]["escalationReason"].startswith(
+            "crash-wraith exits by itself with code 1; a restart cannot help."
+        )
+        assert "## Why Argus did not act" in inc["report"]
+        assert "would restart_deployment" not in inc["report"]
 
     def test_not_responding_is_restarted_without_a_human(self, client: TestClient) -> None:
         """frozen-specter: critical for the people it serves, low risk to fix.
@@ -634,11 +640,11 @@ class TestManualTrigger:
     ) -> None:
         settings = tmp_settings.model_copy(update={"watched_namespaces": ["default", "crypt"]})
         with TestClient(create_app(settings)) as crypt_client:
-            created = _summon(crypt_client, {"scenario": "crash_loop", "namespace": "crypt"})
+            created = _summon(crypt_client, {"scenario": "not_responding", "namespace": "crypt"})
             inc = _get_incident(crypt_client, created["id"])
 
         assert inc["namespace"] == "crypt"
-        assert "would restart_deployment crash-wraith in crypt" in inc["report"]
+        assert "would restart_deployment frozen-specter in crypt" in inc["report"]
 
     def test_forbidden_when_nothing_is_watched(
         self, db_engine: Any, tmp_settings: Settings
@@ -654,7 +660,7 @@ class TestManualTrigger:
 
 class TestIncidentEvents:
     def test_timeline_of_an_auto_resolved_incident(self, client: TestClient) -> None:
-        created = _summon(client, {"scenario": "crash_loop"})
+        created = _summon(client, {"scenario": "not_responding"})
 
         resp = client.get(f"/api/v1/incidents/{created['id']}/events")
         assert resp.status_code == 200

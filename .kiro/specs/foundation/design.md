@@ -37,6 +37,10 @@ Phase 2 spec describes the code as it is today.
   are updated in place.
 - The Diagnosis gains `escalate` and `escalationReason`; an `escalated` event carries
   the reason; `GET /api/v1/health` also returns `llmModel`.
+- Manual-trigger scenarios: `crash_loop` (crash-wraith) is no longer restarted. It
+  exits by itself, so it ends `escalated` with no fix. The scenario that shows an
+  automatic low-risk restart is `not_responding` (frozen-specter, the fifth victim).
+  A memory fix at most doubles the limit: memory-zombie gets 128Mi, not 256Mi.
 - "Alertmanager webhook": optional bearer token (`WEBHOOK_TOKEN`); duplicates are
   matched by alert occurrence (fingerprint and start time) and by Deployment.
 
@@ -375,7 +379,7 @@ Defaults: scenario = "crash_loop", namespace = first entry of WATCHED_NAMESPACES
 
 | Scenario      | Target          | What happens                                                        |
 |---------------|-----------------|---------------------------------------------------------------------|
-| `crash_loop`  | crash-wraith    | restart proposed (low risk) → applied automatically → `resolved`    |
+| `crash_loop`  | crash-wraith    | restart proposed (low risk) → applied automatically → `resolved` (Phase 3: no fix → `escalated`) |
 | `oom`         | memory-zombie   | memory limit proposed (medium risk) → `awaiting_approval`           |
 | `bad_release` | cursed-release  | rollback proposed (medium risk) → `awaiting_approval`               |
 

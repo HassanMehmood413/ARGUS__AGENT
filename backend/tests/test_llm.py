@@ -30,7 +30,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.agents.diagnosis import IncidentContext
-from app.agents.evidence import Evidence, PodEvidence
+from app.agents.evidence import ContainerEvidence, DeploymentEvidence, Evidence, PodEvidence
 from app.config import Settings
 from app.integrations.llm import (
     FakeLLM,
@@ -138,6 +138,16 @@ def _oom_evidence() -> Evidence:
             image="web:1.0",
             node="node-1",
             last_termination_reason="OOMKilled",
+            container="app",
+        ),
+        # Without the Deployment's current limit there would be no safe memory fix.
+        deployment=DeploymentEvidence(
+            name="web",
+            revision=1,
+            replicas=1,
+            ready_replicas=0,
+            updated_replicas=1,
+            containers=[ContainerEvidence(name="app", image="web:1.0", memory_limit="64Mi")],
         ),
         logs="allocating",
     )

@@ -38,7 +38,7 @@ Drain = Callable[[], list[AgentEvent]]
 @pytest.fixture()
 def incident_id(db_session: Session) -> str:
     """A freshly created incident in the watched `default` namespace."""
-    inc = Incident(pod_name="crash-wraith", namespace="default")
+    inc = Incident(pod_name="frozen-specter", namespace="default")
     db_session.add(inc)
     db_session.commit()
     return inc.id
@@ -67,7 +67,7 @@ class TestRunAgentLowRisk:
     async def test_incident_is_resolved_and_fully_recorded(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.resolved
@@ -75,17 +75,18 @@ class TestRunAgentLowRisk:
         assert inc.proposed_action == "restart_deployment"
         assert inc.risk is Risk.low
         assert inc.decision is None
-        assert inc.deployment_name == "crash-wraith"
+        assert inc.deployment_name == "frozen-specter"
         assert inc.report is not None
-        assert "would restart_deployment crash-wraith in default" in inc.report
+        assert "would restart_deployment frozen-specter in default" in inc.report
         assert "**Time to resolution:**" in inc.report
 
         # Evidence and diagnosis are stored for the dashboard and the audit trail.
         assert inc.evidence is not None
         assert inc.diagnosis is not None
-        assert json.loads(inc.evidence)["pod"]["status"] == "CrashLoopBackOff"
+        assert json.loads(inc.evidence)["pod"]["status"] == "Running"
+        assert json.loads(inc.evidence)["pod"]["ready"] is False
         diagnosis = json.loads(inc.diagnosis)
-        assert diagnosis["category"] == "crash_loop"
+        assert diagnosis["category"] == "not_responding"
         assert diagnosis["evidence_refs"]
 
     @pytest.mark.anyio
@@ -96,7 +97,7 @@ class TestRunAgentLowRisk:
         tmp_settings: Settings,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         events = published_events()
 
         assert _types(events) == [
@@ -120,12 +121,13 @@ class TestRunAgentLowRisk:
     async def test_event_payloads(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         by_type = {event.type: event.payload for event in published_events()}
 
         assert by_type["analysis_complete"]["confidence"] == 1.0
-        assert by_type["analysis_complete"]["category"] == "crash_loop"
-        assert "restarted in a loop" in by_type["analysis_complete"]["root_cause"]
+        assert by_type["analysis_complete"]["category"] == "not_responding"
+        assert "stopped responding" in by_type["analysis_complete"]["root_cause"]
+        assert by_type["analysis_complete"]["escalate"] is False
         assert by_type["fix_proposed"] == {
             "proposed_actions": [{"name": "restart_deployment", "risk": "low"}],
             "risk": "low",
@@ -153,7 +155,7 @@ class TestEventLog:
     async def test_stored_events_match_the_broadcast_events(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
 
         broadcast = published_events()
         stored = self._stored(db_engine, incident_id)
@@ -171,7 +173,7 @@ class TestEventLog:
         tmp_settings: Settings,
         medium_risk_proposal: None,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         await resume_agent(incident_id, "approved", "ok", tmp_settings)
 
         types = [event.type for event in self._stored(db_engine, incident_id)]
@@ -183,7 +185,7 @@ class TestEventLog:
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings
     ) -> None:
         live = tmp_settings.model_copy(update={"dry_run": False})
-        await run_agent(incident_id, "crash-wraith", "default", live)
+        await run_agent(incident_id, "frozen-specter", "default", live)
 
         last = self._stored(db_engine, incident_id)[-1]
         assert last.type == "error"
@@ -206,7 +208,7 @@ class TestEventLog:
             await original(event)
 
         monkeypatch.setattr(agent_module.broadcaster, "broadcast", _counting_broadcast)
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
 
         assert counts_at_broadcast == list(range(1, len(counts_at_broadcast) + 1))
 
@@ -223,7 +225,7 @@ class TestEventLog:
             raise RuntimeError("event log unavailable")
 
         monkeypatch.setattr(agent_module, "_store_event", _broken_store)
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
 
         assert _load(db_engine, incident_id).status is IncidentStatus.resolved
         assert _types(published_events())[-1] == "report_written"
@@ -232,7 +234,7 @@ class TestEventLog:
     async def test_no_events_are_stored_for_an_unknown_incident(
         self, db_engine: Engine, tmp_settings: Settings
     ) -> None:
-        await run_agent("does-not-exist", "crash-wraith", "default", tmp_settings)
+        await run_agent("does-not-exist", "frozen-specter", "default", tmp_settings)
         assert self._stored(db_engine, "does-not-exist") == []
 
 
@@ -246,7 +248,7 @@ class TestRunAgentNeedsApproval:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.awaiting_approval
@@ -276,7 +278,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         published_events()  # discard the first run's events
 
         await resume_agent(incident_id, "approved", "go ahead", tmp_settings)
@@ -284,7 +286,7 @@ class TestResumeAgent:
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.resolved
         assert inc.report is not None
-        assert "would rollback_deployment crash-wraith in default" in inc.report
+        assert "would rollback_deployment frozen-specter in default" in inc.report
         assert "go ahead" in inc.report
 
         events = published_events()
@@ -300,7 +302,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "rejected", "not now", tmp_settings)
@@ -334,7 +336,7 @@ class TestResumeAgent:
     async def test_decision_on_a_finished_run_cannot_reapply_the_fix(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "approved", None, tmp_settings)
@@ -352,7 +354,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "maybe", None, tmp_settings)
@@ -390,7 +392,7 @@ class TestDatabaseIsUpdatedBeforeEvents:
         tmp_settings: Settings,
         status_at_event: dict[str, IncidentStatus],
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         assert status_at_event["report_written"] is IncidentStatus.resolved
         assert status_at_event["analysis_complete"] is IncidentStatus.investigating
 
@@ -402,7 +404,7 @@ class TestDatabaseIsUpdatedBeforeEvents:
         medium_risk_proposal: None,
         status_at_event: dict[str, IncidentStatus],
     ) -> None:
-        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
         assert status_at_event["awaiting_approval"] is IncidentStatus.awaiting_approval
 
 
@@ -441,7 +443,7 @@ class TestRunAgentFailures:
     ) -> None:
         live = tmp_settings.model_copy(update={"dry_run": False})
 
-        await run_agent(incident_id, "crash-wraith", "default", live)
+        await run_agent(incident_id, "frozen-specter", "default", live)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.failed
@@ -457,4 +459,4 @@ class TestRunAgentFailures:
     async def test_unknown_incident_does_not_raise(
         self, db_engine: Engine, tmp_settings: Settings
     ) -> None:
-        await run_agent("does-not-exist", "crash-wraith", "default", tmp_settings)
+        await run_agent("does-not-exist", "frozen-specter", "default", tmp_settings)

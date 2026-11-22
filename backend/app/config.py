@@ -7,9 +7,10 @@ configuration (DRY_RUN=true, FakeLLM, SQLite in the working directory).
 from __future__ import annotations
 
 import json
-from typing import Annotated
+import re
+from typing import Annotated, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 VALID_RISK_LEVELS: frozenset[str] = frozenset({"low", "medium", "high"})
@@ -27,6 +28,17 @@ VALID_LLM_PROVIDERS: frozenset[str] = frozenset({"fake", "openai"})
 
 VALID_KUBERNETES_MODES: frozenset[str] = frozenset({"fake", "real"})
 """Where cluster data comes from: built-in demo data, or a real cluster."""
+
+# Bounds on what one fix may change.  The pattern rules use the same defaults
+# when they are called without settings.
+DEFAULT_MAX_MEMORY_LIMIT = "1Gi"
+DEFAULT_MIN_REPLICAS = 1
+DEFAULT_MAX_REPLICAS = 5
+
+# The forms app.integrations.kubernetes.parse_memory_quantity reads (that
+# module imports this one, so the pattern is repeated here; a test keeps the
+# two in step).
+_MEMORY_QUANTITY_RE = re.compile(r"(?P<number>\d+(?:\.\d+)?)(?P<unit>|k|M|G|T|Ki|Mi|Gi|Ti)")
 
 
 class Settings(BaseSettings):
@@ -94,6 +106,22 @@ class Settings(BaseSettings):
     accepted.  Settings fail to load if "medium" or "high" is present, so the
     human-approval safety rule can never be switched off by configuration.
     """
+
+    # ── Fix bounds ────────────────────────────────────────────────────────────
+    # Applied to every proposed fix, whoever proposed it (app.agents.guardrails).
+
+    max_memory_limit: str = DEFAULT_MAX_MEMORY_LIMIT
+    """Highest memory limit a fix may set, as a Kubernetes quantity.
+
+    One fix also never more than doubles the current limit, so a container
+    with a memory leak cannot take ever more memory, one fix at a time.
+    """
+
+    min_replicas: int = Field(default=DEFAULT_MIN_REPLICAS, ge=1)
+    """Fewest replicas a scaling fix may leave."""
+
+    max_replicas: int = Field(default=DEFAULT_MAX_REPLICAS, ge=1, le=50)
+    """Most replicas a scaling fix may set.  One fix also at most doubles them."""
 
     # ── Integrations ──────────────────────────────────────────────────────────
 
@@ -248,6 +276,27 @@ class Settings(BaseSettings):
         if not url.startswith(("http://", "https://")):
             raise ValueError("prometheus_url must start with http:// or https://")
         return url
+
+    @field_validator("max_memory_limit")
+    @classmethod
+    def _max_memory_limit_valid(cls, v: str) -> str:
+        quantity = v.strip()
+        match = _MEMORY_QUANTITY_RE.fullmatch(quantity)
+        if match is None or float(match.group("number")) <= 0:
+            raise ValueError(
+                f"max_memory_limit must be a Kubernetes memory quantity above zero, "
+                f"such as 1Gi or 512Mi; got '{v}'"
+            )
+        return quantity
+
+    @model_validator(mode="after")
+    def _replica_bounds_ordered(self) -> Self:
+        if self.min_replicas > self.max_replicas:
+            raise ValueError(
+                f"min_replicas ({self.min_replicas}) must not be above "
+                f"max_replicas ({self.max_replicas})"
+            )
+        return self
 
 
 def get_settings() -> Settings:

@@ -68,7 +68,7 @@ make victims-status   # see what is broken
 | App | What is wrong | The fix |
 |-----|---------------|---------|
 | `healthy-ghost` | nothing; it is the control | none |
-| `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit |
+| `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit to 128 MiB |
 | `crash-wraith` | exits with code 1 on every start | none; it needs a human |
 | `cursed-release` | its second release uses an image that does not exist | roll back |
 | `frozen-specter` | stops answering 4 minutes after each start; the process stays alive, so Kubernetes does not restart it | restart |
@@ -91,9 +91,9 @@ minutes the dashboard at **http://localhost:5173** shows one incident per broken
 
 | App | Alert | What Argus finds | What it does |
 |-----|-------|------------------|--------------|
-| `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` and waits for your approval |
+| `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` from 64Mi to 128Mi (one fix at most doubles it) and waits for your approval |
 | `cursed-release` | `ArgusContainerImagePullFailed` | status `ImagePullBackOff`; revision 1 was healthy | proposes `rollback_deployment` and waits for your approval |
-| `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1 | proposes a restart (low risk, automatic) |
+| `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1, reason `Error` | does nothing and hands it to a human (`escalated`): the app exits by itself, and Kubernetes is already restarting it |
 | `frozen-specter` | `ArgusContainerNotResponding` | running, never restarted, readiness probe failing | restarts it (low risk, automatic) |
 
 `frozen-specter` needs about 7 minutes: it runs for 4 minutes, and the alert waits for 2
@@ -164,6 +164,9 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
 | `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
 | `AUTO_APPROVE_RISK_LEVELS` | `low` | Risk levels eligible for auto-approval. Only `low` or empty (approve everything by hand) is accepted; the backend refuses to start if `medium` or `high` is listed |
+| `MAX_MEMORY_LIMIT` | `1Gi` | Highest memory limit a fix may set (a Kubernetes quantity). One fix also never more than doubles the current limit, and without a known current limit there is no memory fix |
+| `MIN_REPLICAS` | `1` | Fewest replicas a scaling fix may set (at least 1, at most `MAX_REPLICAS`) |
+| `MAX_REPLICAS` | `5` | Most replicas a scaling fix may set (at most 50). One fix at most doubles the count |
 
 Copy `backend/.env.example` to `backend/.env` and edit it before running with a real
 cluster. The backend reads `.env` from the `backend/` directory.
@@ -190,6 +193,11 @@ cluster. The backend reads `.env` from the `backend/` directory.
   fails with a clear error instead of pretending to succeed.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
+- No crash loop is ever restarted: Kubernetes is already restarting the container. A
+  restart is only proposed for a process that hangs without exiting.
+- One fix at most doubles a memory limit or a replica count, and stays within
+  `MAX_MEMORY_LIMIT`, `MIN_REPLICAS` and `MAX_REPLICAS`, so a memory leak cannot take
+  ever more memory one fix at a time.
 - Argus never touches namespaces outside `WATCHED_NAMESPACES`. Alerts for any other
   namespace are skipped, and no read reaches the cluster or Prometheus for one.
 - With `KUBERNETES_MODE=real` Argus only reads. Set `KUBERNETES_CONTEXT` so it can only

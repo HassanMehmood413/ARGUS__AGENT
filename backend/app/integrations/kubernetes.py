@@ -268,6 +268,36 @@ def parse_memory_quantity(quantity: str | None) -> int | None:
     return int(float(match.group("number")) * _MEMORY_UNITS[match.group("unit")])
 
 
+def format_memory_quantity(amount: int) -> str:
+    """Bytes as the largest binary unit that holds them exactly: ``128Mi``, ``1Gi``.
+
+    Never rounds: an amount that is not a whole number of Ki is written in
+    bytes.  A limit computed from a bound can therefore never exceed it.
+    """
+    for unit, size in (("Ti", 1024**4), ("Gi", 1024**3), ("Mi", 1024**2), ("Ki", 1024)):
+        if amount > 0 and amount % size == 0:
+            return f"{amount // size}{unit}"
+    return str(amount)
+
+
+def parse_cpu_quantity(quantity: str | None) -> float | None:
+    """Millicores of a Kubernetes CPU quantity such as ``500m``, ``1`` or ``0.5``.
+
+    Returns None for a missing value and for forms this parser does not read.
+    """
+    if not quantity:
+        return None
+    match = _QUANTITY_RE.fullmatch(quantity.strip())
+    if match is None:
+        return None
+    number, unit = float(match.group("number")), match.group("unit")
+    if unit == "m":
+        return number
+    if unit == "":
+        return number * 1000
+    return None
+
+
 # ── Deployment name resolution ────────────────────────────────────────────────
 
 # Pods created by a Deployment are named <deployment>-<pod-template-hash>-<suffix>.

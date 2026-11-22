@@ -29,6 +29,7 @@ export type DiagnosisCategory =
   | "oom"
   | "bad_release"
   | "not_responding"
+  | "cpu_saturation"
   | "healthy"
   | "unknown";
 

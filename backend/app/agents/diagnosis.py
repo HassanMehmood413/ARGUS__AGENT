@@ -22,7 +22,9 @@ from pydantic import Field
 from app.agents.evidence import Evidence
 from app.schemas import CamelModel
 
-Category = Literal["crash_loop", "oom", "bad_release", "not_responding", "healthy", "unknown"]
+Category = Literal[
+    "crash_loop", "oom", "bad_release", "not_responding", "cpu_saturation", "healthy", "unknown"
+]
 
 
 class ProposedFix(CamelModel):
