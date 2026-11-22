@@ -118,7 +118,8 @@ it does not read the cluster yet.
 | `LLM_PROVIDER` | `fake` | `fake` or `openai` |
 | `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
-| `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance |
+| `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance (`http://` or `https://`) |
+| `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |

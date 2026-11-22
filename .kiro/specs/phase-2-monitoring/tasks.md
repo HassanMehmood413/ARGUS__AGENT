@@ -86,7 +86,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R3*
 
-- [ ] 3. **P2-T03 — Prometheus client** *(owner: Claude)*
+- [x] 3. **P2-T03 — Prometheus client** *(owner: Claude)*
 
   Create `app/integrations/prometheus.py`: the `MetricsClient` interface with the
   namespace guard, `PrometheusClient` (four concurrent instant queries through

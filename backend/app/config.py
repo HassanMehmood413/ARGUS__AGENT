@@ -26,6 +26,7 @@ VALID_LLM_PROVIDERS: frozenset[str] = frozenset({"fake", "openai"})
 """LLM backends that `get_llm_provider` knows how to build."""
 
 
+
 class Settings(BaseSettings):
     """Central configuration for Argus Agent.
 
@@ -85,6 +86,9 @@ class Settings(BaseSettings):
 
     prometheus_url: str = "http://localhost:9090"
     """Base URL of the Prometheus / kube-prometheus-stack instance."""
+
+    prometheus_timeout_seconds: int = Field(default=10, ge=1, le=120)
+    """Longest a single Prometheus query may take."""
 
     # ── Persistence ───────────────────────────────────────────────────────────
 
@@ -170,6 +174,14 @@ class Settings(BaseSettings):
                 f"llm_provider must be one of {sorted(VALID_LLM_PROVIDERS)}, got '{v}'"
             )
         return provider
+
+    @field_validator("prometheus_url")
+    @classmethod
+    def _prometheus_url_valid(cls, v: str) -> str:
+        url = v.strip().rstrip("/")
+        if not url.startswith(("http://", "https://")):
+            raise ValueError("prometheus_url must start with http:// or https://")
+        return url
 
 
 def get_settings() -> Settings:

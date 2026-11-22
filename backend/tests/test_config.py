@@ -162,6 +162,32 @@ class TestDotenvFile:
         assert from_example.model_dump() == Settings().model_dump()
 
 
+class TestPrometheusSettings:
+    """PROMETHEUS_TIMEOUT_SECONDS and the PROMETHEUS_URL check."""
+
+    def test_timeout_default_and_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        assert Settings().prometheus_timeout_seconds == 10
+        monkeypatch.setenv("PROMETHEUS_TIMEOUT_SECONDS", "3")
+        assert Settings().prometheus_timeout_seconds == 3
+
+    @pytest.mark.parametrize("value", [0, -1, 121, 3600])
+    def test_timeout_is_bounded(self, value: int) -> None:
+        with pytest.raises(ValueError, match="prometheus_timeout_seconds"):
+            Settings(prometheus_timeout_seconds=value)
+
+    @pytest.mark.parametrize("value", [1, 120])
+    def test_timeout_boundaries_are_valid(self, value: int) -> None:
+        assert Settings(prometheus_timeout_seconds=value).prometheus_timeout_seconds == value
+
+    def test_prometheus_url_loses_its_trailing_slash(self) -> None:
+        assert Settings(prometheus_url="http://prom:9090/").prometheus_url == "http://prom:9090"
+
+    @pytest.mark.parametrize("url", ["prom:9090", "localhost", "ftp://prom", ""])
+    def test_prometheus_url_must_be_http(self, url: str) -> None:
+        with pytest.raises(ValueError, match="prometheus_url"):
+            Settings(prometheus_url=url)
+
+
 class TestCsvParsing:
     def test_watched_namespaces_csv(self) -> None:
         s = Settings(watched_namespaces="default,prod,staging")  # type: ignore[arg-type]

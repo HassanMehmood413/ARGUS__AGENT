@@ -87,6 +87,23 @@ class PodEvent:
     type: str                         # "Normal" | "Warning"
 
 
+# ── Names ─────────────────────────────────────────────────────────────────────
+
+# Kubernetes object names (RFC 1123 subdomain, at most 253 characters).
+_OBJECT_NAME_RE = re.compile(r"[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?")
+
+
+def is_valid_object_name(name: str) -> bool:
+    """True when *name* could be the name of a Kubernetes object.
+
+    Names reach Argus in alert labels, which anyone who can post an alert
+    controls.  A name is checked with this before it is put into a field
+    selector or a Prometheus query.
+    """
+    # fullmatch, not match with "$": "$" would accept a trailing newline.
+    return _OBJECT_NAME_RE.fullmatch(name) is not None
+
+
 # ── Deployment name resolution ────────────────────────────────────────────────
 
 # Pods created by a Deployment are named <deployment>-<pod-template-hash>-<suffix>.
