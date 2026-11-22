@@ -7,7 +7,7 @@
 (repository root)/
 ├── .kiro/                  # specs, steering, hooks (NEVER gitignore this)
 │   ├── specs/              # one folder per phase: requirements.md, design.md, tasks.md
-│   ├── steering/           # product.md, tech.md, structure.md
+│   ├── steering/           # product.md, tech.md, structure.md, git-workflow.md, roadmap.md
 │   └── hooks/              # agent hooks (*.json)
 ├── backend/
 │   ├── app/
@@ -21,10 +21,13 @@
 │   └── tests/
 ├── frontend/
 ├── cluster/
-│   ├── kind-config.yaml
-│   ├── monitoring/         # Helm values
-│   └── victims/            # demo apps that break on purpose
+│   ├── kind-config.yaml    # local kind cluster "argus"
+│   ├── monitoring/         # Helm values, alert rules, Alertmanager routing
+│   └── victims/            # demo apps that break on purpose (namespace "crypt")
+├── deploy/                 # manifests for running Argus in a cluster (Phase 6)
+├── docs/                   # KIRO-notes.md (running log), later KIRO.md
 ├── scripts/
+├── .github/workflows/      # CI
 ├── Makefile
 ├── LICENSE                 # MIT
 └── README.md

@@ -8,6 +8,7 @@ FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
 .PHONY: dev test lint backend-check cluster-up cluster-down monitoring-up \
+        victims-up victims-down \
         backend-dev frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -60,7 +61,16 @@ cluster-up:
 	kind create cluster --config $(CLUSTER_DIR)/kind-config.yaml
 
 cluster-down:
-	kind delete cluster --name argus-local
+	kind delete cluster --name argus
+
+# ── Victims (demo apps that break on purpose, namespace "crypt") ──────────────
+
+victims-up:
+	kubectl apply -f $(CLUSTER_DIR)/victims/
+
+# A developer command.  The agent itself never deletes Kubernetes resources.
+victims-down:
+	kubectl delete namespace crypt --ignore-not-found
 
 # ── Monitoring ────────────────────────────────────────────────────────────────
 

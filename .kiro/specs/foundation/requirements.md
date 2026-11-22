@@ -32,7 +32,8 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
 - R1.1 The repo root is `argus-agent/` and matches the layout in `structure.md` exactly.
 - R1.2 A `Makefile` at the root exposes: `make dev`, `make test`, `make lint`,
-  `make cluster-up`, `make cluster-down`, `make monitoring-up`.
+  `make backend-check`, `make cluster-up`, `make cluster-down`, `make monitoring-up`,
+  `make victims-up`, `make victims-down`.
 - R1.3 A `README.md` documents prerequisites and the `make dev` quickstart.
 - R1.4 A `.gitignore` covers Python, Node, and kind artefacts. `.kiro/` is never gitignored.
 - R1.5 MIT `LICENSE` file is present.
@@ -208,18 +209,40 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   `POST /api/v1/incidents/{id}/decision`.
 - R8.7 On mount, the frontend first fetches `GET /api/v1/incidents` to populate existing
   incidents, then opens `EventSource /api/v1/stream` for live updates. This order
-  ensures incidents created before the browser connected are not missed.
+  ensures incidents created before the browser connected are not missed. Agent events
+  are unnamed SSE messages: they are handled in `EventSource.onmessage` and told apart
+  by the JSON `type` field.
 - R8.8 On each SSE event the frontend re-fetches `GET /api/v1/incidents` to sync state.
+- R8.9 Incident detail view: opened from a card. Shows status, severity, target
+  deployment, the evidence (pod state, log tail, events), the diagnosis (root cause,
+  category, confidence, proposed actions with risk), the event timeline from
+  `GET /api/v1/incidents/{id}/events`, and the report. Plain styling in this phase.
+- R8.10 "Summon test incident": a button with a scenario picker (`crash_loop`, `oom`,
+  `bad_release`) that calls `POST /api/v1/incidents`. It is the way to see the whole
+  flow without a cluster: `crash_loop` resolves by itself; `oom` and `bad_release` stop
+  for approval.
+- R8.11 `npm run typecheck`, `npm test` and `npm run build` exist, and
+  `make frontend-check` runs all three. `make lint` calls the typecheck.
 
 ### R9 — kind cluster setup
 
-- R9.1 `cluster/kind-config.yaml` defines a single-node kind cluster named `argus-local`.
+- R9.1 `cluster/kind-config.yaml` defines a single-node kind cluster named `argus`.
 - R9.2 `make cluster-up` runs `kind create cluster --config cluster/kind-config.yaml`.
 - R9.3 `make cluster-down` tears down the cluster.
 - R9.4 `make monitoring-up` installs `kube-prometheus-stack` via Helm into the
   `monitoring` namespace, using values from `cluster/monitoring/prometheus-values.yaml`.
-- R9.5 `cluster/victims/` contains a minimal `ghost-app` Deployment YAML that
-  intentionally crash-loops (command: `["sh", "-c", "exit 1"]`).
+- R9.5 `cluster/victims/` contains the namespace `crypt` and four Deployments, each
+  labelled `argus.dev/victim: "true"` and each with a container named `app`:
+  - `healthy-ghost` — runs normally (the control).
+  - `memory-zombie` — allocates memory until it is OOMKilled (memory limit too low).
+  - `crash-wraith` — exits with code 1 on start (crash loop caused by its own code).
+  - `cursed-release` — a healthy first revision, then a second revision that cannot
+    start, so a rollback fixes it.
+- R9.6 `make victims-up` applies `cluster/victims/`; `make victims-down` removes the
+  victims by deleting the `crypt` namespace. (A developer command run by a human; the
+  agent's own rule against deleting resources is unaffected.)
+- R9.7 To watch the victims, the backend is run with `WATCHED_NAMESPACES=crypt`. The
+  default stays `default`.
 
 ### R10 — Tests
 
@@ -257,3 +280,61 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R10.8 `T14` end-to-end test: seeds an incident via the alertmanager webhook, runs the
   full graph to completion (low-risk path, so no approval needed), and asserts the
   incident status is `"resolved"` and `report` is non-empty.
+- R10.10 CI (GitHub Actions) runs `make backend-check` on every push and pull request,
+  and the frontend typecheck, tests and build once `frontend/package.json` exists.
+
+### R11 — Phase 1 follow-ups (tasks T15–T19)
+
+These complete the fake end-to-end flow and define the API the frontend is built on.
+
+- R11.1 **Evidence.** `collect_evidence` builds one evidence object per incident: the
+  target pod (name, namespace, phase, restart count, image, node, last termination
+  reason), the log tail, the events, and a list of warnings. It is stored on the
+  incident and returned by the API as `evidence`.
+- R11.2 **Diagnosis.** `LLMProvider.diagnose(prompt)` returns a `Diagnosis`:
+  `root_cause`, `category`, `confidence` (0–1), `reasoning` and `proposed_actions`
+  (`type`, `parameters`, `reason`). `FakeLLM` derives it from the evidence with
+  rule-based patterns and no network call. It is stored on the incident and returned by
+  the API as `diagnosis`.
+- R11.3 `propose_fix` turns the diagnosis into proposed actions. Action types that are
+  not in the allowlist are dropped, and each action's risk is copied from the registry.
+- R11.4 **Fake cluster.** The fake Kubernetes client serves the four victims of R9.5 in
+  whichever watched namespace is asked for. Scenarios:
+
+  | Scenario      | Target          | Evidence shows                | Proposed action       | Risk   | Path           |
+  |---------------|-----------------|-------------------------------|-----------------------|--------|----------------|
+  | `crash_loop`  | crash-wraith    | CrashLoopBackOff, exit code 1 | `restart_deployment`  | low    | automatic      |
+  | `oom`         | memory-zombie   | last termination OOMKilled    | `set_memory_limit`    | medium | needs approval |
+  | `bad_release` | cursed-release  | new revision cannot start     | `rollback_deployment` | medium | needs approval |
+
+  (In Phase 3 a crash loop caused by the app's own code is escalated instead of
+  restarted; this phase has no `escalated` status yet.)
+- R11.5 `POST /api/v1/incidents` — manual trigger. Body
+  `{scenario?: "crash_loop" | "oom" | "bad_release", namespace?: string}`; scenario
+  defaults to `crash_loop`, namespace to the first watched namespace. Creates an
+  incident for the scenario's target, starts the agent, and returns `201` with the
+  incident. A namespace outside `WATCHED_NAMESPACES` returns `403`; an unknown scenario
+  returns `422`.
+- R11.6 `GET /api/v1/health` returns
+  `{status, version, dryRun, llmProvider, watchedNamespaces}`. `GET /healthz` is
+  unchanged.
+- R11.7 **Duplicate alerts.** Each webhook incident stores the alert's fingerprint
+  (Alertmanager's `fingerprint` field, or a hash of the labels when it is absent). A
+  firing alert whose fingerprint matches an incident that is still `pending`,
+  `investigating` or `awaiting_approval` creates nothing. The webhook response is
+  `{created, skipped, duplicates}`.
+- R11.8 **Event log.** Every agent event is stored as an `IncidentEvent` before it is
+  broadcast. `GET /api/v1/incidents/{id}/events` returns them oldest first as
+  `{id, incidentId, type, payload, createdAt}`.
+- R11.9 **Schema version.** `argus.db` records the schema version it was created with.
+  If the file was created by a different version, startup fails with a message that
+  says to run `make db-reset`. The schema is never altered silently.
+- R11.10 **Restart recovery.** At startup, incidents left `pending` or `investigating`
+  by a previous process become `failed` with a note explaining why. Incidents in
+  `awaiting_approval` are untouched; their run is still checkpointed.
+- R11.11 `MAX_CONCURRENT_RUNS` (default 4) limits how many agent runs execute at once.
+  Further incidents stay `pending` until a slot is free.
+- R11.12 `CORS_ORIGINS` (default: the Vite dev server on localhost and 127.0.0.1, port
+  5173) lists the browser origins allowed to call the API.
+- R11.13 The incident returned by the API also carries `deploymentName` and `source`
+  (`alertmanager` or `manual`).

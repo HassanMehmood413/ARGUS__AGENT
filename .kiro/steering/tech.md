@@ -33,6 +33,24 @@
 
 - Never report a fix that was not made. A stub raises; it does not return success.
 
+- When DRY_RUN is false or DEMO_MODE is true, every endpoint that can change the
+  cluster or approve a change requires ACCESS_CODE, and the app refuses to start
+  without one. (Arrives in Phase 4.)
+
+# Demo chaos tools (Phase 5)
+
+The "Summon chaos" buttons break a victim app on purpose so the demo has something to
+fix. They write to the cluster, so they are fenced off from everything above:
+
+- Chaos is a demo tool, never an agent action. It is not in the ACTIONS registry, the
+  LLM cannot propose it, and the agent graph cannot reach it.
+- It exists only when DEMO_MODE=true (default false) and always requires ACCESS_CODE.
+- It may only patch Deployments that carry the label `argus.dev/victim: "true"` and
+  live in a watched namespace. It uses its own client class and its own RBAC Role.
+- It never deletes anything, and it is rate limited.
+- DRY_RUN governs the agent's fixes. Chaos does not depend on it, which is why the
+  rules above are stricter than the rules for fixes.
+
 # Code rules
 
 Type hints everywhere, small functions, async I/O, structured logging,

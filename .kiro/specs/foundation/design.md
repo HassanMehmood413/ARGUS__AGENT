@@ -20,7 +20,11 @@ because later phases only swap the stubs for real integrations.
 argus-agent/
 ├── .kiro/
 │   ├── specs/foundation/        # requirements.md, design.md, tasks.md
-│   └── steering/                # product.md, tech.md, structure.md
+│   ├── steering/                # product.md, tech.md, structure.md,
+│   │                            # git-workflow.md, roadmap.md
+│   └── hooks/                   # ruff-on-save.json, quality-gate-after-task.json
+├── .github/workflows/ci.yml     # T20
+├── docs/KIRO-notes.md           # running log for the Kiro write-up
 ├── backend/
 │   ├── pyproject.toml
 │   ├── uv.lock                  # tracked: every clone installs the same versions
@@ -95,8 +99,12 @@ argus-agent/
 │   ├── kind-config.yaml
 │   ├── monitoring/
 │   │   └── prometheus-values.yaml
-│   └── victims/
-│       └── ghost-app.yaml
+│   └── victims/                 # namespace "crypt", label argus.dev/victim: "true"
+│       ├── namespace.yaml
+│       ├── healthy-ghost.yaml
+│       ├── memory-zombie.yaml
+│       ├── crash-wraith.yaml
+│       └── cursed-release.yaml
 ├── scripts/
 │   └── seed_incident.py         # POST a fake alertmanager payload for manual testing
 ├── Makefile
@@ -243,6 +251,8 @@ SQLite reports "database is locked".
 ```
 mount
  ├─ fetch GET /api/v1/incidents → populate cards (catches incidents from before connect)
+ ├─ "Summon test incident" → POST /api/v1/incidents {scenario}
+ ├─ open a card → detail view: GET /api/v1/incidents/{id} and .../{id}/events
  └─ open EventSource /api/v1/stream, handle every event in `onmessage` by `type`
       ├─ node_entered(incident_id)   → set investigating=incident_id (shows ArgusEyes)
       ├─ fix_proposed                → update card with proposed action + risk
@@ -275,6 +285,113 @@ the re-fetch always returns the state the event describes.
 | POST   | /api/v1/webhooks/alertmanager       | Alertmanager webhook → creates incident + starts agent   |
 
 All JSON responses use camelCase (`alias_generator=to_camel`).
+
+### Follow-up endpoints and fields (tasks T15–T19)
+
+This is the contract the frontend (T11, T12) is built against. The backend parts land
+in T15–T19; until a task is ticked in tasks.md its endpoint may not exist yet.
+
+| Method | Path                               | Description                                                   |
+|--------|------------------------------------|---------------------------------------------------------------|
+| POST   | /api/v1/incidents                  | manual trigger ("Summon test incident") → `201` + incident    |
+| GET    | /api/v1/incidents/{id}/events      | stored event timeline, oldest first                           |
+| GET    | /api/v1/health                     | status and safe configuration summary                         |
+
+**`POST /api/v1/incidents`**
+
+```
+Body (all optional): { "scenario": "crash_loop" | "oom" | "bad_release", "namespace": "crypt" }
+Defaults: scenario = "crash_loop", namespace = first entry of WATCHED_NAMESPACES.
+
+201 → the incident (status "pending"); the agent run starts in the background.
+403 → namespace is not in WATCHED_NAMESPACES.
+422 → unknown scenario.
+```
+
+| Scenario      | Target          | What happens                                                        |
+|---------------|-----------------|---------------------------------------------------------------------|
+| `crash_loop`  | crash-wraith    | restart proposed (low risk) → applied automatically → `resolved`    |
+| `oom`         | memory-zombie   | memory limit proposed (medium risk) → `awaiting_approval`           |
+| `bad_release` | cursed-release  | rollback proposed (medium risk) → `awaiting_approval`               |
+
+**Incident JSON** (all endpoints that return an incident)
+
+```json
+{
+  "id": "5f0c…",
+  "podName": "memory-zombie",
+  "namespace": "crypt",
+  "deploymentName": "memory-zombie",
+  "source": "manual",
+  "status": "awaiting_approval",
+  "severity": "high",
+  "proposedAction": "set_memory_limit",
+  "risk": "medium",
+  "confidence": 1.0,
+  "decision": null,
+  "decisionReason": null,
+  "report": null,
+  "evidence": {
+    "pod": {
+      "name": "memory-zombie-6b474476c4-m7xqz",
+      "namespace": "crypt",
+      "phase": "CrashLoopBackOff",
+      "restartCount": 7,
+      "image": "memory-zombie:1.0",
+      "node": "argus-control-plane",
+      "lastTerminationReason": "OOMKilled",
+      "labels": { "app": "memory-zombie" }
+    },
+    "logs": "…last lines of the container log…",
+    "events": [
+      { "reason": "OOMKilling", "message": "…", "count": 7, "type": "Warning",
+        "firstTime": "2026-10-31T00:00:00+00:00", "lastTime": "2026-10-31T00:05:00+00:00" }
+    ],
+    "warnings": []
+  },
+  "diagnosis": {
+    "rootCause": "The container is killed for exceeding its memory limit.",
+    "category": "oom",
+    "confidence": 1.0,
+    "reasoning": "…",
+    "proposedActions": [
+      { "type": "set_memory_limit",
+        "parameters": { "container": "app", "memory_limit": "256Mi" },
+        "reason": "…" }
+    ]
+  },
+  "createdAt": "2026-11-22T08:11:35.298918Z",
+  "updatedAt": "2026-11-22T08:11:35.401222Z"
+}
+```
+
+`evidence` and `diagnosis` are `null` until the agent has produced them. `parameters`
+(and every event `payload`) is passed through unchanged, so its keys are snake_case.
+`status` is one of `pending`, `investigating`, `awaiting_approval`, `resolved`,
+`rejected`, `failed`. `category` is one of `crash_loop`, `oom`, `bad_release`,
+`healthy`, `unknown`.
+
+**`GET /api/v1/incidents/{id}/events`**
+
+```json
+[
+  { "id": 1, "incidentId": "5f0c…", "type": "node_entered",
+    "payload": { "node": "start" }, "createdAt": "2026-11-22T08:11:35.300000Z" }
+]
+```
+
+`404` for an unknown incident. Event types and payloads are those of the SSE schema.
+
+**`GET /api/v1/health`**
+
+```json
+{ "status": "ok", "version": "0.1.0", "dryRun": true,
+  "llmProvider": "fake", "watchedNamespaces": ["crypt"] }
+```
+
+Never contains a secret.
+
+**Webhook response** becomes `{"created": [ids], "skipped": n, "duplicates": n}`.
 
 ### Alertmanager webhook
 

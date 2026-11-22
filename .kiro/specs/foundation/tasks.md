@@ -5,6 +5,9 @@ as the module. T14 is a final end-to-end integration test only.
 
 A task is done only when `make backend-check` passes (ruff, mypy, full test suite).
 
+Owners follow `.kiro/steering/roadmap.md`: Kiro builds `frontend/` and `cluster/`,
+Claude builds `backend/` and `.github/`. T01–T10 are complete.
+
 ---
 
 - [x] **T01 — Repo scaffold**
@@ -95,34 +98,74 @@ A task is done only when `make backend-check` passes (ruff, mypy, full test suit
   Write `tests/test_agent_runner.py` and `tests/test_stream.py`.
   *Covers: R7, R10.7*
 
-- [ ] **T11 — Frontend scaffold**
+- [ ] **T11 — Frontend scaffold** *(owner: Kiro)*
   Init Vite + React + TypeScript project in `frontend/`, configure Tailwind with
-  graveyard theme tokens. Add `src/api/client.ts` with typed fetch wrappers for
-  incidents, decision, and `EventSource` helper.
+  graveyard theme tokens as CSS variables. Add `src/api/client.ts` with typed fetch
+  wrappers for incidents, incident events, the manual trigger, decision and health, and
+  an `EventSource` helper. Types follow the "Incident JSON" in design.md.
   Implement `App.tsx`: fetch incidents on mount first, then open SSE; re-fetch on
   each SSE event. Agent events arrive as unnamed SSE messages: handle them in
   `EventSource.onmessage` and switch on the JSON `type` field.
-  Add a `typecheck` npm script (`tsc --noEmit`); `make lint` calls it.
-  *Covers: R8.1, R8.2, R8.7, R8.8*
+  Add `typecheck` (`tsc --noEmit`), `test` and `build` npm scripts and a
+  `make frontend-check` target that runs all three; `make lint` calls the typecheck.
+  *Covers: R8.1, R8.2, R8.7, R8.8, R8.11*
 
-- [ ] **T12 — Frontend components**
+- [ ] **T12 — Frontend components** *(owner: Kiro)*
   Implement `GraveyardDashboard`, `GraveCard` (status emoji, fog overlay),
   `ArgusEyes` (plain two-circle placeholder, no animation),
   `ApprovalModal` (plain modal, approve/reject buttons calling `/decision`, no
-  spooky styling).
-  *Covers: R8.3, R8.4, R8.5, R8.6*
+  spooky styling), the incident detail view (evidence, diagnosis, event timeline,
+  report) and the "Summon test incident" button with its scenario picker.
+  *Covers: R8.3, R8.4, R8.5, R8.6, R8.9, R8.10*
 
-- [ ] **T13 — kind cluster & victims**
-  Create `cluster/kind-config.yaml` (single-node, cluster name `argus-local`).
-  Create `cluster/victims/ghost-app.yaml` (crash-loop Deployment).
+- [ ] **T13 — kind cluster & victims** *(owner: Kiro)*
+  Create `cluster/kind-config.yaml` (single-node, cluster name `argus`).
+  Create `cluster/victims/`: namespace `crypt` and the four victim Deployments
+  (`healthy-ghost`, `memory-zombie`, `crash-wraith`, `cursed-release`), each labelled
+  `argus.dev/victim: "true"` with a container named `app`.
   Create `cluster/monitoring/prometheus-values.yaml` (minimal Helm values).
   Create `scripts/seed_incident.py` (POST a fake Alertmanager payload to the local
   backend, for manual testing and the demo).
-  Verify `cluster-up`, `cluster-down`, and `monitoring-up` Makefile targets.
+  Verify the `cluster-up`, `cluster-down`, `monitoring-up`, `victims-up` and
+  `victims-down` Makefile targets. Needs `kind` and `helm` installed.
   *Covers: R9*
 
-- [ ] **T14 — End-to-end integration test**
+- [ ] **T14 — End-to-end integration test** *(owner: Claude)*
   Write `tests/test_e2e.py`: POST an Alertmanager webhook payload, run the agent graph
   to completion on the low-risk path (no approval needed), assert incident status is
   `"resolved"` and `report` is non-empty.
   *Covers: R10.8*
+
+- [ ] **T15 — Evidence, diagnosis and fake scenarios** *(owner: Claude)*
+  Add the `Evidence` and `Diagnosis` models. `collect_evidence` builds the evidence
+  object; `LLMProvider.diagnose()` returns a `Diagnosis`, and `FakeLLM` derives it from
+  the evidence with rule-based patterns. `propose_fix` turns the diagnosis into
+  proposed actions (allowlist filter, risk from the registry). The fake Kubernetes
+  client serves the four victims. Incident gains `deployment_name`, `source`,
+  `evidence` and `diagnosis`.
+  *Covers: R11.1, R11.2, R11.3, R11.4, R11.13*
+
+- [ ] **T16 — Manual trigger and health endpoint** *(owner: Claude)*
+  `POST /api/v1/incidents` (scenario, optional namespace; `403` for an unwatched
+  namespace) and `GET /api/v1/health`.
+  *Covers: R11.5, R11.6*
+
+- [ ] **T17 — Duplicate alert suppression** *(owner: Claude)*
+  Store the alert fingerprint on the incident; skip a firing alert whose fingerprint
+  matches an open incident; report `duplicates` in the webhook response.
+  *Covers: R11.7*
+
+- [ ] **T18 — Event log** *(owner: Claude)*
+  Store every agent event as an `IncidentEvent` before it is broadcast; add
+  `GET /api/v1/incidents/{id}/events`.
+  *Covers: R11.8*
+
+- [ ] **T19 — Operational hardening** *(owner: Claude)*
+  Schema-version guard with `make db-reset`; restart recovery for interrupted
+  incidents; `MAX_CONCURRENT_RUNS`; `CORS_ORIGINS`.
+  *Covers: R11.9, R11.10, R11.11, R11.12*
+
+- [ ] **T20 — Continuous integration** *(owner: Claude)*
+  `.github/workflows/ci.yml`: `make backend-check` on every push and pull request, and
+  the frontend typecheck, tests and build once `frontend/package.json` exists.
+  *Covers: R10.10*

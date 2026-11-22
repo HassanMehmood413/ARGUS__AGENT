@@ -54,9 +54,11 @@ needed to see the dashboard in action.
 | `make test` | Run pytest suite |
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
 | `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
-| `make cluster-up` | Create local kind cluster (`argus-local`) |
+| `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm |
+| `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
+| `make victims-down` | Remove the demo apps |
 
 ---
 

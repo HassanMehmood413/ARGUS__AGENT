@@ -1,0 +1,265 @@
+# Argus Agent — Master Roadmap
+
+This is the full build plan. Work through it phase by phase.
+Each phase gets its own spec in `.kiro/specs/<phase-folder>/` (requirements.md,
+design.md, tasks.md). Task IDs use the format `P<phase>-T<number>`, e.g. `P2-T03`.
+Phase 1 keeps its original IDs (`T01`–`T20`).
+
+**Deadline:** Kiroween submission closes December 4, 2026, 2:00 PM Pacific
+(22:00 UTC; December 5, 01:00 in Riyadh).
+**Target:** feature freeze at the end of December 2; December 3 is for the README,
+the write-up, the video and the submission; December 4 is buffer only.
+
+## Who builds what
+
+Every task below is tagged with its owner.
+
+- **[Kiro]** builds the frontend, the haunted UI and everything under `cluster/` and
+  `deploy/`, and generates each phase's spec from this roadmap. Kiro works on `main`
+  in the main checkout and never edits `backend/`.
+- **[Claude]** builds the backend (`backend/`, `.github/`) on a `backend/<phase>`
+  branch in a separate worktree and reviews Kiro's tasks. Claude never edits
+  `frontend/`, `cluster/` or `deploy/` except to report a review finding.
+- **[You]** merge Claude's branches, push, tag phases, and do the things that need an
+  account or money (demo VM, DNS, OpenAI key, video, submission).
+
+Loop for every phase: Kiro generates the spec → Claude reviews the spec (validator
+clean, consistent with the code and the safety rules) → both build their tasks →
+exit criteria checked on the real thing → merge → tag.
+
+## Global rules
+
+- Follow product.md, tech.md, structure.md and git-workflow.md at all times.
+- Every task ends with: tests pass, lint passes, commit (git-workflow.md).
+- Never weaken a safety rule from tech.md to make something work. Ask instead.
+- The app must be runnable at the end of every task. No half-finished features on main.
+- Every new setting goes in config.py, .env.example and the README settings table.
+- Never send secrets to the LLM: redact tokens, passwords and keys from logs first.
+- Specs describe the code as it is. When behaviour changes, the spec changes in the
+  same commit.
+- After every phase, add what was learned to `docs/KIRO-notes.md` (it becomes
+  `docs/KIRO.md` in Phase 6). Only write down what really happened.
+- Pre-approved dependencies. Frontend: react, react-dom, vite, @vitejs/plugin-react,
+  typescript, tailwindcss, react-router-dom, vitest, @testing-library/react,
+  @testing-library/jest-dom, jsdom. Backend: nothing beyond pyproject.toml.
+  Ask before adding anything else.
+
+## Schedule
+
+Two tracks run in parallel.
+
+| Dates        | Claude (backend)                                   | Kiro (UI, cluster)                                        |
+|--------------|----------------------------------------------------|-----------------------------------------------------------|
+| Nov 22–23    | T14–T20                                            | T11, T12, T13 → tag `phase-1-foundation`                  |
+| Nov 24–25    | Phase 2 backend                                    | P2-T05, P2-T06; start P5-T01, P5-T02 on fake scenarios    |
+| Nov 26–27    | Phase 3; P6-T02 backend image                      | P5-T03; demo VM skeleton (P6-T04, with you)               |
+| Nov 28–29    | Phase 4                                            | P5-T04 (slim), P5-T05 UI, P5-T07                          |
+| Nov 30–Dec 1 | Full demo path on the real cluster; hosted demo up | UI polish, accessibility pass, screenshots, video script  |
+| Dec 2        | Hardening only. Feature freeze at end of day       | UI freeze                                                 |
+| Dec 3        | README, docs/KIRO.md, submission checks, video, draft submission                                               ||
+| Dec 4        | Buffer. Final submission well before 22:00 UTC                                                                 ||
+
+**Cut order if a phase runs late:** P6-T01 incident memory first, then P5-T06 sound,
+P5-T04 reduced to a health strip, P4-T02 reduced to the patched fields, P6-T03 reduced
+to what the hosted demo needs.
+
+## Phase 1 — Foundation (spec: foundation)
+
+Goal: the whole skeleton works end to end with fake data.
+
+Done: T01–T10 (scaffold, config, database, LLM interface, Kubernetes stub, actions
+registry, agent graph and nodes, REST API, SSE stream and agent runner).
+
+Remaining:
+- T11 [Kiro] Frontend scaffold (Vite, TS, Tailwind, theme CSS variables; fetch the
+  list, then SSE through `EventSource.onmessage`).
+- T12 [Kiro] Plain components: incident list, incident detail (evidence, diagnosis,
+  timeline, report), approve/reject, "Summon test incident" with a scenario picker.
+- T13 [Kiro] kind cluster `argus`, kube-prometheus-stack, victims in namespace `crypt`
+  (healthy-ghost, memory-zombie, crash-wraith, cursed-release), `make victims-up`.
+- T14 [Claude] End-to-end test: webhook → graph → resolved.
+- T15 [Claude] Evidence and Diagnosis contracts; pattern-based FakeLLM; fake cluster
+  data for the four victims. Scenarios: crash loop → restart (low risk, automatic),
+  OOM → memory limit and bad release → rollback (medium risk, needs approval).
+- T16 [Claude] `POST /api/v1/incidents` (manual trigger) and `GET /api/v1/health`.
+- T17 [Claude] Webhook ignores duplicate alerts for an incident that is still open.
+- T18 [Claude] Every agent event is stored as an IncidentEvent;
+  `GET /api/v1/incidents/{id}/events`.
+- T19 [Claude] Schema-version guard for argus.db, recovery of incidents interrupted by
+  a restart, limit on concurrent agent runs, CORS origins as a setting.
+- T20 [Claude] CI: GitHub Actions running the backend gate, and the frontend typecheck
+  and build once the frontend exists.
+
+Exit criteria: `make cluster-up`, `make monitoring-up` and `make victims-up` work;
+`make dev` runs; clicking "Summon test incident" shows live status changes, pauses for
+approval on a medium-risk fake action and resolves after Approve; `make test` and
+`make lint` pass; CI is green.
+Tag: `phase-1-foundation`
+
+## Phase 2 — Real monitoring (spec folder: phase-2-monitoring)
+
+Goal: real alerts from the cluster create incidents with real evidence.
+The LLM is still FakeLLM and DRY_RUN stays true.
+
+- P2-T01 [Claude] `KubernetesClient` becomes an interface with a fake and a real
+  implementation, chosen by `KUBERNETES_MODE=fake|real` (default fake, so tests and the
+  offline demo never need a cluster). Real reads: pods, container states, restart
+  counts, last termination reason (e.g. OOMKilled), events, Deployment and ReplicaSet
+  revisions, pod logs (current and previous container, last 200 lines). Namespace
+  guard on all. Timeouts on every call.
+- P2-T02 [Claude] Deployment resolver: find the owning Deployment from a pod name
+  (pod → ReplicaSet → Deployment) when an alert only has a pod label.
+- P2-T03 [Claude] Prometheus client: CPU, memory usage vs limit and restart rate for a
+  deployment, with timeouts. If Prometheus is down, continue with Kubernetes data and
+  record a warning in the evidence.
+- P2-T04 [Claude] Evidence builder: one compact evidence object per incident, logs
+  truncated, secrets redacted (tokens, passwords, API keys, bearer headers). Property
+  test: redaction never leaks a generated secret.
+- P2-T05 [Kiro] Alert rules (PrometheusRule) for namespace crypt: CrashLoopBackOff,
+  OOMKilled, ImagePullBackOff/ErrImagePull, memory above 90% of limit. Labels include
+  namespace and severity.
+- P2-T06 [Kiro manifests, Claude backend] Alertmanager routing to the Argus webhook. In
+  local dev the backend runs on the host, so use http://host.docker.internal:8000
+  (document the Linux alternative). Optional `WEBHOOK_TOKEN`: when set, the webhook
+  requires it as a bearer token.
+- P2-T07 [Claude] The `collect_evidence` node uses the real clients; evidence is shown
+  in incident detail (UI part: Kiro).
+
+Exit criteria: after `make victims-up`, real incidents appear within about 5 minutes
+for memory-zombie, crash-wraith and cursed-release, each with correct real evidence.
+Tag: `phase-2-monitoring`
+
+## Phase 3 — AI analyzer (spec folder: phase-3-analyzer)
+
+Goal: a real LLM diagnoses incidents safely and cheaply.
+
+- P3-T01 [Claude] Pattern pre-analysis: rule-based detection (OOM, crash loop, bad
+  image, CPU saturation) that gives hints to the LLM and a fallback diagnosis. (Phase 1
+  already has the first version; it drives FakeLLM.)
+- P3-T02 [Claude] OpenAI provider with structured output validated by Pydantic:
+  root_cause, category, confidence (0–1), reasoning, evidence references, proposed
+  actions (type, parameters, reason) and an escalate flag.
+- P3-T03 [Claude] Guardrails on LLM output: drop action types not in the allowlist;
+  risk always comes from the registry, never from the LLM; clamp parameters (memory
+  limit at most `MAX_MEMORY_LIMIT`, replicas within `MIN_REPLICAS..MAX_REPLICAS`).
+  Property test: for ANY LLM output, final actions are allowlisted, bounded and carry
+  the registry's risk levels.
+- P3-T04 [Claude] Prompt safety: logs and events are untrusted data, wrapped in clear
+  delimiters, and the system prompt says to ignore any instructions inside them. The
+  prompt lives in a versioned template file.
+- P3-T05 [Claude] Reliability and cost: timeout, one retry, max tokens and at most
+  `MAX_LLM_CALLS_PER_INCIDENT`. On failure, use the pattern fallback with low
+  confidence (which forces human approval).
+- P3-T06 [Claude] Escalation: code bugs and unknown problems get no fix; new status
+  `escalated` with a clear explanation. crash-wraith must end here. (UI state: Kiro.)
+- P3-T07 [Claude] Tests use recorded fixtures. No network calls in the test suite.
+
+Exit criteria: with `LLM_PROVIDER=openai`, each victim gets a sensible diagnosis:
+memory-zombie proposes a memory increase, cursed-release a rollback, crash-wraith is
+escalated. Tests still pass without an API key.
+Tag: `phase-3-analyzer`
+
+## Phase 4 — Real fixes (spec folder: phase-4-executor)
+
+Goal: approved fixes really change the cluster, and Argus checks that they worked.
+
+- P4-T01 [Claude] Real actions with the kubernetes client: restart_deployment
+  (restartedAt annotation), rollback_deployment (previous ReplicaSet template),
+  scale_deployment (bounded), set_memory_limit (bounded; request never above limit).
+  No deletes.
+- P4-T02 [Claude] Snapshot the deployment before and after every action and store both
+  in the incident (shown in the UI and the report).
+- P4-T03 [Claude] Verify node: after a fix, poll rollout status and pod health for up
+  to `VERIFY_TIMEOUT_SECONDS`. Healthy → resolved. Not healthy → failed, with
+  evidence. New statuses `fixing` and `verifying`. At most one fix attempt per
+  incident. Never retry a fix automatically.
+- P4-T04 [Claude] Cooldown: the same deployment cannot be auto-fixed again within
+  `FIX_COOLDOWN_MINUTES`; such incidents always require approval.
+- P4-T05 [Claude] Idempotency: a fix runs only once, even if the graph resumes twice.
+  An intent record is written before each action and checked before executing.
+- P4-T06 [Claude] Audit trail: every action, decision and result is an IncidentEvent,
+  including who approved and when. The app has no user accounts: the approver's name
+  is typed with the decision (demo-grade identity, documented as such).
+- P4-T07 [Kiro manifest, Claude review] RBAC for Argus: get/list/watch pods, pods/log,
+  events and replicasets; get/patch deployments; only in watched namespaces (Role and
+  RoleBinding, not ClusterRole); no delete.
+- P4-T08 [Claude] Access code. When `DRY_RUN=false` or `DEMO_MODE=true`, `/decision`,
+  the manual trigger and the chaos endpoints require `ACCESS_CODE`; the app refuses to
+  start in those modes without one. (Moved here from Phase 6: it must exist before
+  fixes are real.)
+
+Exit criteria: with `DRY_RUN=false` on the local cluster, memory-zombie is fixed after
+approval and stays healthy, cursed-release is rolled back, crash-wraith is escalated
+with no action, and a second alert inside the cooldown requires approval.
+`DRY_RUN` still defaults to true.
+Tag: `phase-4-executor`
+
+## Phase 5 — Haunted UI (spec folder: phase-5-haunted-ui)
+
+Goal: a polished, memorable dashboard where the spooky design makes state clearer.
+This is what the Costume Contest category is judged on, so Kiro starts it right after
+T12, against the fake scenarios, while the backend phases are built.
+
+- P5-T01 [Kiro] Graveyard view: one grave per watched deployment. States: healthy
+  (calm, candle lit), investigating (Argus's eyes open on it), awaiting approval
+  (glowing seal), fixing (ritual animation), resolved (peaceful), failed/escalated
+  (restless spirit). Crash loop = undead rising, OOM = zombie. Fog density = severity.
+- P5-T02 [Kiro] Every spooky state also has a plain-language label and an icon; a
+  legend is always visible; never rely on color alone; WCAG AA contrast; keyboard
+  accessible; animations respect prefers-reduced-motion.
+- P5-T03 [Kiro] Incident case file ("Book of the Dead" page): timeline from
+  IncidentEvent, evidence, root cause, confidence meter, actions with risk badges,
+  before/after snapshots. Approval modal: "Seal the ritual" (approve fix) and "Banish"
+  (reject), with the plain meaning under each label.
+- P5-T04 [Kiro UI, Claude backend] Summoning Circle page (setup and status): live
+  checks for Kubernetes, Prometheus and the LLM; DRY_RUN banner; watched namespaces and
+  apps; copy button for the Alertmanager config snippet. `/api/v1/health` gains
+  component statuses.
+- P5-T05 [Kiro UI, Claude backend] Chaos panel ("Summon chaos"), only when
+  `DEMO_MODE=true`: buttons that break memory-zombie, crash-wraith or cursed-release on
+  demand. See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
+  agent action; victims only; watched namespaces only; access code; rate limited; no
+  deletes.
+- P5-T06 [Kiro] (optional) Sound effects generated with the Web Audio API, off by
+  default. No copyrighted audio and no third-party characters or logos anywhere.
+- P5-T07 [Kiro] Frontend tests with Vitest and Testing Library for the main components.
+
+Exit criteria: a first-time viewer understands every app's state within 5 seconds; the
+full demo works through the UI only (summon chaos → incident → approve → fixed).
+Tag: `phase-5-haunted-ui`
+
+## Phase 6 — Memory, deployment and submission (spec folder: phase-6-launch)
+
+- P6-T01 [Claude] (cut first) Incident memory: store resolved incidents with an
+  embedding (SQLite, cosine similarity in Python; category + deployment match as
+  fallback). The analyzer gets the top 3 similar past incidents; the UI shows "Argus
+  remembers..." with a link.
+- P6-T02 [Claude backend image, Kiro frontend build] Containers: backend Dockerfile
+  (python:3.11-slim, non-root user, healthcheck), frontend built and served as static
+  files, docker-compose for local use. SQLite in WAL mode with a busy timeout.
+- P6-T03 [Kiro] Deploy manifests in deploy/: Argus Deployment, Service, ConfigMap,
+  Secret template and the RBAC from P4-T07.
+- P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
+  kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
+  `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
+  victims every 30 minutes. Stand the VM up by November 27 and deploy to it from then
+  on. The demo must stay online and free to test until judging ends (reported as
+  January 29, 2027): budget the VM and the OpenAI cap for about eight weeks.
+- P6-T05 Moved to Phase 1 (T20).
+- P6-T06 [You, drafts by Kiro] Final README: problem, features, architecture diagram
+  (Mermaid), screenshots, demo link, quickstart, safety model, settings table and a
+  "How we used Kiro" section.
+- P6-T07 [You, from docs/KIRO-notes.md] docs/KIRO.md: write-up of the specs, steering,
+  hooks and property-based tests used in this project, with concrete examples from the
+  build, and an honest account of which parts Kiro built and which were built or
+  reviewed with other tools. Mention MCP only if an MCP server was really used.
+- P6-T08 [You, Claude assists] Submission checks: repo public; MIT license shown on
+  GitHub; `.kiro` present and not ignored; a secret scan of the full history finds
+  nothing (`gitleaks detect`, plus
+  `git log -p --all | grep -nE "sk-[A-Za-z0-9_-]{32,}"` prints nothing); demo URL
+  works in a private browser window; video is public on YouTube and under 3 minutes;
+  every required field of the submission form is filled against the official rules.
+
+Exit criteria: a judge can open the demo URL, summon chaos, approve a fix and watch it
+resolve, with no setup.
+Tag: `phase-6-launch`
