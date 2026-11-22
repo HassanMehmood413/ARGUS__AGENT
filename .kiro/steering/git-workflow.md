@@ -18,7 +18,11 @@ from Phase 5 on.
 
 1. Run the gate for the area you changed:
    - backend: `make backend-check` (ruff, mypy strict, full pytest suite)
-   - frontend: `make frontend-check` (typecheck, tests, build) once the frontend exists
+   - frontend: `make frontend-check` (typecheck, tests, build)
+   - frontend dependencies changed: run `make frontend-lock` first, then the gate. The
+     lockfile is always written on Linux (in Docker): npm on Windows or macOS leaves out
+     packages only Linux needs, and CI runs on Linux. Install with `npm ci` (which is
+     what the make targets do), never with a bare `npm install`.
 2. Stage only the files of this task, by path. Never `git add -A` or `git add .`.
 3. One task, one commit.
 4. Kiro: `git pull --ff-only`, then push `main`.
@@ -60,6 +64,8 @@ Task: T16
 - Never force-push `main` and never rewrite commits that have been pushed.
 - Never skip hooks or checks (`--no-verify`).
 - Never commit with the gate failing "to fix it later".
+- Never call a push finished before CI on GitHub is green for that commit. A gate that
+  passes on your machine can still fail on the Linux runner.
 - Never tick a task in tasks.md in a commit that does not contain the finished task.
 
 ## Tags

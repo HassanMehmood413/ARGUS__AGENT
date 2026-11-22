@@ -7,7 +7,7 @@ BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
-.PHONY: dev test lint backend-check frontend-check db-reset \
+.PHONY: dev test lint backend-check frontend-check frontend-lock frontend-lock-check db-reset \
         cluster-up cluster-down monitoring-up \
         victims-up victims-status victims-down \
         backend-dev frontend-dev backend-install frontend-install
@@ -32,8 +32,11 @@ frontend-dev:
 backend-install:
 	cd $(BACKEND_DIR) && uv sync
 
+# `npm ci` installs exactly what package-lock.json says and never rewrites it.
+# (`npm install` on Windows or macOS drops the packages only Linux needs from
+# the lockfile, which then breaks CI.  To change dependencies see frontend-lock.)
 frontend-install:
-	cd $(FRONTEND_DIR) && npm install
+	cd $(FRONTEND_DIR) && npm ci --no-audit --no-fund
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
@@ -64,6 +67,24 @@ frontend-check: frontend-install
 	cd $(FRONTEND_DIR) && npm run typecheck
 	cd $(FRONTEND_DIR) && npm test
 	cd $(FRONTEND_DIR) && npm run build
+
+# ── Frontend lockfile (needs Docker) ──────────────────────────────────────────
+#
+# A lockfile written by npm on Windows or macOS can miss packages that only
+# Linux needs; `npm ci` then works locally and fails in CI.  So the lockfile is
+# always written on Linux:
+#
+#   1. edit frontend/package.json (or run `npm install <pkg>` in frontend/)
+#   2. make frontend-lock          regenerate package-lock.json on Linux
+#   3. make frontend-check         install from it and run the gate
+#
+# frontend-lock-check only verifies that the current lockfile installs on Linux.
+
+frontend-lock:
+	docker run --rm -v "$(CURDIR)/$(FRONTEND_DIR):/src" node:24 sh -c "mkdir /work && cp /src/package.json /src/package-lock.json /work/ && cd /work && npm install --package-lock-only --no-audit --no-fund && cp package-lock.json /src/package-lock.json"
+
+frontend-lock-check:
+	docker run --rm -v "$(CURDIR)/$(FRONTEND_DIR):/src:ro" node:24 sh -c "mkdir /app && cp /src/package.json /src/package-lock.json /app/ && cd /app && npm ci --ignore-scripts --no-audit --no-fund"
 
 # ── Database ──────────────────────────────────────────────────────────────────
 

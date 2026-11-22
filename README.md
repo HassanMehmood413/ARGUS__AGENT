@@ -97,6 +97,8 @@ it does not read the cluster yet.
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
 | `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
 | `make frontend-check` | Frontend quality gate: typecheck, tests and build |
+| `make frontend-lock` | Regenerate the frontend lockfile on Linux (in Docker) after a dependency change |
+| `make frontend-lock-check` | Check on Linux (in Docker) that the frontend lockfile installs, as CI does |
 | `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |

@@ -85,6 +85,13 @@ pointed at in the repository.
 - The spec was kept in step with the code in every commit (rule in tech.md). By the
   end, requirements.md had grown from 10 requirement groups to 11 and design.md had
   six correctness properties.
+- The first push of the frontend failed CI although every local gate was green: the
+  lockfile had been written on Windows and lacked two packages only Linux needs, so
+  `npm ci` failed on the runner. The first fix did not hold: `make frontend-check` ran
+  `npm install`, which rewrote the lockfile on Windows and removed the two packages
+  again. The real fix was to make the make targets install with `npm ci` (which never
+  rewrites the lockfile) and to write the lockfile only on Linux (`make frontend-lock`).
+  A rule in git-workflow.md ("a push is not finished until CI is green") was added.
 - To record after first use inside Kiro: the validator result for the final spec
   files, and whether the two hooks fired.
 
