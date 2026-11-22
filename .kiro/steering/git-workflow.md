@@ -42,7 +42,7 @@ Conventional Commits: `<type>(<scope>): <summary>`.
 
 - Types: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`, `ci`.
 - Scopes: `api`, `agent`, `actions`, `k8s`, `llm`, `db`, `config`, `ui`, `cluster`,
-  `deploy`, `spec`.
+  `deploy`, `spec`, `design`.
 - Summary: imperative, lower case, at most 72 characters, no trailing period.
 - Body (when it helps): what changed and why, wrapped at 72 characters.
 - Last line of the body names the task: `Task: P2-T03`.

@@ -1,0 +1,50 @@
+# Design system: "Haunted cluster"
+
+Feel: a polished, startup-grade product with a haunted twist. Spooky, never cheesy.
+Clarity first: every spooky element must explain system state.
+
+## Colors (CSS variables)
+- --bg-night: #0B0F14 (page background)
+- --bg-crypt: #121821 (cards, panels)
+- --text: #E8EEF5 (primary text)
+- --fog: #8FA3B8 (secondary text, fog effects)
+- --spirit-green: #4ADE80 (healthy)
+- --ember: #F97316 (investigating, warning)
+- --blood: #EF4444 (broken, critical)
+- --seal-gold: #FACC15 (awaiting approval)
+- --argus-violet: #A78BFA (Argus and AI actions)
+All text must meet WCAG AA contrast on --bg-night and --bg-crypt.
+
+## Typography (Google Fonts)
+- Headings: Cinzel (carved-stone feel)
+- Body: Inter
+- Code and terminal: JetBrains Mono
+
+## State language (dashboard and landing page)
+| State | Visual | Plain label |
+|---|---|---|
+| healthy | calm grave, candle lit, green glow | Healthy |
+| investigating | Argus's eye open, violet beam | Investigating |
+| awaiting approval | glowing golden seal | Needs your approval |
+| fixing | violet ritual circle | Applying fix |
+| resolved | candle relit, peaceful | Fixed |
+| failed / escalated | restless red spirit | Needs a human |
+| crash loop | undead rising | Crash loop |
+| out of memory | zombie hand | Out of memory |
+Every state always shows its plain label and an icon. Never rely on color alone.
+
+## Motion
+- UI feedback 150-300 ms; storytelling 600-1200 ms; ease-out.
+- No endlessly looping animation next to body text.
+- Respect prefers-reduced-motion: replace animation with static states.
+
+## 3D rules
+- Low-poly, stylized, isometric; geometry made in code (no downloaded models or
+  textures, for license safety and small size); under 50k triangles.
+- Cap device pixel ratio at 1.5; lazy-load after first paint; pause when off-screen.
+- Poster image fallback on mobile and with reduced motion.
+- Never put text inside the 3D scene. All text is HTML.
+
+## Brand
+- Argus is the hundred-eyed watcher; the eye is the main motif.
+- No third-party logos, characters or copyrighted assets anywhere.

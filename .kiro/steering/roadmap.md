@@ -43,8 +43,9 @@ exit criteria checked on the real thing → merge → tag.
 - Pre-approved dependencies. Frontend: react, react-dom, vite, @vitejs/plugin-react,
   typescript, tailwindcss (with its Vite plugin @tailwindcss/vite), react-router-dom,
   vitest, @testing-library/react, @testing-library/jest-dom, jsdom, and the type
-  packages @types/react and @types/react-dom. Backend: nothing beyond pyproject.toml.
-  Ask before adding anything else.
+  packages @types/react and @types/react-dom. For the optional 3D landing page
+  (P5-T09) only: three, @react-three/fiber and @react-three/drei. Backend: nothing
+  beyond pyproject.toml. Ask before adding anything else.
 
 ## Schedule
 
@@ -56,12 +57,13 @@ Two tracks run in parallel.
 | Nov 24–25    | Phase 2 backend                                    | P2-T05, P2-T06; start P5-T01, P5-T02 on fake scenarios    |
 | Nov 26–27    | Phase 3; backend image for P4-T09                  | P5-T03; manifests for P4-T09; you create the demo VM      |
 | Nov 28–29    | Phase 4, including the early hosted deploy (P4-T09) | P5-T04 (slim), P5-T05 UI, P5-T07                         |
-| Nov 30–Dec 1 | Full demo path on the real cluster; hosted demo up | UI polish, accessibility pass, screenshots, video script  |
+| Nov 30–Dec 1 | Full demo path on the real cluster; hosted demo up | Landing page (P5-T08), UI polish, accessibility pass, screenshots, video script |
 | Dec 2        | Hardening only. Feature freeze at end of day       | UI freeze                                                 |
 | Dec 3        | README, docs/KIRO.md, submission checks, video, draft submission                                               ||
 | Dec 4        | Buffer. Final submission well before 22:00 UTC                                                                 ||
 
-**Cut order if a phase runs late:** P6-T01 incident memory first, then P5-T06 sound,
+**Cut order if a phase runs late:** P5-T09 3D hero first (it is optional; the static
+landing page of P5-T08 stands on its own), then P6-T01 incident memory, P5-T06 sound,
 P5-T04 reduced to a health strip, P4-T02 reduced to the patched fields, P6-T03 reduced
 to what the hosted demo needs.
 
@@ -219,6 +221,12 @@ Goal: a polished, memorable dashboard where the spooky design makes state cleare
 This is what the Costume Contest category is judged on, so Kiro starts it right after
 T12, against the fake scenarios, while the backend phases are built.
 
+Every task in this phase follows `.kiro/steering/design.md` (the "Haunted cluster"
+design system): its colors, typography, state language, motion rules and brand rules
+apply to the dashboard (P5-T01 to P5-T07) and to the landing page (P5-T08, P5-T09)
+alike. Where a task below and design.md name a state differently, design.md decides
+the visual and the plain label.
+
 - P5-T01 [Kiro] Graveyard view: one grave per watched deployment. States: healthy
   (calm, candle lit), investigating (Argus's eyes open on it), awaiting approval
   (glowing seal), fixing (ritual animation), resolved (peaceful), failed/escalated
@@ -242,9 +250,27 @@ T12, against the fake scenarios, while the backend phases are built.
 - P5-T06 [Kiro] (optional) Sound effects generated with the Web Audio API, off by
   default. No copyrighted audio and no third-party characters or logos anywhere.
 - P5-T07 [Kiro] Frontend tests with Vitest and Testing Library for the main components.
+- P5-T08 [Kiro] Landing page, static version (required). A public page that explains
+  Argus to a first-time visitor, built with design.md: the eye as the main motif, what
+  problem Argus solves, how it works in five steps (Detect, Investigate, Diagnose,
+  Approve, Fix and verify), the safety model, and a way into the live dashboard and the
+  repository. It includes a "real product" section with a screen recording of the
+  dashboard, so a visitor sees the actual product and not a mock-up. All content is
+  HTML and CSS; no 3D. It uses the state language of design.md wherever it shows a
+  state, with the plain label and an icon.
+- P5-T09 [Kiro] (optional) 3D hero and scroll story with React Three Fiber, added on
+  top of P5-T08: an isometric haunted cluster (server blocks as tombstones, pods as
+  glowing crystals, drifting fog), Argus's eye follows the cursor, and a pinned scroll
+  story in 5 steps synced with HTML text: Detect, Investigate, Diagnose, Approve,
+  Fix & verify. Must follow the 3D rules in design.md (geometry made in code, under
+  50k triangles, device pixel ratio capped at 1.5, lazy-loaded after first paint,
+  paused off-screen, poster image on mobile and with reduced motion, no text inside
+  the scene). Target: Lighthouse performance of 90+ on desktop. The only task that may
+  use three, @react-three/fiber and @react-three/drei.
 
 Exit criteria: a first-time viewer understands every app's state within 5 seconds; the
-full demo works through the UI only (summon chaos → incident → approve → fixed).
+full demo works through the UI only (summon chaos → incident → approve → fixed); the
+landing page explains the product and shows the real dashboard.
 Tag: `phase-5-haunted-ui`
 
 ## Phase 6 — Memory, deployment and submission (spec folder: phase-6-launch)
