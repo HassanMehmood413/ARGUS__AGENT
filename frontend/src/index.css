@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/*
+ * Graveyard theme tokens (foundation spec R8.2).
+ * Declared as CSS variables, so Tailwind generates utilities such as
+ * `bg-night-sky`, `text-ghost-white` and `border-tomb-stone`, and plain CSS can
+ * use `var(--color-fog)`. Phase 5 restyles the dashboard by changing these and
+ * the components, not the data flow.
+ */
+@theme {
+  --color-tomb-stone: #8b9ea8;
+  --color-grave-moss: #4a5e45;
+  --color-ghost-white: #f0eef6;
+  --color-blood-moon: #c0392b;
+  --color-fog: #bdc3c7;
+  --color-night-sky: #0d1117;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-night-sky);
+    color: var(--color-ghost-white);
+    font-family:
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+  }
+
+  /* Always show where the keyboard focus is. */
+  :focus-visible {
+    outline: 2px solid var(--color-ghost-white);
+    outline-offset: 2px;
+  }
+}

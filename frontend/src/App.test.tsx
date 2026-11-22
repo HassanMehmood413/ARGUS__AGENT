@@ -1,0 +1,258 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as client from "./api/client";
+import type { EventStreamHandlers } from "./api/client";
+import { App } from "./App";
+import { IncidentsProvider } from "./state/IncidentsProvider";
+import { makeEvent, makeIncident } from "./test/fixtures";
+import type { AgentEvent, Incident } from "./types/incident";
+
+vi.mock("./api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api/client")>();
+  return {
+    ...actual,
+    listIncidents: vi.fn(),
+    getIncident: vi.fn(),
+    getIncidentEvents: vi.fn(),
+    getHealth: vi.fn(),
+    summonIncident: vi.fn(),
+    postDecision: vi.fn(),
+    openEventStream: vi.fn(),
+  };
+});
+
+const listIncidents = vi.mocked(client.listIncidents);
+const getIncident = vi.mocked(client.getIncident);
+const getIncidentEvents = vi.mocked(client.getIncidentEvents);
+const getHealth = vi.mocked(client.getHealth);
+const postDecision = vi.mocked(client.postDecision);
+const openEventStream = vi.mocked(client.openEventStream);
+
+const closeStream = vi.fn();
+let stream: EventStreamHandlers | null = null;
+let callOrder: string[] = [];
+
+function serverHas(...incidents: Incident[]) {
+  listIncidents.mockImplementation(() => {
+    callOrder.push("list");
+    return Promise.resolve(incidents);
+  });
+}
+
+async function renderApp(path = "/") {
+  const view = render(
+    <MemoryRouter initialEntries={[path]}>
+      <IncidentsProvider>
+        <App />
+      </IncidentsProvider>
+    </MemoryRouter>,
+  );
+  await waitFor(() => expect(openEventStream).toHaveBeenCalled());
+  return view;
+}
+
+async function emit(event: AgentEvent) {
+  await act(async () => {
+    stream?.onEvent(event);
+    await Promise.resolve();
+  });
+}
+
+function agentEvent(type: AgentEvent["type"], incidentId = "inc-1"): AgentEvent {
+  return { type, incident_id: incidentId, payload: {} };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  stream = null;
+  callOrder = [];
+  serverHas();
+  getHealth.mockResolvedValue({
+    status: "ok",
+    version: "0.1.0",
+    dryRun: true,
+    llmProvider: "fake",
+    watchedNamespaces: ["crypt"],
+  });
+  getIncidentEvents.mockResolvedValue([]);
+  openEventStream.mockImplementation((handlers) => {
+    callOrder.push("stream");
+    stream = handlers;
+    return closeStream;
+  });
+});
+
+describe("loading and live updates", () => {
+  it("fetches the incident list before it opens the event stream", async () => {
+    await renderApp();
+    expect(callOrder.slice(0, 2)).toEqual(["list", "stream"]);
+  });
+
+  it("shows an empty graveyard, the run mode and the watched namespaces", async () => {
+    await renderApp();
+
+    expect(await screen.findByText(/no incidents yet/i)).toBeVisible();
+    expect(await screen.findByText(/dry-run mode/i)).toHaveTextContent("Watching: crypt.");
+  });
+
+  it("re-fetches the list on every event", async () => {
+    await renderApp();
+    const before = listIncidents.mock.calls.length;
+
+    await emit(agentEvent("fix_proposed"));
+    await emit(agentEvent("fix_applied"));
+
+    await waitFor(() => expect(listIncidents.mock.calls.length).toBe(before + 2));
+  });
+
+  it("shows Argus's eyes on the incident being investigated", async () => {
+    serverHas(makeIncident({ status: "investigating" }));
+    await renderApp();
+    const card = await screen.findByRole("article", { name: "memory-zombie" });
+    expect(within(card).queryByRole("status")).not.toBeInTheDocument();
+
+    await emit(agentEvent("node_entered"));
+
+    expect(await within(card).findByRole("status", { name: /investigating/i })).toBeVisible();
+  });
+
+  it("reports the connection state and catches up after a dropped stream", async () => {
+    await renderApp();
+    expect(screen.getByText(/live updates: connecting/i)).toBeVisible();
+
+    act(() => stream?.onOpen?.());
+    expect(screen.getByText(/live updates: connected/i)).toBeVisible();
+    const before = listIncidents.mock.calls.length;
+
+    act(() => stream?.onError?.());
+    expect(screen.getByText(/live updates: connecting/i)).toBeVisible();
+    await act(async () => {
+      stream?.onOpen?.();
+      await Promise.resolve();
+    });
+
+    expect(listIncidents.mock.calls.length).toBe(before + 1);
+  });
+
+  it("shows an error when the list cannot be loaded", async () => {
+    listIncidents.mockRejectedValue(new Error("Backend unreachable"));
+    await renderApp();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Backend unreachable");
+  });
+
+  it("closes the event stream when the dashboard goes away", async () => {
+    const view = await renderApp();
+    view.unmount();
+    expect(closeStream).toHaveBeenCalledOnce();
+  });
+});
+
+describe("approval flow", () => {
+  it("opens the approval dialog when an incident starts waiting for approval", async () => {
+    serverHas(makeIncident());
+    await renderApp();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await emit(agentEvent("awaiting_approval"));
+
+    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
+  });
+
+  it("sends the approval and closes the dialog", async () => {
+    serverHas(makeIncident());
+    postDecision.mockResolvedValue(makeIncident({ status: "investigating" }));
+    await renderApp();
+
+    fireEvent.click(await screen.findByRole("button", { name: /review fix/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: /seal the ritual/i }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(postDecision).toHaveBeenCalledWith("inc-1", true, "");
+  });
+
+  it("closes the dialog when the report for that incident is written", async () => {
+    serverHas(makeIncident());
+    await renderApp();
+    await emit(agentEvent("awaiting_approval"));
+    expect(await screen.findByRole("dialog")).toBeVisible();
+
+    serverHas(makeIncident({ status: "resolved", report: "# Incident Report" }));
+    await emit(agentEvent("report_written"));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("does not open a dialog for an incident that no longer waits for approval", async () => {
+    serverHas(makeIncident({ status: "resolved" }));
+    await renderApp();
+
+    await emit(agentEvent("awaiting_approval"));
+
+    await screen.findByRole("article", { name: "memory-zombie" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("incident case file", () => {
+  it("shows diagnosis, evidence, timeline and report", async () => {
+    const incident = makeIncident({
+      status: "resolved",
+      report: "# Incident Report\n\nFinal status: resolved",
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1 }),
+      makeEvent({
+        id: 2,
+        type: "analysis_complete",
+        payload: { root_cause: "memory limit exceeded" },
+      }),
+      makeEvent({ id: 3, type: "report_written", payload: { status: "resolved" } }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(await screen.findByRole("heading", { name: "memory-zombie" })).toBeVisible();
+    expect(screen.getByText(/killed by the kernel/)).toBeVisible();
+    expect(screen.getByText("last termination reason: OOMKilled")).toBeVisible();
+    expect(screen.getByText("memory-zombie-6b474476c4-m7xqz")).toBeVisible();
+    expect(screen.getByText(/Loading catalogue into memory/)).toBeVisible();
+    expect(await screen.findByText(/Investigation started/)).toBeVisible();
+    expect(screen.getByText(/Diagnosis: memory limit exceeded/)).toBeVisible();
+    expect(screen.getByText(/Report written \(status: resolved\)/)).toBeVisible();
+    expect(screen.getByText(/Final status: resolved/)).toBeVisible();
+    expect(screen.getByText(/Handled in 4\.0 s/)).toBeVisible();
+  });
+
+  it("reloads the timeline when an event about this incident arrives", async () => {
+    const incident = makeIncident();
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+    const before = getIncidentEvents.mock.calls.length;
+
+    await emit(agentEvent("fix_applied", "another-incident"));
+    expect(getIncidentEvents.mock.calls.length).toBe(before);
+
+    await emit(agentEvent("fix_applied"));
+    await waitFor(() => expect(getIncidentEvents.mock.calls.length).toBe(before + 1));
+  });
+
+  it("says so when the incident does not exist", async () => {
+    getIncident.mockRejectedValue(new client.ApiError(404, "not found"));
+    getIncidentEvents.mockRejectedValue(new client.ApiError(404, "not found"));
+
+    await renderApp("/incidents/missing");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This incident does not exist.");
+    expect(screen.getByRole("link", { name: /back to all incidents/i })).toHaveAttribute(
+      "href",
+      "/",
+    );
+  });
+});

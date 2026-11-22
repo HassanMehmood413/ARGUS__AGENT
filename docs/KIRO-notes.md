@@ -6,10 +6,11 @@ pointed at in the repository.
 
 ## How the work is split
 
-- **Kiro** generates the specs, builds the frontend and haunted UI, and writes the
-  cluster and deployment manifests.
-- **Claude Code** builds the backend on `backend/<phase>` branches and reviews Kiro's
-  tasks.
+- **Kiro** generates the specs, builds the haunted UI (Phase 5) and writes the cluster
+  and deployment manifests. Kiro built foundation tasks T01–T10.
+- **Claude Code** builds the backend on `claude/<phase>` branches and reviews Kiro's
+  tasks. It also built the plain Phase 1 frontend (T11, T12) and the Phase 1 follow-up
+  tasks (T14–T20).
 - The split is recorded per task in `.kiro/steering/roadmap.md`, and the git history
   shows it: Claude's commits carry a `Co-Authored-By: Claude` line.
 

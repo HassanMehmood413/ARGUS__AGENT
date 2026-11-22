@@ -5,8 +5,9 @@ as the module. T14 is a final end-to-end integration test only.
 
 A task is done only when `make backend-check` passes (ruff, mypy, full test suite).
 
-Owners follow `.kiro/steering/roadmap.md`: Kiro builds `frontend/` and `cluster/`,
-Claude builds `backend/` and `.github/`. T01–T10 are complete.
+Owners follow `.kiro/steering/roadmap.md`: Kiro builds `cluster/` and, from Phase 5,
+`frontend/`; Claude builds `backend/`, `.github/` and the plain Phase 1 frontend. A
+frontend task is done only when `make frontend-check` passes.
 
 ---
 
@@ -98,7 +99,7 @@ Claude builds `backend/` and `.github/`. T01–T10 are complete.
   Write `tests/test_agent_runner.py` and `tests/test_stream.py`.
   *Covers: R7, R10.7*
 
-- [ ] **T11 — Frontend scaffold** *(owner: Kiro)*
+- [x] **T11 — Frontend scaffold** *(owner: Claude)*
   Init Vite + React + TypeScript project in `frontend/`, configure Tailwind with
   graveyard theme tokens as CSS variables. Add `src/api/client.ts` with typed fetch
   wrappers for incidents, incident events, the manual trigger, decision and health, and
@@ -110,7 +111,7 @@ Claude builds `backend/` and `.github/`. T01–T10 are complete.
   `make frontend-check` target that runs all three; `make lint` calls the typecheck.
   *Covers: R8.1, R8.2, R8.7, R8.8, R8.11*
 
-- [ ] **T12 — Frontend components** *(owner: Kiro)*
+- [x] **T12 — Frontend components** *(owner: Claude)*
   Implement `GraveyardDashboard`, `GraveCard` (status emoji, fog overlay),
   `ArgusEyes` (plain two-circle placeholder, no animation),
   `ApprovalModal` (plain modal, approve/reject buttons calling `/decision`, no

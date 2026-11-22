@@ -16,7 +16,7 @@ as undead, severity shows as fog, and approving a risky fix is "sealing the ritu
 |------|---------|
 | Python | 3.11 (uv downloads it automatically if it is missing) |
 | [uv](https://github.com/astral-sh/uv) | latest |
-| Node.js | 20+ |
+| Node.js | 22.13+ or 24+ |
 | [kind](https://kind.sigs.k8s.io/) | latest |
 | kubectl | latest |
 | Helm | 3+ |
@@ -54,6 +54,7 @@ needed to see the dashboard in action.
 | `make test` | Run pytest suite |
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
 | `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
+| `make frontend-check` | Frontend quality gate: typecheck, tests and build |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm |

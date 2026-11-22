@@ -4,13 +4,15 @@
 
 ## Two builders, two working folders
 
-| Builder | Folder                 | Branch                  | Area it may change                                  |
-|---------|------------------------|-------------------------|-----------------------------------------------------|
-| Kiro    | main checkout          | `main`                  | `frontend/`, `cluster/`, `deploy/`, `.kiro/specs/`  |
-| Claude  | separate git worktree  | `backend/<phase>` etc.  | `backend/`, `.github/`, `.kiro/` reviews, `docs/`   |
+| Builder | Folder                 | Branch            | Area it may change                                  |
+|---------|------------------------|-------------------|-----------------------------------------------------|
+| Kiro    | main checkout          | `main`            | `frontend/`, `cluster/`, `deploy/`, `.kiro/specs/`  |
+| Claude  | separate git worktree  | `claude/<phase>`  | `backend/`, `.github/`, `.kiro/` reviews, `docs/`   |
 
 A builder never edits the other builder's area. If a task needs a change there, write
-down what is needed and let the owner make it.
+down what is needed and let the owner make it. One exception, recorded in roadmap.md:
+the plain Phase 1 frontend (T11, T12) was built by Claude; `frontend/` belongs to Kiro
+from Phase 5 on.
 
 ## Finishing a task
 
@@ -23,7 +25,7 @@ down what is needed and let the owner make it.
    Claude: commit on the branch and stop. The human merges and pushes:
 
    ```
-   git merge --ff-only backend/<phase>     # in the main checkout
+   git merge --ff-only claude/<phase>      # in the main checkout
    git push origin main
    ```
 

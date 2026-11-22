@@ -202,7 +202,16 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 - R8.1 Vite + React + TypeScript + Tailwind project in `frontend/`.
 - R8.2 Tailwind theme extended with graveyard palette: `tomb-stone` (#8B9EA8),
   `grave-moss` (#4A5E45), `ghost-white` (#F0EEF6), `blood-moon` (#C0392B),
-  `fog` (#BDC3C7), `night-sky` (#0D1117).
+  `fog` (#BDC3C7), `night-sky` (#0D1117). The tokens are CSS variables declared with
+  Tailwind's `@theme` in `src/index.css`, so Phase 5 can restyle the dashboard without
+  touching the data flow.
+- R8.12 The dashboard calls the API on its own origin (`/api/...`). In development the
+  Vite dev server proxies `/api` to the backend (`ARGUS_BACKEND_URL`, default
+  `http://localhost:8000`), so Server-Sent Events and REST calls need no CORS setup.
+- R8.13 Accessibility baseline, already in the plain version: every status icon is
+  paired with a text label, no state is shown by colour alone, the approval dialog
+  takes keyboard focus and closes on Escape, and each button says what it does in plain
+  words ("Approve: apply this fix", "Reject: change nothing").
 - R8.3 `GraveyardDashboard` page: renders one `GraveCard` per incident.
 - R8.4 `GraveCard` component: shows app name as headstone inscription, pod status as
   an emoji/icon (💀 CrashLoopBackOff, 🧟 OOMKilled, 🪦 Pending, ✅ Running), severity

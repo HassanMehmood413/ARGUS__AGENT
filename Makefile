@@ -7,7 +7,7 @@ BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
-.PHONY: dev test lint backend-check cluster-up cluster-down monitoring-up \
+.PHONY: dev test lint backend-check frontend-check cluster-up cluster-down monitoring-up \
         victims-up victims-down \
         backend-dev frontend-dev backend-install frontend-install
 
@@ -54,6 +54,15 @@ backend-check: backend-install
 	cd $(BACKEND_DIR) && uv run ruff check app/ tests/
 	cd $(BACKEND_DIR) && uv run mypy app/
 	cd $(BACKEND_DIR) && uv run pytest tests/ -q
+
+# ── Frontend quality gate ─────────────────────────────────────────────────────
+
+# Type-check, test and build the frontend.  The definition of done for a
+# frontend task.
+frontend-check: frontend-install
+	cd $(FRONTEND_DIR) && npm run typecheck
+	cd $(FRONTEND_DIR) && npm test
+	cd $(FRONTEND_DIR) && npm run build
 
 # ── Cluster ───────────────────────────────────────────────────────────────────
 

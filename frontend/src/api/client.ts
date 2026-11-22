@@ -1,0 +1,122 @@
+/**
+ * Typed wrappers around the backend API.
+ *
+ * Every call goes to the dashboard's own origin; in development Vite proxies
+ * `/api` to the backend (see vite.config.ts).
+ */
+
+import type { AgentEvent, Health, Incident, IncidentEvent, Scenario } from "../types/incident";
+
+const API = "/api/v1";
+
+/** A response that was not 2xx. `status` is the HTTP status code. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && "detail" in body) {
+      const detail = (body as { detail: unknown }).detail;
+      return typeof detail === "string" ? detail : JSON.stringify(detail);
+    }
+  } catch {
+    // Not JSON; fall through to the status text.
+  }
+  return response.statusText || `HTTP ${response.status}`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API}${path}`, {
+    ...init,
+    headers: { Accept: "application/json", ...init?.headers },
+  });
+  if (!response.ok) {
+    throw new ApiError(response.status, await errorMessage(response));
+  }
+  return (await response.json()) as T;
+}
+
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function listIncidents(): Promise<Incident[]> {
+  return request<Incident[]>("/incidents");
+}
+
+export function getIncident(id: string): Promise<Incident> {
+  return request<Incident>(`/incidents/${encodeURIComponent(id)}`);
+}
+
+export function getIncidentEvents(id: string): Promise<IncidentEvent[]> {
+  return request<IncidentEvent[]>(`/incidents/${encodeURIComponent(id)}/events`);
+}
+
+/** "Summon test incident": start an investigation for a fake scenario. */
+export function summonIncident(scenario: Scenario): Promise<Incident> {
+  return postJson<Incident>("/incidents", { scenario });
+}
+
+export function postDecision(id: string, approved: boolean, reason?: string): Promise<Incident> {
+  const trimmed = reason?.trim();
+  return postJson<Incident>(`/incidents/${encodeURIComponent(id)}/decision`, {
+    approved,
+    ...(trimmed ? { reason: trimmed } : {}),
+  });
+}
+
+export function getHealth(): Promise<Health> {
+  return request<Health>("/health");
+}
+
+export interface EventStreamHandlers {
+  onEvent: (event: AgentEvent) => void;
+  /** Called every time the connection is (re)established. */
+  onOpen?: () => void;
+  /** Called when the connection drops; the browser reconnects by itself. */
+  onError?: () => void;
+}
+
+function isAgentEvent(value: unknown): value is AgentEvent {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.type === "string" && typeof candidate.incident_id === "string";
+}
+
+/**
+ * Open the live event stream. Agent events are unnamed SSE messages, so they
+ * all arrive in `onmessage`. Returns a function that closes the stream.
+ */
+export function openEventStream(handlers: EventStreamHandlers): () => void {
+  const source = new EventSource(`${API}/stream`);
+
+  source.onopen = () => handlers.onOpen?.();
+  source.onerror = () => handlers.onError?.();
+  source.onmessage = (message: MessageEvent<string>) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message.data);
+    } catch {
+      return; // Ignore anything that is not JSON.
+    }
+    if (isAgentEvent(parsed)) {
+      handlers.onEvent(parsed);
+    }
+  };
+
+  return () => source.close();
+}

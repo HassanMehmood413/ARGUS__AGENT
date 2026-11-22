@@ -84,23 +84,31 @@ argus-agent/
 │       ├── test_stream.py
 │       └── test_e2e.py          # T14
 ├── frontend/
-│   ├── package.json
-│   ├── vite.config.ts
-│   ├── tailwind.config.ts
+│   ├── package.json             # package-lock.json is tracked
+│   ├── vite.config.ts           # dev proxy /api → backend; Vitest config
 │   ├── tsconfig.json
 │   ├── index.html
 │   └── src/
 │       ├── main.tsx
-│       ├── App.tsx
+│       ├── App.tsx              # page frame, routes, approval dialog
+│       ├── index.css            # Tailwind + graveyard theme tokens (@theme)
 │       ├── api/
 │       │   └── client.ts        # fetch wrappers + EventSource
+│       ├── state/
+│       │   └── IncidentsProvider.tsx   # list first, then SSE; re-fetch on events
+│       ├── lib/
+│       │   └── format.ts        # plain-language labels, pod status icons
 │       ├── components/
 │       │   ├── GraveyardDashboard.tsx
 │       │   ├── GraveCard.tsx
 │       │   ├── ArgusEyes.tsx
-│       │   └── ApprovalModal.tsx
+│       │   ├── ApprovalModal.tsx
+│       │   ├── IncidentDetail.tsx      # the incident "case file"
+│       │   ├── SummonControl.tsx       # "Summon test incident"
+│       │   └── Badges.tsx              # status and risk badges
+│       ├── test/                # Vitest setup and fixtures
 │       └── types/
-│           └── incident.ts
+│           └── incident.ts      # mirrors "Incident JSON" below
 ├── cluster/
 │   ├── kind-config.yaml
 │   ├── monitoring/
@@ -799,5 +807,12 @@ proposes nothing for a healthy or unknown workload.
 | test_api.py             | every route, full webhook → decision flows through HTTP               |
 | test_e2e.py (T14)       | webhook → resolved, end to end                                        |
 
+- **Frontend:** Vitest with Testing Library on jsdom, next to the code
+  (`*.test.ts(x)`). The API client is mocked at the module boundary and `EventSource` is
+  replaced by a fake, so no test needs a backend. Covered: the label and icon helpers,
+  the API client (request shapes, error mapping, event stream parsing), each component,
+  and the live flow in `App.test.tsx` (list before stream, re-fetch on every event,
+  approval dialog opens and closes on events, the case file).
 - **Definition of done for a task:** `make backend-check` passes (ruff, mypy strict,
-  full test suite).
+  full test suite) for backend work; `make frontend-check` passes (typecheck, tests,
+  build) for frontend work.

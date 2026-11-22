@@ -14,12 +14,13 @@ the write-up, the video and the submission; December 4 is buffer only.
 
 Every task below is tagged with its owner.
 
-- **[Kiro]** builds the frontend, the haunted UI and everything under `cluster/` and
-  `deploy/`, and generates each phase's spec from this roadmap. Kiro works on `main`
-  in the main checkout and never edits `backend/`.
-- **[Claude]** builds the backend (`backend/`, `.github/`) on a `backend/<phase>`
-  branch in a separate worktree and reviews Kiro's tasks. Claude never edits
-  `frontend/`, `cluster/` or `deploy/` except to report a review finding.
+- **[Kiro]** builds the haunted UI (Phase 5 and all frontend work after Phase 1) and
+  everything under `cluster/` and `deploy/`, and generates each phase's spec from this
+  roadmap. Kiro works on `main` in the main checkout and never edits `backend/`.
+- **[Claude]** builds the backend (`backend/`, `.github/`) on a `claude/<phase>` branch
+  in a separate worktree and reviews Kiro's tasks. Claude also built the plain Phase 1
+  frontend (T11, T12), so the UI could start on November 22; from Phase 5 on, Claude
+  does not edit `frontend/`, `cluster/` or `deploy/` except to report a review finding.
 - **[You]** merge Claude's branches, push, tag phases, and do the things that need an
   account or money (demo VM, DNS, OpenAI key, video, submission).
 
@@ -40,8 +41,9 @@ exit criteria checked on the real thing → merge → tag.
 - After every phase, add what was learned to `docs/KIRO-notes.md` (it becomes
   `docs/KIRO.md` in Phase 6). Only write down what really happened.
 - Pre-approved dependencies. Frontend: react, react-dom, vite, @vitejs/plugin-react,
-  typescript, tailwindcss, react-router-dom, vitest, @testing-library/react,
-  @testing-library/jest-dom, jsdom. Backend: nothing beyond pyproject.toml.
+  typescript, tailwindcss (with its Vite plugin @tailwindcss/vite), react-router-dom,
+  vitest, @testing-library/react, @testing-library/jest-dom, jsdom, and the type
+  packages @types/react and @types/react-dom. Backend: nothing beyond pyproject.toml.
   Ask before adding anything else.
 
 ## Schedule
@@ -50,7 +52,7 @@ Two tracks run in parallel.
 
 | Dates        | Claude (backend)                                   | Kiro (UI, cluster)                                        |
 |--------------|----------------------------------------------------|-----------------------------------------------------------|
-| Nov 22–23    | T14–T20                                            | T11, T12, T13 → tag `phase-1-foundation`                  |
+| Nov 22–23    | T11, T12, T14–T20                                  | T13 → tag `phase-1-foundation`                            |
 | Nov 24–25    | Phase 2 backend                                    | P2-T05, P2-T06; start P5-T01, P5-T02 on fake scenarios    |
 | Nov 26–27    | Phase 3; backend image for P4-T09                  | P5-T03; manifests for P4-T09; you create the demo VM      |
 | Nov 28–29    | Phase 4, including the early hosted deploy (P4-T09) | P5-T04 (slim), P5-T05 UI, P5-T07                         |
@@ -68,12 +70,13 @@ to what the hosted demo needs.
 Goal: the whole skeleton works end to end with fake data.
 
 Done: T01–T10 (scaffold, config, database, LLM interface, Kubernetes stub, actions
-registry, agent graph and nodes, REST API, SSE stream and agent runner).
+registry, agent graph and nodes, REST API, SSE stream and agent runner). Progress on
+the tasks below is tracked in `.kiro/specs/foundation/tasks.md`.
 
-Remaining:
-- T11 [Kiro] Frontend scaffold (Vite, TS, Tailwind, theme CSS variables; fetch the
+Tasks:
+- T11 [Claude] Frontend scaffold (Vite, TS, Tailwind, theme CSS variables; fetch the
   list, then SSE through `EventSource.onmessage`).
-- T12 [Kiro] Plain components: incident list, incident detail (evidence, diagnosis,
+- T12 [Claude] Plain components: incident list, incident detail (evidence, diagnosis,
   timeline, report), approve/reject, "Summon test incident" with a scenario picker.
 - T13 [Kiro] kind cluster `argus`, kube-prometheus-stack, victims in namespace `crypt`
   (healthy-ghost, memory-zombie, crash-wraith, cursed-release), `make victims-up`.
