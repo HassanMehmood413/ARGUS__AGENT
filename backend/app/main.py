@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import __version__
+from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.stream import router as stream_router
 from app.api.webhooks import router as webhooks_router
@@ -43,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="Argus Agent",
         description="AI on-call agent for Kubernetes",
-        version="0.1.0",
+        version=__version__,
         lifespan=lifespan,
     )
     app.state.settings = resolved
@@ -62,6 +64,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(health_router)
     app.include_router(incidents_router)
     app.include_router(webhooks_router)
     app.include_router(stream_router)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 
@@ -61,3 +61,24 @@ class IncidentResponse(CamelModel):
 class DecisionRequest(BaseModel):
     approved: bool
     reason: str | None = None
+
+
+Scenario = Literal["crash_loop", "oom", "bad_release"]
+
+
+class ManualTriggerRequest(BaseModel):
+    """Body of ``POST /api/v1/incidents`` ("Summon test incident")."""
+
+    scenario: Scenario = "crash_loop"
+    namespace: str | None = None
+    """Defaults to the first watched namespace."""
+
+
+class HealthResponse(CamelModel):
+    """Body of ``GET /api/v1/health``.  Must never contain a secret."""
+
+    status: Literal["ok"] = "ok"
+    version: str
+    dry_run: bool
+    llm_provider: str
+    watched_namespaces: list[str]

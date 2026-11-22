@@ -145,7 +145,7 @@ Claude builds `backend/` and `.github/`. T01–T10 are complete.
   `evidence` and `diagnosis`.
   *Covers: R11.1, R11.2, R11.3, R11.4, R11.13*
 
-- [ ] **T16 — Manual trigger and health endpoint** *(owner: Claude)*
+- [x] **T16 — Manual trigger and health endpoint** *(owner: Claude)*
   `POST /api/v1/incidents` (scenario, optional namespace; `403` for an unwatched
   namespace) and `GET /api/v1/health`.
   *Covers: R11.5, R11.6*

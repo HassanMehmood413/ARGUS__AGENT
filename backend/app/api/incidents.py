@@ -2,6 +2,7 @@
 
 Endpoints:
     GET  /api/v1/incidents           — list all incidents, newest first
+    POST /api/v1/incidents           — manual trigger ("Summon test incident")
     GET  /api/v1/incidents/{id}      — single incident detail
     POST /api/v1/incidents/{id}/decision — approve or reject a pending fix
 """
@@ -13,14 +14,23 @@ import logging
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlmodel import Session, col, select, update
 
-from app.api.agent import resume_agent
+from app.api.agent import resume_agent, run_agent
 from app.api.deps import SessionDep, SettingsDep
-from app.api.schemas import DecisionRequest, IncidentResponse
-from app.db.models import Incident, IncidentStatus
+from app.api.schemas import DecisionRequest, IncidentResponse, ManualTriggerRequest, Scenario
+from app.db.models import Incident, IncidentSource, IncidentStatus, Severity
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
+
+# Manual trigger: which demo victim each scenario points at, and how severe the
+# incident is shown.  What happens next is decided by the evidence, exactly as
+# for a real alert.
+SCENARIO_TARGETS: dict[Scenario, tuple[str, Severity]] = {
+    "crash_loop": ("crash-wraith", Severity.critical),
+    "oom": ("memory-zombie", Severity.high),
+    "bad_release": ("cursed-release", Severity.medium),
+}
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -43,6 +53,57 @@ def list_incidents(session: SessionDep) -> list[IncidentResponse]:
         select(Incident).order_by(col(Incident.created_at).desc())
     ).all()
     return [IncidentResponse.model_validate(inc) for inc in incidents]
+
+
+@router.post("", response_model=IncidentResponse, status_code=201)
+def create_incident(
+    background_tasks: BackgroundTasks,
+    session: SessionDep,
+    settings: SettingsDep,
+    body: ManualTriggerRequest | None = None,
+) -> IncidentResponse:
+    """Start an investigation by hand ("Summon test incident").
+
+    Creates an incident for the scenario's demo victim and starts the agent,
+    exactly as the Alertmanager webhook would.  The namespace must be watched:
+    a manual trigger gets no more reach than an alert.
+    """
+    request = body or ManualTriggerRequest()
+
+    if not settings.watched_namespaces:
+        raise HTTPException(status_code=403, detail="No namespace is watched.")
+    namespace = request.namespace or settings.watched_namespaces[0]
+    if namespace not in settings.watched_namespaces:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"Namespace '{namespace}' is not in WATCHED_NAMESPACES "
+                f"{settings.watched_namespaces}."
+            ),
+        )
+
+    target, severity = SCENARIO_TARGETS[request.scenario]
+    inc = Incident(
+        pod_name=target,
+        namespace=namespace,
+        source=IncidentSource.manual,
+        status=IncidentStatus.pending,
+        severity=severity,
+    )
+    session.add(inc)
+    session.commit()
+    session.refresh(inc)
+
+    logger.info(
+        "Manual incident created: incident_id=%s scenario=%s target=%s namespace=%s",
+        inc.id,
+        request.scenario,
+        target,
+        namespace,
+    )
+    background_tasks.add_task(run_agent, inc.id, target, namespace, settings)
+
+    return IncidentResponse.model_validate(inc)
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)

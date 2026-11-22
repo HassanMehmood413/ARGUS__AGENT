@@ -30,9 +30,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlmodel import Session, select
 
+from app.config import Settings
 from app.db.models import Incident, IncidentStatus, Severity
+from app.main import create_app
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -440,3 +443,151 @@ class TestApprovalFlow:
         inc = _get_incident(client, incident_id)
         assert inc["status"] == "rejected"
         assert inc["decision"] == "rejected"
+
+
+# ── POST /api/v1/incidents (manual trigger) ───────────────────────────────────
+
+
+def _summon(client: TestClient, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    resp = (
+        client.post("/api/v1/incidents")
+        if body is None
+        else client.post("/api/v1/incidents", json=body)
+    )
+    assert resp.status_code == 201, resp.text
+    created: dict[str, Any] = resp.json()
+    return created
+
+
+class TestManualTrigger:
+    def test_returns_201_with_the_new_incident(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "oom"})
+
+        assert created["source"] == "manual"
+        assert created["podName"] == "memory-zombie"
+        assert created["namespace"] == "default"
+        assert created["severity"] == "high"
+        assert created["status"] == "pending"
+
+    def test_no_body_means_crash_loop_in_the_first_watched_namespace(
+        self, client: TestClient
+    ) -> None:
+        for created in (_summon(client), _summon(client, {})):
+            assert created["podName"] == "crash-wraith"
+            assert created["namespace"] == "default"
+
+    def test_crash_loop_resolves_by_itself(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "crash_loop"})
+        inc = _get_incident(client, created["id"])
+
+        assert inc["status"] == "resolved"
+        assert inc["proposedAction"] == "restart_deployment"
+        assert inc["risk"] == "low"
+        assert inc["diagnosis"]["category"] == "crash_loop"
+        assert "would restart_deployment crash-wraith in default" in inc["report"]
+
+    def test_oom_waits_for_approval_then_resolves(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "oom"})
+        paused = _get_incident(client, created["id"])
+        assert paused["status"] == "awaiting_approval"
+        assert paused["proposedAction"] == "set_memory_limit"
+        assert paused["risk"] == "medium"
+        assert paused["diagnosis"]["category"] == "oom"
+        assert paused["report"] is None
+
+        resp = client.post(f"/api/v1/incidents/{created['id']}/decision", json={"approved": True})
+        assert resp.status_code == 200
+        done = _get_incident(client, created["id"])
+        assert done["status"] == "resolved"
+        assert "would set_memory_limit memory-zombie in default" in done["report"]
+
+    def test_bad_release_waits_for_approval_and_can_be_rejected(self, client: TestClient) -> None:
+        created = _summon(client, {"scenario": "bad_release"})
+        paused = _get_incident(client, created["id"])
+        assert paused["status"] == "awaiting_approval"
+        assert paused["proposedAction"] == "rollback_deployment"
+        assert paused["podName"] == "cursed-release"
+
+        client.post(
+            f"/api/v1/incidents/{created['id']}/decision",
+            json={"approved": False, "reason": "release is intended"},
+        )
+        done = _get_incident(client, created["id"])
+        assert done["status"] == "rejected"
+        assert "No actions were applied." in done["report"]
+        assert "release is intended" in done["report"]
+
+    def test_unknown_scenario_is_rejected(self, client: TestClient, db_session: Session) -> None:
+        resp = client.post("/api/v1/incidents", json={"scenario": "delete_everything"})
+        assert resp.status_code == 422
+        assert db_session.exec(select(Incident)).all() == []
+
+    def test_unwatched_namespace_is_forbidden(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        """A manual trigger gets no more reach than an alert."""
+        resp = client.post(
+            "/api/v1/incidents", json={"scenario": "oom", "namespace": "kube-system"}
+        )
+        assert resp.status_code == 403
+        assert "kube-system" in resp.json()["detail"]
+        assert db_session.exec(select(Incident)).all() == []
+
+    def test_explicit_watched_namespace_is_used(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(update={"watched_namespaces": ["default", "crypt"]})
+        with TestClient(create_app(settings)) as crypt_client:
+            created = _summon(crypt_client, {"scenario": "crash_loop", "namespace": "crypt"})
+            inc = _get_incident(crypt_client, created["id"])
+
+        assert inc["namespace"] == "crypt"
+        assert "would restart_deployment crash-wraith in crypt" in inc["report"]
+
+    def test_forbidden_when_nothing_is_watched(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(update={"watched_namespaces": []})
+        with TestClient(create_app(settings)) as empty_client:
+            resp = empty_client.post("/api/v1/incidents", json={"scenario": "oom"})
+        assert resp.status_code == 403
+
+
+# ── GET /api/v1/health ────────────────────────────────────────────────────────
+
+
+class TestHealthEndpoint:
+    def test_reports_status_and_safe_configuration(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/health")
+        assert resp.status_code == 200
+        assert resp.json() == {
+            "status": "ok",
+            "version": "0.1.0",
+            "dryRun": True,
+            "llmProvider": "fake",
+            "watchedNamespaces": ["default"],
+        }
+
+    def test_reflects_the_settings_the_app_was_created_with(
+        self, db_engine: Any, tmp_settings: Settings
+    ) -> None:
+        settings = tmp_settings.model_copy(
+            update={"dry_run": False, "watched_namespaces": ["crypt"]}
+        )
+        with TestClient(create_app(settings)) as live_client:
+            body = live_client.get("/api/v1/health").json()
+        assert body["dryRun"] is False
+        assert body["watchedNamespaces"] == ["crypt"]
+
+    def test_never_exposes_the_api_key(self, db_engine: Any, tmp_settings: Settings) -> None:
+        secret = "test-key-that-must-not-leak"
+        settings = tmp_settings.model_copy(
+            update={"llm_provider": "openai", "openai_api_key": SecretStr(secret)}
+        )
+        with TestClient(create_app(settings)) as keyed_client:
+            resp = keyed_client.get("/api/v1/health")
+        assert resp.json()["llmProvider"] == "openai"
+        assert secret not in resp.text
+
+    def test_healthz_is_unchanged(self, client: TestClient) -> None:
+        assert client.get("/healthz").json() == {"status": "ok"}
