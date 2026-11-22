@@ -6,6 +6,9 @@ import {
   actionLabel,
   formatConfidence,
   formatDuration,
+  formatMemoryUse,
+  formatMillicores,
+  formatRestartRate,
   formatTime,
   isOpen,
   podStatus,
@@ -201,15 +204,70 @@ export function IncidentDetail() {
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
                 <dt className="font-semibold">Pod</dt>
                 <dd>{evidence.pod.name}</dd>
+                <dt className="font-semibold">Container</dt>
+                <dd>{evidence.pod.container || "—"}</dd>
                 <dt className="font-semibold">Image</dt>
                 <dd>{evidence.pod.image}</dd>
                 <dt className="font-semibold">Restarts</dt>
                 <dd>{evidence.pod.restartCount}</dd>
                 <dt className="font-semibold">Last termination</dt>
-                <dd>{evidence.pod.lastTerminationReason ?? "—"}</dd>
+                <dd>
+                  {evidence.pod.lastTerminationReason ?? "—"}
+                  {typeof evidence.pod.lastExitCode === "number" &&
+                    ` (exit code ${evidence.pod.lastExitCode})`}
+                </dd>
                 <dt className="font-semibold">Node</dt>
-                <dd>{evidence.pod.node}</dd>
+                <dd>{evidence.pod.node || "—"}</dd>
               </dl>
+            )}
+            {evidence.deployment && (
+              <div>
+                <h3 className="text-sm font-semibold">Deployment</h3>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                  <dt className="font-semibold">Name</dt>
+                  <dd>{evidence.deployment.name}</dd>
+                  <dt className="font-semibold">Ready</dt>
+                  <dd>
+                    {evidence.deployment.readyReplicas} of {evidence.deployment.replicas} replicas
+                  </dd>
+                  <dt className="font-semibold">Memory limit</dt>
+                  <dd>
+                    {evidence.deployment.containers
+                      .map((container) => `${container.name}: ${container.memoryLimit ?? "none"}`)
+                      .join(", ") || "—"}
+                  </dd>
+                </dl>
+                {evidence.deployment.revisions.length > 0 && (
+                  <ul className="mt-1 flex flex-col gap-1 text-sm" aria-label="Revision history">
+                    {evidence.deployment.revisions.map((revision) => (
+                      <li key={revision.replicaSet}>
+                        Revision {revision.revision}
+                        {revision.revision === evidence.deployment?.revision && " (current)"}:{" "}
+                        {revision.images.join(", ") || "unknown image"} — {revision.readyReplicas}{" "}
+                        of {revision.replicas} ready
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+            {evidence.metrics && (
+              <div>
+                <h3 className="text-sm font-semibold">Metrics</h3>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                  <dt className="font-semibold">Memory</dt>
+                  <dd>
+                    {formatMemoryUse(
+                      evidence.metrics.memoryUsageBytes,
+                      evidence.metrics.memoryLimitBytes,
+                    )}
+                  </dd>
+                  <dt className="font-semibold">CPU</dt>
+                  <dd>{formatMillicores(evidence.metrics.cpuUsageMillicores)}</dd>
+                  <dt className="font-semibold">Restarts</dt>
+                  <dd>{formatRestartRate(evidence.metrics.restartRatePerMinute)}</dd>
+                </dl>
+              </div>
             )}
             {evidence.warnings.length > 0 && (
               <ul className="list-disc pl-5 text-sm">
@@ -219,9 +277,12 @@ export function IncidentDetail() {
               </ul>
             )}
             <div>
-              <h3 className="text-sm font-semibold">Log tail</h3>
+              <h3 className="text-sm font-semibold">
+                Log tail
+                {evidence.logSource === "previous" && " (from the container run that crashed)"}
+              </h3>
               <pre className="overflow-x-auto rounded border border-tomb-stone p-2 text-sm whitespace-pre-wrap">
-                {evidence.logs || "(the container produced no log output)"}
+                {evidence.logs || "(no log output)"}
               </pre>
             </div>
             <div>

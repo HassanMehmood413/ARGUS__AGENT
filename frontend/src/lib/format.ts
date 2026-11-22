@@ -74,7 +74,10 @@ export function podStatus(incident: Incident): PodStatus {
   if (pod.lastTerminationReason === "OOMKilled") {
     return { icon: "🧟", label: "OOMKilled" };
   }
-  switch (pod.phase) {
+  // A crash-looping pod has phase "Running"; `status` is what tells them apart.
+  // Incidents stored before `status` existed carry it in `phase`.
+  const status = pod.status || pod.phase;
+  switch (status) {
     case "CrashLoopBackOff":
       return { icon: "💀", label: "CrashLoopBackOff" };
     case "Pending":
@@ -83,10 +86,47 @@ export function podStatus(incident: Incident): PodStatus {
       return { icon: "✅", label: "Running" };
     case "ImagePullBackOff":
     case "ErrImagePull":
-      return { icon: "🕸️", label: pod.phase };
+    case "InvalidImageName":
+      return { icon: "🕸️", label: status };
     default:
-      return { icon: "❔", label: pod.phase };
+      return { icon: "❔", label: status };
   }
+}
+
+/** `67108864` → `64 Mi`. */
+export function formatBytes(bytes: number | null): string {
+  if (bytes === null) {
+    return "—";
+  }
+  const mebibytes = bytes / (1024 * 1024);
+  return `${mebibytes >= 10 ? Math.round(mebibytes) : mebibytes.toFixed(1)} Mi`;
+}
+
+/** Memory use against its limit: `61 Mi of 64 Mi (95%)`. */
+export function formatMemoryUse(usage: number | null, limit: number | null): string {
+  if (usage === null && limit === null) {
+    return "—";
+  }
+  if (usage === null) {
+    return `no usage data, limit ${formatBytes(limit)}`;
+  }
+  if (limit === null || limit <= 0) {
+    return `${formatBytes(usage)} (no limit)`;
+  }
+  return `${formatBytes(usage)} of ${formatBytes(limit)} (${Math.round((usage / limit) * 100)}%)`;
+}
+
+/** `12.5` → `13 m` (thousandths of a CPU core). */
+export function formatMillicores(value: number | null): string {
+  if (value === null) {
+    return "—";
+  }
+  return `${value >= 10 ? Math.round(value) : value.toFixed(1)} m`;
+}
+
+/** Restarts per minute: `0.22` → `0.2 per minute`. */
+export function formatRestartRate(value: number | null): string {
+  return value === null ? "—" : `${value.toFixed(1)} per minute`;
 }
 
 /** The app an incident is about. */

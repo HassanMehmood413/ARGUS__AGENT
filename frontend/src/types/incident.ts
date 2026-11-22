@@ -1,8 +1,9 @@
 /**
  * Types of the backend API.
  *
- * They mirror "Incident JSON" in .kiro/specs/foundation/design.md. Responses
- * are camelCase; `parameters` and event `payload` are passed through by the
+ * They mirror "Incident JSON" in .kiro/specs/foundation/design.md and the
+ * evidence model in .kiro/specs/phase-2-monitoring/design.md. Responses are
+ * camelCase; `parameters` and event `payload` are passed through by the
  * backend unchanged, so their keys are snake_case.
  */
 
@@ -25,13 +26,63 @@ export type DiagnosisCategory = "crash_loop" | "oom" | "bad_release" | "healthy"
 export interface PodEvidence {
   name: string;
   namespace: string;
+  /** Kubernetes pod phase. A crash-looping pod is "Running". */
   phase: string;
+  /**
+   * The pod in one word, as `kubectl get pods` shows it ("CrashLoopBackOff").
+   * Empty on incidents stored before this field existed; use `phase` then.
+   */
+  status: string;
   restartCount: number;
   image: string;
   node: string;
+  container: string;
+  ready: boolean;
+  waitingReason: string | null;
+  waitingMessage: string | null;
   lastTerminationReason: string | null;
+  lastExitCode: number | null;
   labels: Record<string, string>;
 }
+
+export interface ContainerEvidence {
+  name: string;
+  image: string;
+  memoryLimit: string | null;
+  memoryRequest: string | null;
+  cpuLimit: string | null;
+  cpuRequest: string | null;
+}
+
+/** One revision of a Deployment (a ReplicaSet). */
+export interface RevisionEvidence {
+  revision: number;
+  replicaSet: string;
+  images: string[];
+  replicas: number;
+  readyReplicas: number;
+}
+
+export interface DeploymentEvidence {
+  name: string;
+  revision: number;
+  replicas: number;
+  readyReplicas: number;
+  updatedReplicas: number;
+  containers: ContainerEvidence[];
+  /** Revision history, newest first. */
+  revisions: RevisionEvidence[];
+}
+
+/** Prometheus metrics summed over the Deployment's pods. null means no data. */
+export interface MetricsEvidence {
+  cpuUsageMillicores: number | null;
+  memoryUsageBytes: number | null;
+  memoryLimitBytes: number | null;
+  restartRatePerMinute: number | null;
+}
+
+export type LogSource = "current" | "previous" | "none";
 
 export interface EventEvidence {
   reason: string;
@@ -44,8 +95,12 @@ export interface EventEvidence {
 
 export interface Evidence {
   pod: PodEvidence | null;
+  deployment: DeploymentEvidence | null;
   logs: string;
+  /** Which container run `logs` is from: the current one, or the one that crashed. */
+  logSource: LogSource;
   events: EventEvidence[];
+  metrics: MetricsEvidence | null;
   warnings: string[];
 }
 
@@ -114,5 +169,7 @@ export interface Health {
   version: string;
   dryRun: boolean;
   llmProvider: string;
+  /** "fake": built-in demo data. "real": a cluster is being read. */
+  kubernetesMode: "fake" | "real";
   watchedNamespaces: string[];
 }

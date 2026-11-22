@@ -74,6 +74,7 @@ beforeEach(() => {
     version: "0.1.0",
     dryRun: true,
     llmProvider: "fake",
+    kubernetesMode: "fake",
     watchedNamespaces: ["crypt"],
   });
   getIncidentEvents.mockResolvedValue([]);
@@ -226,6 +227,68 @@ describe("incident case file", () => {
     expect(screen.getByText(/Report written \(status: resolved\)/)).toBeVisible();
     expect(screen.getByText(/Final status: resolved/)).toBeVisible();
     expect(screen.getByText(/Handled in 4\.0 s/)).toBeVisible();
+  });
+
+  it("shows the deployment, its revisions, metrics and the exit code", async () => {
+    const incident = makeIncident();
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+
+    expect(screen.getByText("OOMKilled (exit code 137)")).toBeVisible();
+    expect(screen.getByText("0 of 1 replicas")).toBeVisible();
+    expect(screen.getByText("app: 64Mi")).toBeVisible();
+    expect(screen.getByRole("list", { name: "Revision history" })).toHaveTextContent(
+      "Revision 1 (current): memory-zombie:1.0 — 0 of 1 ready",
+    );
+    expect(screen.getByText("61 Mi of 64 Mi (95%)")).toBeVisible();
+    expect(screen.getByText("0.2 per minute")).toBeVisible();
+  });
+
+  it("says when the log is from the container run that crashed", async () => {
+    const evidence = { ...makeIncident().evidence!, logSource: "previous" as const };
+    const incident = makeIncident({ evidence });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Log tail (from the container run that crashed)",
+      }),
+    ).toBeVisible();
+  });
+
+  it("shows an incident without deployment or metrics data", async () => {
+    const evidence = { ...makeIncident().evidence!, deployment: null, metrics: null, logs: "" };
+    const incident = makeIncident({ evidence });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+
+    expect(screen.queryByRole("heading", { name: "Deployment" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Metrics" })).toBeNull();
+    expect(screen.getByText("(no log output)")).toBeVisible();
+  });
+
+  it("says where the data comes from", async () => {
+    getHealth.mockResolvedValue({
+      status: "ok",
+      version: "0.1.0",
+      dryRun: true,
+      llmProvider: "fake",
+      kubernetesMode: "real",
+      watchedNamespaces: ["crypt"],
+    });
+    await renderApp();
+    expect(await screen.findByText(/dry-run mode/i)).toHaveTextContent(
+      "Data: read from the cluster.",
+    );
   });
 
   it("reloads the timeline when an event about this incident arrives", async () => {

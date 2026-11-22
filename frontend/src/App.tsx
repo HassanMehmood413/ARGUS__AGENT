@@ -29,6 +29,9 @@ export function App() {
             {health.dryRun
               ? "Dry-run mode: Argus says what it would do and changes nothing in the cluster."
               : "Live mode: approved fixes are applied to the cluster."}{" "}
+            {health.kubernetesMode === "real"
+              ? "Data: read from the cluster."
+              : "Data: built-in demo apps (no cluster is read)."}{" "}
             Watching: {health.watchedNamespaces.join(", ") || "no namespaces"}.
           </p>
         )}

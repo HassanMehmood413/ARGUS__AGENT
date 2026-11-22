@@ -4,18 +4,26 @@ import { makeIncident, oomEvidence } from "../test/fixtures";
 import type { Evidence } from "../types/incident";
 import {
   actionLabel,
+  formatBytes,
   formatConfidence,
   formatDuration,
+  formatMemoryUse,
+  formatMillicores,
+  formatRestartRate,
   isOpen,
   podStatus,
   SEVERITY_FOG,
   targetName,
 } from "./format";
 
-function withPod(phase: string, lastTerminationReason: string | null = null): Evidence {
+function withPod(
+  status: string,
+  lastTerminationReason: string | null = null,
+  phase = "Running",
+): Evidence {
   return {
     ...oomEvidence,
-    pod: { ...oomEvidence.pod!, phase, lastTerminationReason },
+    pod: { ...oomEvidence.pod!, phase, status, lastTerminationReason },
   };
 }
 
@@ -26,10 +34,21 @@ describe("podStatus", () => {
     ["Pending", null, "🪦", "Pending"],
     ["Running", null, "✅", "Running"],
     ["ImagePullBackOff", null, "🕸️", "ImagePullBackOff"],
+    ["ErrImagePull", null, "🕸️", "ErrImagePull"],
     ["SomethingNew", null, "❔", "SomethingNew"],
-  ])("maps phase %s (last termination %s) to %s %s", (phase, termination, icon, label) => {
-    const incident = makeIncident({ evidence: withPod(phase, termination) });
+  ])("maps status %s (last termination %s) to %s %s", (status, termination, icon, label) => {
+    const incident = makeIncident({ evidence: withPod(status, termination) });
     expect(podStatus(incident)).toEqual({ icon, label });
+  });
+
+  it("does not call a crash-looping pod healthy because its phase is Running", () => {
+    const incident = makeIncident({ evidence: withPod("CrashLoopBackOff", "Error", "Running") });
+    expect(podStatus(incident).label).toBe("CrashLoopBackOff");
+  });
+
+  it("falls back to the phase for incidents stored before the status field existed", () => {
+    const incident = makeIncident({ evidence: withPod("", null, "ImagePullBackOff") });
+    expect(podStatus(incident)).toEqual({ icon: "🕸️", label: "ImagePullBackOff" });
   });
 
   it("says so when the incident has not been inspected yet", () => {
@@ -63,6 +82,25 @@ describe("labels and formatting", () => {
     expect(formatDuration("2026-11-22T08:00:00Z", "2026-11-22T08:00:04.2Z")).toBe("4.2 s");
     expect(formatDuration("2026-11-22T08:00:00Z", "2026-11-22T08:03:30Z")).toBe("3.5 min");
     expect(formatDuration("2026-11-22T08:00:05Z", "2026-11-22T08:00:00Z")).toBe("—");
+  });
+
+  it("formats memory against its limit", () => {
+    const mib = 1024 * 1024;
+    expect(formatBytes(64 * mib)).toBe("64 Mi");
+    expect(formatBytes(0.5 * mib)).toBe("0.5 Mi");
+    expect(formatBytes(null)).toBe("—");
+    expect(formatMemoryUse(61 * mib, 64 * mib)).toBe("61 Mi of 64 Mi (95%)");
+    expect(formatMemoryUse(null, 64 * mib)).toBe("no usage data, limit 64 Mi");
+    expect(formatMemoryUse(20 * mib, null)).toBe("20 Mi (no limit)");
+    expect(formatMemoryUse(null, null)).toBe("—");
+  });
+
+  it("formats CPU and restart rate", () => {
+    expect(formatMillicores(38)).toBe("38 m");
+    expect(formatMillicores(0.15)).toBe("0.1 m");
+    expect(formatMillicores(null)).toBe("—");
+    expect(formatRestartRate(0.22)).toBe("0.2 per minute");
+    expect(formatRestartRate(null)).toBe("—");
   });
 
   it("knows which statuses are still open", () => {

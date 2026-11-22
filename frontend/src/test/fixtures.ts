@@ -1,17 +1,57 @@
 import type { Diagnosis, Evidence, Incident, IncidentEvent } from "../types/incident";
 
+/** memory-zombie as a real cluster reports it: phase Running, container waiting. */
 export const oomEvidence: Evidence = {
   pod: {
     name: "memory-zombie-6b474476c4-m7xqz",
     namespace: "crypt",
-    phase: "CrashLoopBackOff",
+    phase: "Running",
+    status: "CrashLoopBackOff",
     restartCount: 7,
     image: "memory-zombie:1.0",
     node: "argus-control-plane",
+    container: "app",
+    ready: false,
+    waitingReason: "CrashLoopBackOff",
+    waitingMessage: "back-off 5m0s restarting failed container=app",
     lastTerminationReason: "OOMKilled",
+    lastExitCode: 137,
     labels: { app: "memory-zombie" },
   },
+  deployment: {
+    name: "memory-zombie",
+    revision: 1,
+    replicas: 1,
+    readyReplicas: 0,
+    updatedReplicas: 1,
+    containers: [
+      {
+        name: "app",
+        image: "memory-zombie:1.0",
+        memoryLimit: "64Mi",
+        memoryRequest: "32Mi",
+        cpuLimit: null,
+        cpuRequest: "10m",
+      },
+    ],
+    revisions: [
+      {
+        revision: 1,
+        replicaSet: "memory-zombie-6b474476c4",
+        images: ["memory-zombie:1.0"],
+        replicas: 1,
+        readyReplicas: 0,
+      },
+    ],
+  },
   logs: "Loading catalogue into memory (127Mi)",
+  logSource: "current",
+  metrics: {
+    cpuUsageMillicores: 38,
+    memoryUsageBytes: 61 * 1024 * 1024,
+    memoryLimitBytes: 64 * 1024 * 1024,
+    restartRatePerMinute: 0.2,
+  },
   events: [
     {
       reason: "OOMKilling",
