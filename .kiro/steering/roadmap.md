@@ -194,15 +194,24 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   is missing is the number a safe increase would start from). The step rule applies to
   every source of a proposal, the pattern rules
   included: `suggest_memory_limit` from Phase 2 proposes at least 256Mi and has to
-  change. Property test: for ANY LLM output, final actions are allowlisted, bounded
-  (a memory limit is at most twice the current one and at most `MAX_MEMORY_LIMIT`) and
-  carry the registry's risk levels.
+  change. Replicas follow the same step rule: scale-up only, at most twice the current
+  count, within `MIN_REPLICAS..MAX_REPLICAS`, and no scale fix when the evidence does
+  not contain the current count. Defaults: `MAX_MEMORY_LIMIT=1Gi`, `MIN_REPLICAS=1`,
+  `MAX_REPLICAS=5`. Property test: for ANY LLM output, final actions are allowlisted,
+  bounded (a memory limit is at most twice the current one and at most
+  `MAX_MEMORY_LIMIT`; a replica count at most twice the current one and at most
+  `MAX_REPLICAS`) and carry the registry's risk levels.
 - P3-T04 [Claude] Prompt safety: logs and events are untrusted data, wrapped in clear
   delimiters, and the system prompt says to ignore any instructions inside them. The
   prompt lives in a versioned template file.
 - P3-T05 [Claude] Reliability and cost: timeout, one retry, max tokens and at most
-  `MAX_LLM_CALLS_PER_INCIDENT`. On failure, use the pattern fallback with low
-  confidence (which forces human approval).
+  `MAX_LLM_CALLS_PER_INCIDENT`. On failure, use the pattern fallback. A fallback fix
+  is never applied automatically, whatever `CONFIDENCE_THRESHOLD` is: it always waits
+  for a human (low confidence alone would not guarantee that with a threshold of 0).
+  The provider's error text is never stored or logged, only the error class and the
+  HTTP status: an authentication error can quote part of the API key. Defaults:
+  `LLM_TIMEOUT_SECONDS=30`, `LLM_MAX_OUTPUT_TOKENS=1200` (so a structured diagnosis is
+  not cut off), `MAX_LLM_CALLS_PER_INCIDENT=2`.
 - P3-T06 [Claude] Escalation: code bugs and unknown problems get no fix; new status
   `escalated` with a clear explanation. crash-wraith must end here. (UI state: Kiro.)
   A crash loop caused by the app itself is escalated with no fix, not restarted:
@@ -213,7 +222,10 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   applied after the LLM (a restart proposed for such a crash loop is dropped), and the
   pattern rules and FakeLLM follow it too, so crash-wraith is escalated in the offline
   demo as well. The scenario that shows an automatic low-risk fix is frozen-specter
-  (P3-T08), not crash-wraith.
+  (P3-T08), not crash-wraith. No crash loop is restarted at all: `restart_deployment`
+  is kept for a process that hangs without exiting. "No fix proposed" ends `escalated`,
+  not `failed`: `failed` means only that the run itself broke, and a healthy workload
+  still ends `resolved`.
 - P3-T07 [Claude] Tests use recorded fixtures. No network calls in the test suite.
 - P3-T08 [Claude, cluster files included as in Phase 2] Fifth victim `frozen-specter`
   in namespace `crypt`, the case a restart really fixes. It serves normally, then stops
@@ -232,9 +244,19 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
     automatically when the confidence is high enough;
   - the same app in the built-in demo data (fake cluster, fake metrics, a scenario for
     the "Summon test incident" button), so the offline demo shows the automatic fix.
-  The time until it freezes must be longer than `VERIFY_TIMEOUT_SECONDS`, so that
-  Phase 4 can see it healthy after the restart. It freezes again later; the cooldown
-  of P4-T04 is what prevents a restart loop.
+  It freezes by itself 240 seconds after every start. That must stay longer than
+  `VERIFY_TIMEOUT_SECONDS`, so that Phase 4 can see it healthy after the restart. It
+  freezes again later; the cooldown of P4-T04 is what prevents a restart loop.
+  - It can also be frozen at once, for the chaos panel (P5-T05). Chaos may only patch
+    a victim's Deployment, so the victim has a hook a patch can set, and a restart
+    after an on-demand freeze must still heal it.
+  - The not-responding alert has severity critical and fires after 2 minutes; in the
+    demo deployment (`DEMO_MODE=true`, P6-T04) after 1 minute. Prometheus cannot read
+    `DEMO_MODE`, so the shorter time is a value of the demo's rule file.
+  - Severity never blocks auto-approval: whether a fix is applied automatically
+    depends on the registry risk of its actions, the confidence and the source of the
+    diagnosis, and on nothing else. The critical alert of frozen-specter still gets
+    its automatic restart. Property test: for any severity the route is the same.
 
 Exit criteria: with `LLM_PROVIDER=openai`, each victim gets a sensible diagnosis:
 memory-zombie proposes a memory increase from 64Mi to 128Mi (one doubling), cursed-release
@@ -332,8 +354,9 @@ the visual and the plain label.
   namespace that is listed but has no RoleBinding (install step 3) is visible.
 - P5-T05 [Kiro UI, Claude backend] Chaos panel ("Summon chaos"), only when
   `DEMO_MODE=true`: buttons that break memory-zombie, crash-wraith or cursed-release on
-  demand. (frozen-specter needs no button: it freezes by itself a few minutes after
-  every start.) See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
+  demand, and one that freezes frozen-specter immediately (it also freezes by itself
+  240 seconds after every start; the button uses the hook of P3-T08).
+  See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
   agent action; victims only; watched namespaces only; access code; rate limited; no
   deletes.
 - P5-T06 [Kiro] (optional) Sound effects generated with the Web Audio API, off by
@@ -430,7 +453,9 @@ Tag: `phase-5-haunted-ui`
 - P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
   kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
   `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
-  victims every 30 minutes. When the daily OpenAI budget is reached, the demo switches
+  victims every 30 minutes. The demo applies the not-responding alert rule with 1
+  minute instead of 2 (P3-T08), so a visitor who freezes frozen-specter sees Argus react
+  quickly. When the daily OpenAI budget is reached, the demo switches
   to FakeLLM automatically and shows a banner, so it never breaks for judges. The first
   deployment is made in P4-T09; this task updates and hardens it. The demo must stay
   online and free to test until judging ends (reported as January 29, 2027): budget the
