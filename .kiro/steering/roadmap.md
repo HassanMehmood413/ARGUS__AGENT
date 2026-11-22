@@ -52,8 +52,8 @@ Two tracks run in parallel.
 |--------------|----------------------------------------------------|-----------------------------------------------------------|
 | Nov 22–23    | T14–T20                                            | T11, T12, T13 → tag `phase-1-foundation`                  |
 | Nov 24–25    | Phase 2 backend                                    | P2-T05, P2-T06; start P5-T01, P5-T02 on fake scenarios    |
-| Nov 26–27    | Phase 3; P6-T02 backend image                      | P5-T03; demo VM skeleton (P6-T04, with you)               |
-| Nov 28–29    | Phase 4                                            | P5-T04 (slim), P5-T05 UI, P5-T07                          |
+| Nov 26–27    | Phase 3; backend image for P4-T09                  | P5-T03; manifests for P4-T09; you create the demo VM      |
+| Nov 28–29    | Phase 4, including the early hosted deploy (P4-T09) | P5-T04 (slim), P5-T05 UI, P5-T07                         |
 | Nov 30–Dec 1 | Full demo path on the real cluster; hosted demo up | UI polish, accessibility pass, screenshots, video script  |
 | Dec 2        | Hardening only. Feature freeze at end of day       | UI freeze                                                 |
 | Dec 3        | README, docs/KIRO.md, submission checks, video, draft submission                                               ||
@@ -183,14 +183,25 @@ Goal: approved fixes really change the cluster, and Argus checks that they worke
 - P4-T07 [Kiro manifest, Claude review] RBAC for Argus: get/list/watch pods, pods/log,
   events and replicasets; get/patch deployments; only in watched namespaces (Role and
   RoleBinding, not ClusterRole); no delete.
-- P4-T08 [Claude] Access code. When `DRY_RUN=false` or `DEMO_MODE=true`, `/decision`,
+- P4-T08 [Claude] Notifications: when an incident needs approval, is escalated or
+  fails, send a message to `NOTIFY_SLACK_WEBHOOK_URL` (Slack incoming webhook) and/or
+  `NOTIFY_WEBHOOK_URL` (generic JSON). Include app name, root cause, risk level and a
+  link to the incident page (`PUBLIC_BASE_URL`). No secrets or raw logs in the message.
+  A failed notification must never block the incident. Tests use mocked HTTP. No
+  interactive Slack buttons.
+- P4-T09 [You, with Kiro manifests and Claude backend image] Early hosted deploy: build
+  the containers (P6-T02) and manifests (P6-T03) and deploy the current version to the
+  cloud VM with `DEMO_MODE=true`, so hosting problems show up early. Phase 6 then only
+  updates this deployment.
+- P4-T10 [Claude] Access code. When `DRY_RUN=false` or `DEMO_MODE=true`, `/decision`,
   the manual trigger and the chaos endpoints require `ACCESS_CODE`; the app refuses to
   start in those modes without one. (Moved here from Phase 6: it must exist before
-  fixes are real.)
+  fixes are real, and before the early hosted deploy of P4-T09.)
 
 Exit criteria: with `DRY_RUN=false` on the local cluster, memory-zombie is fixed after
 approval and stays healthy, cursed-release is rolled back, crash-wraith is escalated
-with no action, and a second alert inside the cooldown requires approval.
+with no action, a second alert inside the cooldown requires approval, and a Slack
+message arrives with a working link to the approval page.
 `DRY_RUN` still defaults to true.
 Tag: `phase-4-executor`
 
@@ -236,15 +247,18 @@ Tag: `phase-5-haunted-ui`
   remembers..." with a link.
 - P6-T02 [Claude backend image, Kiro frontend build] Containers: backend Dockerfile
   (python:3.11-slim, non-root user, healthcheck), frontend built and served as static
-  files, docker-compose for local use. SQLite in WAL mode with a busy timeout.
+  files, docker-compose for local use. SQLite in WAL mode with a busy timeout. (First
+  version built in P4-T09.)
 - P6-T03 [Kiro] Deploy manifests in deploy/: Argus Deployment, Service, ConfigMap,
-  Secret template and the RBAC from P4-T07.
+  Secret template and the RBAC from P4-T07. (First version built in P4-T09.)
 - P6-T04 [You, with Kiro] Hosted demo on a small cloud VM (k3s or kind): Argus,
   kube-prometheus-stack and victims; HTTPS; `DEMO_MODE=true`; `ACCESS_CODE` and
   `WEBHOOK_TOKEN` set; rate limits and a daily OpenAI budget cap; a job that resets the
-  victims every 30 minutes. Stand the VM up by November 27 and deploy to it from then
-  on. The demo must stay online and free to test until judging ends (reported as
-  January 29, 2027): budget the VM and the OpenAI cap for about eight weeks.
+  victims every 30 minutes. When the daily OpenAI budget is reached, the demo switches
+  to FakeLLM automatically and shows a banner, so it never breaks for judges. The first
+  deployment is made in P4-T09; this task updates and hardens it. The demo must stay
+  online and free to test until judging ends (reported as January 29, 2027): budget the
+  VM and the OpenAI cap for about eight weeks.
 - P6-T05 Moved to Phase 1 (T20).
 - P6-T06 [You, drafts by Kiro] Final README: problem, features, architecture diagram
   (Mermaid), screenshots, demo link, quickstart, safety model, settings table and a
