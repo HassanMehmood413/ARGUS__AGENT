@@ -28,6 +28,8 @@ Phase 2 spec describes the code as it is today.
   Deployment with its revisions, metrics and the log source; the log tail is 200 lines,
   with secrets redacted.
 - `GET /api/v1/health` also returns `kubernetesMode`.
+- "Alertmanager webhook": optional bearer token (`WEBHOOK_TOKEN`); duplicates are
+  matched by alert occurrence (fingerprint and start time) and by Deployment.
 
 ### Directory layout
 

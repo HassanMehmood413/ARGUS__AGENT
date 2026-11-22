@@ -21,6 +21,10 @@ the Phase 2 requirements describe the code as it is today.
   Deployment with its revisions, metrics and the log source; the log tail is 200 lines
   with secrets redacted.
 - R11.6: the health response also contains `kubernetesMode`.
+- R11.7: an alert is also a duplicate while an incident for the same Deployment is
+  open, and an alert is identified by its fingerprint together with its start time.
+- R2.4: the webhook requires `WEBHOOK_TOKEN` as a bearer token when one is set, and
+  skips a target that cannot be a Kubernetes object name.
 
 ## Glossary
 

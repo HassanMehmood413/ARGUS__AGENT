@@ -111,6 +111,14 @@ class Settings(BaseSettings):
     prometheus_timeout_seconds: int = Field(default=10, ge=1, le=120)
     """Longest a single Prometheus query may take."""
 
+    webhook_token: SecretStr = SecretStr("")
+    """Shared secret for the Alertmanager webhook.
+
+    When set, the webhook only accepts requests that carry it as a bearer
+    token.  Empty (the default) means the webhook accepts any caller, which is
+    acceptable only on a developer machine.
+    """
+
     # ── Persistence ───────────────────────────────────────────────────────────
 
     database_url: str = "sqlite:///argus.db"

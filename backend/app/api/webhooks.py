@@ -6,6 +6,13 @@ Accepts the standard Alertmanager webhook payload (application/json).
 For each firing alert that names a watched namespace and a target, creates an
 Incident and enqueues an agent run.
 
+Authentication
+--------------
+When ``WEBHOOK_TOKEN`` is set, the request must carry it as a bearer token
+(``Authorization: Bearer <token>``); anything else gets ``401``.  When it is
+not set the endpoint accepts any caller, which is only acceptable on a
+developer machine.
+
 Label extraction:
   1. labels.namespace  — required, and must be in WATCHED_NAMESPACES
   2. labels.deployment — preferred target name
@@ -14,10 +21,20 @@ Label extraction:
 
 An alert is skipped (counted in ``skipped``, no incident, no agent run) when
 it is not firing, has no namespace label, names a namespace Argus does not
-watch, or names no target.  Argus never guesses a namespace.
+watch, names no target, or names a target that cannot be a Kubernetes object
+name.  Argus never guesses a namespace.
 
-A firing alert whose fingerprint matches an incident that is still open is
-counted in ``duplicates`` and creates nothing.
+One problem, one incident
+-------------------------
+Alertmanager repeats a firing alert, and one broken app usually trips several
+alert rules (an OOM-killed container is also crash-looping).  A firing alert is
+counted in ``duplicates`` and creates nothing when:
+
+- an incident for the same Deployment is still open, or
+- the same alert was already handled.  "The same alert" is its fingerprint
+  plus the time it started firing, so an alert that resolves and fires again
+  later is a new one.  An incident that ended ``failed`` does not count as
+  handled: the next repeat of the alert starts a fresh investigation.
 """
 
 from __future__ import annotations
@@ -25,19 +42,24 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import secrets
 
-from fastapi import APIRouter, BackgroundTasks
-from pydantic import BaseModel
-from sqlmodel import Session, col, select
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, or_, select
 
 from app.api.agent import run_agent
-from app.api.deps import RunSlotsDep, SessionDep, SettingsDep
+from app.api.deps import ClientsDep, RunSlotsDep, SessionDep, SettingsDep
 from app.config import Settings
 from app.db.models import OPEN_STATUSES, Incident, IncidentSource, IncidentStatus, Severity
+from app.integrations.kubernetes import deployment_name_for, is_valid_object_name
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/webhooks", tags=["webhooks"])
+
+# Alertmanager sends this start time for an alert that has none.
+_ZERO_TIME = "0001-01-01T00:00:00Z"
 
 
 # ── Alertmanager payload schema ───────────────────────────────────────────────
@@ -51,7 +73,10 @@ class AlertmanagerAlert(BaseModel):
     fingerprint: str | None = None
     """Alertmanager's stable id for this alert (a hash of its labels)."""
 
-    model_config = {"extra": "allow"}
+    starts_at: str | None = Field(default=None, alias="startsAt")
+    """When the alert started firing.  It stays the same in every repeat."""
+
+    model_config = {"extra": "allow", "populate_by_name": True}
 
 
 class AlertmanagerPayload(BaseModel):
@@ -63,30 +88,60 @@ class AlertmanagerPayload(BaseModel):
 class WebhookResponse(BaseModel):
     created: list[str]   # incident IDs created
     skipped: int         # alerts that cannot be acted on (not firing, unwatched, no target)
-    duplicates: int      # firing alerts already covered by an incident that is still open
+    duplicates: int      # firing alerts already covered by an incident
+
+
+# ── Authentication ────────────────────────────────────────────────────────────
+
+
+def require_webhook_token(request: Request, settings: SettingsDep) -> None:
+    """Reject the request unless it carries WEBHOOK_TOKEN (when one is set).
+
+    The comparison takes the same time whatever the presented value is, and
+    neither value is ever logged.
+    """
+    expected = settings.webhook_token.get_secret_value()
+    if not expected:
+        return
+    scheme, _, presented = request.headers.get("Authorization", "").partition(" ")
+    valid = scheme.lower() == "bearer" and secrets.compare_digest(
+        presented.strip().encode("utf-8"), expected.encode("utf-8")
+    )
+    if not valid:
+        logger.warning("alertmanager_webhook: rejected a request without a valid token")
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or invalid webhook token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
 
 # ── Route ─────────────────────────────────────────────────────────────────────
 
 
-@router.post("/alertmanager", response_model=WebhookResponse)
+@router.post(
+    "/alertmanager",
+    response_model=WebhookResponse,
+    dependencies=[Depends(require_webhook_token)],
+)
 def alertmanager_webhook(
     payload: AlertmanagerPayload,
     background_tasks: BackgroundTasks,
     session: SessionDep,
     settings: SettingsDep,
     slots: RunSlotsDep,
+    clients: ClientsDep,
 ) -> WebhookResponse:
     """Receive an Alertmanager webhook and create incidents for firing alerts.
 
-    Alertmanager repeats a firing alert until it is resolved.  A repeat of an
-    alert whose incident is still open creates nothing, so one problem is
-    investigated once and a human is asked once.
+    One problem is investigated once and a human is asked once: see "One
+    problem, one incident" in the module docstring.
     """
     started: list[tuple[str, str, str]] = []  # (incident_id, target, namespace)
     skipped = 0
     duplicates = 0
-    seen_in_this_request: set[str] = set()
+    alerts_in_this_request: set[str] = set()
+    deployments_in_this_request: set[tuple[str, str]] = set()
 
     for alert in payload.alerts:
         if alert.status != "firing":
@@ -98,23 +153,32 @@ def alertmanager_webhook(
             skipped += 1
             continue
         namespace, target = extracted
+        deployment = deployment_name_for(target)
 
         fingerprint = alert_fingerprint(alert)
-        if fingerprint in seen_in_this_request or _has_open_incident(session, fingerprint):
+        if (
+            fingerprint in alerts_in_this_request
+            or (namespace, deployment) in deployments_in_this_request
+            or _already_covered(session, alert, fingerprint, namespace, target, deployment)
+        ):
             duplicates += 1
             logger.info(
-                "alertmanager_webhook: alert for %s/%s is already being handled "
+                "alertmanager_webhook: alert for %s/%s is already covered by an incident "
                 "(fingerprint=%s)",
                 namespace,
                 target,
                 fingerprint,
             )
             continue
-        seen_in_this_request.add(fingerprint)
+        alerts_in_this_request.add(fingerprint)
+        deployments_in_this_request.add((namespace, deployment))
 
         inc = Incident(
             pod_name=target,
             namespace=namespace,
+            # A first answer from the name alone; collect_evidence replaces it
+            # with the owner the cluster reports.
+            deployment_name=deployment,
             source=IncidentSource.alertmanager,
             fingerprint=fingerprint,
             status=IncidentStatus.pending,
@@ -133,7 +197,9 @@ def alertmanager_webhook(
     # Commit before any agent run is queued: the runner updates these rows.
     session.commit()
     for incident_id, target, namespace in started:
-        background_tasks.add_task(run_agent, incident_id, target, namespace, settings, slots)
+        background_tasks.add_task(
+            run_agent, incident_id, target, namespace, settings, slots, clients
+        )
 
     return WebhookResponse(
         created=[incident_id for incident_id, _, _ in started],
@@ -145,27 +211,61 @@ def alertmanager_webhook(
 # ── Duplicate detection ───────────────────────────────────────────────────────
 
 
-def alert_fingerprint(alert: AlertmanagerAlert) -> str:
-    """Stable id of an alert: Alertmanager's own fingerprint, else a label hash.
+def _started_at(alert: AlertmanagerAlert) -> str | None:
+    """The alert's start time, or None when Alertmanager did not send a real one."""
+    value = (alert.starts_at or "").strip()
+    return value if value and value != _ZERO_TIME else None
 
-    The fallback hashes the sorted labels, so the same alert always maps to the
-    same value regardless of label order.
+
+def alert_fingerprint(alert: AlertmanagerAlert) -> str:
+    """Stable id of one firing alert.
+
+    Alertmanager's own fingerprint, else a hash of the sorted labels (so label
+    order never matters).  When the alert carries a start time it is appended:
+    the same rule firing again later is a different alert.
     """
     if alert.fingerprint:
-        return alert.fingerprint
-    canonical = json.dumps(sorted(alert.labels.items()), separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+        base = alert.fingerprint
+    else:
+        canonical = json.dumps(sorted(alert.labels.items()), separators=(",", ":"))
+        base = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    started = _started_at(alert)
+    return f"{base}@{started}" if started else base
 
 
-def _has_open_incident(session: Session, fingerprint: str) -> bool:
-    """True when an incident for this alert is still pending, running or waiting."""
-    statement = (
+def _already_covered(
+    session: Session,
+    alert: AlertmanagerAlert,
+    fingerprint: str,
+    namespace: str,
+    target: str,
+    deployment: str,
+) -> bool:
+    """True when an existing incident already takes care of this alert."""
+    # 1. An incident for the same Deployment is still open.
+    same_workload = (
         select(Incident.id)
-        .where(col(Incident.fingerprint) == fingerprint)
+        .where(col(Incident.namespace) == namespace)
+        .where(
+            or_(
+                col(Incident.deployment_name) == deployment,
+                col(Incident.pod_name) == target,
+            )
+        )
         .where(col(Incident.status).in_(OPEN_STATUSES))
         .limit(1)
     )
-    return session.exec(statement).first() is not None
+    if session.exec(same_workload).first() is not None:
+        return True
+
+    # 2. This very alert was handled before.  Without a start time a repeat
+    #    cannot be told from a new occurrence, so only open incidents count.
+    same_alert = select(Incident.id).where(col(Incident.fingerprint) == fingerprint).limit(1)
+    if _started_at(alert) is None:
+        same_alert = same_alert.where(col(Incident.status).in_(OPEN_STATUSES))
+    else:
+        same_alert = same_alert.where(col(Incident.status) != IncidentStatus.failed)
+    return session.exec(same_alert).first() is not None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -194,6 +294,15 @@ def _extract_labels(labels: dict[str, str], settings: Settings) -> tuple[str, st
             "alertmanager_webhook: skipping alert in namespace '%s' with no "
             "deployment, service or pod label",
             namespace,
+        )
+        return None
+    if not is_valid_object_name(target):
+        # %r: the value is untrusted and may contain control characters.
+        logger.warning(
+            "alertmanager_webhook: skipping alert in namespace '%s': target %r is "
+            "not a valid Kubernetes object name",
+            namespace,
+            target[:80],
         )
         return None
     return namespace, target

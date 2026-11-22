@@ -163,7 +163,7 @@ class TestDotenvFile:
 
 
 class TestClusterSettings:
-    """KUBERNETES_MODE, KUBERNETES_CONTEXT and the two timeouts."""
+    """KUBERNETES_MODE, KUBERNETES_CONTEXT, the two timeouts and WEBHOOK_TOKEN."""
 
     def test_defaults_need_no_cluster(self) -> None:
         s = Settings()
@@ -171,15 +171,18 @@ class TestClusterSettings:
         assert s.kubernetes_context == ""
         assert s.kubernetes_timeout_seconds == 10
         assert s.prometheus_timeout_seconds == 10
+        assert s.webhook_token.get_secret_value() == ""
 
     def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("KUBERNETES_MODE", "real")
         monkeypatch.setenv("KUBERNETES_CONTEXT", " kind-argus ")
         monkeypatch.setenv("KUBERNETES_TIMEOUT_SECONDS", "5")
         monkeypatch.setenv("PROMETHEUS_TIMEOUT_SECONDS", "3")
+        monkeypatch.setenv("WEBHOOK_TOKEN", "from-the-environment")
         s = Settings()
         assert (s.kubernetes_mode, s.kubernetes_context) == ("real", "kind-argus")
         assert (s.kubernetes_timeout_seconds, s.prometheus_timeout_seconds) == (5, 3)
+        assert s.webhook_token.get_secret_value() == "from-the-environment"
 
     def test_mode_is_normalised(self) -> None:
         assert Settings(kubernetes_mode=" Real ").kubernetes_mode == "real"
@@ -207,6 +210,12 @@ class TestClusterSettings:
     def test_prometheus_url_must_be_http(self, url: str) -> None:
         with pytest.raises(ValueError, match="prometheus_url"):
             Settings(prometheus_url=url)
+
+    def test_webhook_token_is_masked(self) -> None:
+        s = Settings(webhook_token="do-not-print-me")  # type: ignore[arg-type]
+        assert "do-not-print-me" not in repr(s)
+        assert "do-not-print-me" not in str(s.model_dump())
+        assert "do-not-print-me" not in s.model_dump_json()
 
 
 class TestCsvParsing:
