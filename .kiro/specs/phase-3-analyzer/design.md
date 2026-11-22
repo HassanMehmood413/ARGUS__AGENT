@@ -237,15 +237,21 @@ hangs without exiting.
 context as the other victims.
 
 ```sh
+trap 'exit 0' TERM INT                    # the shell is PID 1
 echo "Starting frozen-specter..."
 httpd -f -p 8080 -h /www &
 pid=$!
 echo "Listening on :8080"
-sleep 240
+delay=240                                 # 20 for a freeze on demand, see below
+echo "Answering for ${delay}s"
+sleep "$delay" & wait $!
 echo "(the specter stops answering)"     # the last line it ever logs
-kill -STOP $pid                           # alive, but answers nothing
-wait
+kill -STOP "$pid"                         # alive, but answers nothing
+while true; do sleep 3600 & wait $!; done
 ```
+
+`sleep & wait` instead of a plain `sleep`, so a restart does not have to wait for the
+grace period: a trapped signal ends `wait` at once.
 
 - Readiness probe: HTTP GET `/` every 5 seconds, 2 second timeout, 3 failures. No
   liveness probe, on purpose, with a comment saying so.
@@ -267,8 +273,10 @@ running, so the expression does not match it; the inhibit rule in
 `alertmanager-values.yaml` is extended as a second safeguard (the three specific alerts
 hold this one back for the same namespace, pod and container).
 
-Timeline on the cluster: the app freezes 4 minutes after `make victims-up`, the alert
-fires about 2.5 minutes later, the incident follows within seconds.
+Timeline on the kind cluster (measured): the app freezes 4 minutes after it starts, the
+pod is not ready about 15 seconds later (3 failed probes), the rule is pending as soon
+as kube-state-metrics has been scraped and fires 2 minutes after that, about 3 minutes
+after the freeze. The incident follows within seconds.
 
 **Severity and approval.** The alert is `critical` because the app serves nothing. That
 changes how the incident is shown and nothing else: `may_auto_apply` looks at the
@@ -283,10 +291,22 @@ so that the fix still works afterwards:
 - The pod template has an environment variable `FREEZE_REQUESTED_AT` (seconds since
   the epoch, empty by default). Chaos sets it to the current time, which starts a
   rollout.
-- A pod that starts within 60 seconds of that time freezes 20 seconds after it starts
-  (long enough to become ready once). Any pod that starts later, including the one
-  Argus creates with its restart, ignores the value and runs for the normal 240
-  seconds. A restart therefore heals an on-demand freeze exactly like a natural one.
+- A pod freezes 20 seconds after it starts (long enough to become ready once) when
+  both hold: it starts within 60 seconds of that time, and no restart was requested
+  since then. Otherwise it runs for the normal 240 seconds.
+- "A restart was requested" is read from the pod template annotation
+  `kubectl.kubernetes.io/restartedAt`, which the pod receives as `RESTARTED_AT`
+  through the downward API. `kubectl rollout restart` writes it, and so does Argus's
+  `restart_deployment` (P4-T01), in the same RFC 3339 form. A restart at or after the
+  freeze request, or one whose time cannot be read, heals; one from before the
+  request does not count.
+- A time window alone is not enough. Checked on the kind cluster: a restart 55
+  seconds after the freeze request started a pod inside the window, and that pod froze
+  again. With `DRY_RUN=false` a manual trigger right after a freeze does exactly that.
+  The annotation makes a restart heal however soon it comes.
+- busybox `date` cannot read RFC 3339, so the script cuts off the offset and applies
+  it itself (tested for `Z`, `+hh:mm`, `-hh:mm`, fractions of a second and unreadable
+  values).
 - The Deployment uses the `Recreate` strategy, so there is one pod at a time and the
   evidence shows the frozen pod and nothing else.
 

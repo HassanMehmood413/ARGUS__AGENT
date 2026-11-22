@@ -1,4 +1,4 @@
-"""Fake Kubernetes client: the four demo victims, with no cluster.
+"""Fake Kubernetes client: the five demo victims, with no cluster.
 
 Used when ``KUBERNETES_MODE=fake`` (the default), by the test suite and by the
 offline demo.  The data mirrors the real apps in ``cluster/victims/`` as they
@@ -159,7 +159,7 @@ def _back_off_message(pod_name: str) -> str:
     return f"back-off 5m0s restarting failed container=app pod={pod_name}_{FAKE_NAMESPACE}"
 
 
-# ── The four victims (cluster/victims/), as they look when they are broken ────
+# ── The five victims (cluster/victims/), as they look when they are broken ────
 
 _HEALTHY_GHOST = _FakeVictim(
     deployment=_deployment(
@@ -350,11 +350,51 @@ _CURSED_RELEASE = _FakeVictim(
     ),
 )
 
+# The process is stopped, not dead: the container is running, it has never
+# restarted, and only the readiness probe notices that nothing answers.
+_FROZEN_SPECTER = _FakeVictim(
+    deployment=_deployment(
+        "frozen-specter", image="frozen-specter:1.0", memory_limit="32Mi", memory_request="16Mi"
+    ),
+    replicasets=(
+        _replicaset(
+            "frozen-specter",
+            "6c8b7d9f54",
+            revision=1,
+            image="frozen-specter:1.0",
+            replicas=1,
+            ready=0,
+        ),
+    ),
+    pods=(
+        _FakePod(
+            info=_pod("frozen-specter", "6c8b7d9f54", "t9v2c", image="frozen-specter:1.0"),
+            logs=(
+                "[2026-10-31 00:00:01] INFO  Starting frozen-specter...\n"
+                "[2026-10-31 00:00:01] INFO  Listening on :8080\n"
+                "[2026-10-31 00:00:01] INFO  Answering for 240s\n"
+                "[2026-10-31 00:04:01] INFO  (the specter stops answering)\n"
+            ),
+            events=(
+                _event("Started", "Started container app", 1, "Normal"),
+                _event(
+                    "Unhealthy",
+                    'Readiness probe failed: Get "http://10.244.0.21:8080/": context deadline '
+                    "exceeded (Client.Timeout exceeded while awaiting headers)",
+                    24,
+                    "Warning",
+                ),
+            ),
+        ),
+    ),
+)
+
 FAKE_VICTIMS: tuple[_FakeVictim, ...] = (
     _HEALTHY_GHOST,
     _MEMORY_ZOMBIE,
     _CRASH_WRAITH,
     _CURSED_RELEASE,
+    _FROZEN_SPECTER,
 )
 
 # What the fake cluster reports for a workload it does not know: a plain crash

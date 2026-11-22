@@ -76,7 +76,7 @@ class DecisionRequest(BaseModel):
     reason: str | None = None
 
 
-Scenario = Literal["crash_loop", "oom", "bad_release"]
+Scenario = Literal["crash_loop", "oom", "bad_release", "not_responding"]
 
 
 class ManualTriggerRequest(BaseModel):

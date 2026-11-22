@@ -108,3 +108,36 @@ spec:
               Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
               {{ $labels.namespace }} has used more than 90% of its memory limit for
               2 minutes ({{ $value | humanizePercentage }}).
+
+        # The container is running but not ready: the process is alive and
+        # answers nothing (a hang, a deadlock). Kubernetes does not restart
+        # it unless it has a liveness probe, so the pod stays "Running" with
+        # zero restarts and serves nobody.
+        #
+        # A container that crash-loops or cannot pull its image is waiting,
+        # not running, so this expression does not match it; an inhibit rule
+        # in alertmanager-values.yaml is a second safeguard.
+        #
+        # Critical, because the app serves nothing. The severity changes how
+        # the incident is shown and never how a fix is approved.
+        #
+        # 2 minutes here. The demo deployment (P6-T04) applies this rule with
+        # `for: 1m`, so a freeze started from the chaos panel shows up sooner.
+        - alert: ArgusContainerNotResponding
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_running{namespace="crypt"}
+            ) == 1
+            and on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_status_ready{namespace="crypt"}
+            ) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is running but not responding"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been running without passing its readiness
+              probe for more than 2 minutes.

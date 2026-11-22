@@ -255,7 +255,10 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   freezes again later; the cooldown of P4-T04 is what prevents a restart loop.
   - It can also be frozen at once, for the chaos panel (P5-T05). Chaos may only patch
     a victim's Deployment, so the victim has a hook a patch can set, and a restart
-    after an on-demand freeze must still heal it.
+    after an on-demand freeze must still heal it, however soon it comes. Done on
+    November 22: the hook is `FREEZE_REQUESTED_AT`; the pod also reads the restart
+    annotation (P4-T01), because a time window alone let a restart 55 seconds after
+    the freeze freeze again.
   - The not-responding alert has severity critical and fires after 2 minutes; in the
     demo deployment (`DEMO_MODE=true`, P6-T04) after 1 minute. Prometheus cannot read
     `DEMO_MODE`, so the shorter time is a value of the demo's rule file.
@@ -276,7 +279,9 @@ Tag: `phase-3-analyzer`
 Goal: approved fixes really change the cluster, and Argus checks that they worked.
 
 - P4-T01 [Claude] Real actions with the kubernetes client: restart_deployment
-  (restartedAt annotation), rollback_deployment (previous ReplicaSet template),
+  (the pod template annotation `kubectl.kubernetes.io/restartedAt`, in the RFC 3339
+  form `kubectl rollout restart` writes; frozen-specter reads it to know that a restart
+  came after an on-demand freeze, P3-T08), rollback_deployment (previous ReplicaSet template),
   scale_deployment (bounded), set_memory_limit (bounded; request never above limit).
   No deletes.
 - P4-T02 [Claude] Snapshot the deployment before and after every action and store both

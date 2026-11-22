@@ -10,9 +10,11 @@ Routing (unit):
     and when proposed_actions is empty.
   - route_after_decision returns "apply_fix" only on "approved".
 
-Hypothesis property test (calls the REAL routing function from graph.py):
+Hypothesis property tests (call the REAL routing function from graph.py):
   - For ANY list of proposed actions where at least one has risk "medium" or
     "high", route_after_propose always returns "await_approval".
+  - The severity of an incident never changes the route; the graph is not
+    even given it.
 
 Nodes (unit):
   - parse_confidence, propose_fix, apply_fix (approval re-check), summarize.
@@ -33,6 +35,7 @@ No real LLM or Kubernetes calls are made.
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -56,6 +59,7 @@ from app.agents.nodes.propose_fix import propose_fix
 from app.agents.nodes.summarize import summarize
 from app.agents.state import AgentState, ProposedAction
 from app.config import Settings
+from app.db.models import Severity
 from app.integrations.kubernetes import NamespaceNotWatchedError
 from app.integrations.llm import LLMProvider
 
@@ -234,6 +238,47 @@ def test_any_medium_or_high_risk_forces_human_approval(
     assert result == "await_approval", (
         f"Expected 'await_approval' for actions {action_specs!r} but got {result!r}"
     )
+
+
+# ── Severity never changes the route (Phase 3, design Property 8) ────────────
+
+
+class TestSeverityIsInvisibleToTheRouter:
+    """The severity of an incident decides how it is shown, never how a fix is
+    approved.  A critical alert with a low-risk fix (frozen-specter) is applied
+    as automatically as any other; a low-severity one with a medium-risk fix
+    still waits for a human."""
+
+    def test_the_agent_state_has_no_severity(self) -> None:
+        assert not any("severity" in key for key in AgentState.__annotations__)
+
+    def test_a_run_is_started_without_the_severity(self) -> None:
+        from app.api.agent import resume_agent, run_agent
+
+        for entry_point in (run_agent, resume_agent):
+            assert "severity" not in inspect.signature(entry_point).parameters
+
+
+@h_settings(max_examples=300)
+@given(
+    action_specs=st.lists(st.tuples(_action_name, _risk_choices), max_size=4),
+    confidence=st.floats(min_value=0.0, max_value=1.0, allow_nan=False),
+    severities=st.lists(st.sampled_from([s.value for s in Severity]), min_size=2, max_size=4),
+)
+def test_severity_never_changes_the_route(
+    action_specs: list[tuple[str, str]], confidence: float, severities: list[str]
+) -> None:
+    """Property 8: for any proposed actions and confidence, the route out of
+    propose_fix is the same whatever severity is put next to them, and the same
+    as with no severity at all."""
+    s = _default_settings()
+    actions = [_action(name, risk) for name, risk in action_specs]
+    state = AgentState(proposed_actions=actions, confidence=confidence)
+    expected = route_after_propose(state, s)
+
+    for severity in severities:
+        with_severity: dict[str, Any] = {**state, "severity": severity}
+        assert route_after_propose(with_severity, s) == expected  # type: ignore[arg-type]
 
 
 # ── Node unit tests ───────────────────────────────────────────────────────────

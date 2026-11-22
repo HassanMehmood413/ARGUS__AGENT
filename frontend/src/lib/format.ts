@@ -45,6 +45,11 @@ export const SCENARIOS: { value: Scenario; label: string; hint: string }[] = [
     label: "Bad release",
     hint: "cursed-release cannot start. Medium-risk rollback, needs your approval.",
   },
+  {
+    value: "not_responding",
+    label: "Not responding",
+    hint: "frozen-specter runs but answers nothing. Low-risk restart, applied automatically.",
+  },
 ];
 
 /**
@@ -83,7 +88,11 @@ export function podStatus(incident: Incident): PodStatus {
     case "Pending":
       return { icon: "🪦", label: "Pending" };
     case "Running":
-      return { icon: "✅", label: "Running" };
+      // A process that hangs is still "Running"; only readiness shows it.
+      // (`pod.status` is empty on incidents stored before readiness was recorded.)
+      return pod.status && !pod.ready
+        ? { icon: "❄️", label: "Running, not ready" }
+        : { icon: "✅", label: "Running" };
     case "ImagePullBackOff":
     case "ErrImagePull":
     case "InvalidImageName":

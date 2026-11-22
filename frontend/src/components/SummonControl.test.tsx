@@ -17,15 +17,18 @@ beforeEach(() => {
 });
 
 describe("SummonControl", () => {
-  it("offers the three scenarios and explains the selected one", () => {
+  it("offers the four scenarios and explains the selected one", () => {
     render(<SummonControl onSummoned={vi.fn()} />);
 
     const options = screen.getAllByRole("option").map((option) => option.textContent);
-    expect(options).toEqual(["Crash loop", "Out of memory", "Bad release"]);
+    expect(options).toEqual(["Crash loop", "Out of memory", "Bad release", "Not responding"]);
     expect(screen.getByText(/applied automatically/i)).toBeVisible();
 
     fireEvent.change(screen.getByLabelText("Scenario"), { target: { value: "oom" } });
     expect(screen.getByText(/needs your approval/i)).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Scenario"), { target: { value: "not_responding" } });
+    expect(screen.getByText(/frozen-specter runs but answers nothing/i)).toBeVisible();
   });
 
   it("summons the default crash-loop scenario", async () => {

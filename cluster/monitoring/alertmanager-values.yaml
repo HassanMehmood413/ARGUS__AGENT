@@ -92,3 +92,14 @@ alertmanager:
           - "namespace"
           - "pod"
           - "container"
+      # "Running but not responding" is the least specific description of a
+      # broken container. When one of the specific alerts fires for the same
+      # container, that one opens the incident and this one is held back.
+      - source_matchers:
+          - 'alertname =~ "ArgusContainerOOMKilled|ArgusContainerCrashLooping|ArgusContainerImagePullFailed"'
+        target_matchers:
+          - "alertname = ArgusContainerNotResponding"
+        equal:
+          - "namespace"
+          - "pod"
+          - "container"

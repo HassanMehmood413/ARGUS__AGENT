@@ -10,6 +10,8 @@ Journeys (roadmap Phase 2 exit criteria, on recorded data):
 - memory-zombie: OOM-killed → real evidence → waits for approval → dry-run fix.
 - cursed-release: image that cannot be pulled → rollback proposed.
 - crash-wraith: crash loop → low-risk restart, dry run.
+- frozen-specter (added in Phase 3): running but not responding → low-risk
+  restart, dry run, although the alert is critical.
 - One notification per broken pod gives exactly one incident per victim.
 - Prometheus down, previous log unreadable, cluster unreachable, a target that
   is not a Deployment.
@@ -260,6 +262,38 @@ def test_crash_wraith_is_restarted_in_dry_run(investigate: Investigate) -> None:
     assert "would restart_deployment crash-wraith in crypt" in incident["report"]
 
 
+def test_frozen_specter_is_restarted_in_dry_run(investigate: Investigate, cluster: Cluster) -> None:
+    """A stopped process.  The alert is critical, the fix is low risk, and the
+    severity does not stand between the two: no human is asked."""
+    incident = investigate("ArgusContainerNotResponding", kf.SPECTER_POD)
+
+    assert incident["status"] == "resolved"
+    assert incident["severity"] == "critical"
+    assert incident["decision"] is None
+    assert incident["deploymentName"] == "frozen-specter"
+    assert (incident["proposedAction"], incident["risk"]) == ("restart_deployment", "low")
+
+    evidence = incident["evidence"]
+    pod = evidence["pod"]
+    assert (pod["phase"], pod["status"]) == ("Running", "Running")
+    assert (pod["ready"], pod["restartCount"], pod["lastTerminationReason"]) == (False, 0, None)
+    assert evidence["logs"].endswith("(the specter stops answering)")
+    assert evidence["logSource"] == "current"
+    assert evidence["deployment"]["readyReplicas"] == 0
+
+    diagnosis = incident["diagnosis"]
+    assert diagnosis["category"] == "not_responding"
+    assert diagnosis["evidenceRefs"] == [
+        "pod status: Running, not ready (0 restarts)",
+        f"event Unhealthy x31: {kf.READINESS_PROBE_MESSAGE}",
+    ]
+    assert "would restart_deployment frozen-specter in crypt" in incident["report"]
+
+    # The container never restarted, so there is no earlier run to read a log from.
+    log_reads = cluster.core.called("read_namespaced_pod_log")
+    assert log_reads and not any(call.get("previous") for call in log_reads)
+
+
 def test_one_notification_per_broken_pod_gives_one_incident_per_victim(
     app_client: TestClient, cluster: Cluster
 ) -> None:
@@ -274,16 +308,19 @@ def test_one_notification_per_broken_pod_gives_one_incident_per_victim(
     cursed = _notify(
         app_client, _alert("ArgusContainerImagePullFailed", kf.CURSED_BROKEN_POD, "warning")
     )
+    specter = _notify(app_client, _alert("ArgusContainerNotResponding", kf.SPECTER_POD))
     repeat = _notify(app_client, _alert("ArgusContainerCrashLooping", kf.WRAITH_POD))
 
     assert (len(zombie["created"]), zombie["duplicates"]) == (1, 1)
     assert (len(wraith["created"]), len(cursed["created"])) == (1, 1)
+    assert len(specter["created"]) == 1
     assert repeat == {"created": [], "skipped": 0, "duplicates": 1}
 
     incidents = app_client.get("/api/v1/incidents").json()
     assert sorted((i["deploymentName"], i["status"]) for i in incidents) == [
         ("crash-wraith", "resolved"),
         ("cursed-release", "awaiting_approval"),
+        ("frozen-specter", "resolved"),
         ("memory-zombie", "awaiting_approval"),
     ]
     for incident in incidents:

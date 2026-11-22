@@ -1,7 +1,7 @@
 """A recorded cluster for tests of the real Kubernetes client.
 
 The objects below are built with the official client's own model classes and
-copy what the kind cluster reported for the four demo victims on 2026-11-22
+copy what the kind cluster reported for the five demo victims on 2026-11-22
 (names, container states, events).  ``FakeCoreApi`` and ``FakeAppsApi`` stand
 in for ``CoreV1Api`` and ``AppsV1Api``: they answer from this data and record
 every call, so no test opens a network connection.
@@ -28,11 +28,17 @@ WRAITH_POD = "crash-wraith-84f7b6d68-qh8rw"
 CURSED_BROKEN_POD = "cursed-release-65cc7879c5-wkkmj"
 CURSED_HEALTHY_POD = "cursed-release-78f65f8f47-2jmfm"
 GHOST_POD = "healthy-ghost-775fb9784d-kmw46"
+SPECTER_POD = "frozen-specter-5bd869cd7b-dqkpq"
 
 IMAGE_PULL_MESSAGE = (
     'Back-off pulling image "busybox:2.0-cursed": ErrImagePull: rpc error: code = NotFound '
     'desc = failed to pull and unpack image "docker.io/library/busybox:2.0-cursed": '
     "docker.io/library/busybox:2.0-cursed: not found"
+)
+
+READINESS_PROBE_MESSAGE = (
+    'Readiness probe failed: Get "http://10.244.0.28:8080/": context deadline exceeded '
+    "(Client.Timeout exceeded while awaiting headers)"
 )
 
 
@@ -217,8 +223,14 @@ def _back_off(pod_name: str) -> str:
 
 
 def victim_pods() -> list[k8s.V1Pod]:
-    """The five pods of namespace ``crypt`` after ``make victims-up``."""
+    """The six pods of namespace ``crypt``, four minutes after ``make victims-up``."""
     return [
+        # Stopped, not dead: running, never restarted, and not ready.
+        pod(
+            SPECTER_POD,
+            "frozen-specter",
+            statuses=[container_status(running(), ready=False)],
+        ),
         pod(
             WRAITH_POD,
             "crash-wraith",
@@ -318,6 +330,15 @@ def victim_events() -> list[k8s.CoreV1Event]:
             minutes=43,
         ),
         event(GHOST_POD, "Started", "Container started"),
+        event(SPECTER_POD, "Started", "Container started"),
+        event(
+            SPECTER_POD,
+            "Unhealthy",
+            READINESS_PROBE_MESSAGE,
+            count=31,
+            type_="Warning",
+            minutes=7,
+        ),
     ]
 
 
@@ -330,6 +351,7 @@ def victim_deployments() -> list[k8s.V1Deployment]:
             ready=1,
             containers=[container(image="busybox:2.0-cursed")],
         ),
+        deployment("frozen-specter"),
         deployment("healthy-ghost", ready=1),
         deployment(
             "memory-zombie",
@@ -347,6 +369,7 @@ def victim_replica_sets() -> list[k8s.V1ReplicaSet]:
             "cursed-release-65cc7879c5", "cursed-release", revision=2, image="busybox:2.0-cursed"
         ),
         replica_set("cursed-release-78f65f8f47", "cursed-release", revision=1, ready=1),
+        replica_set("frozen-specter-5bd869cd7b", "frozen-specter"),
         replica_set("healthy-ghost-775fb9784d", "healthy-ghost", ready=1),
         replica_set("memory-zombie-7df6797bc5", "memory-zombie", image="python:3.11-alpine"),
     ]
@@ -361,6 +384,10 @@ VICTIM_LOGS: dict[str, str] = {
     ZOMBIE_POD: "Starting memory-zombie...\nLoading catalogue into memory (96 MiB)\n",
     CURSED_HEALTHY_POD: "Starting cursed-release 1.0...\nListening on :8080\n",
     GHOST_POD: "Starting healthy-ghost...\nListening on :8080\n",
+    SPECTER_POD: (
+        "Starting frozen-specter...\nListening on :8080\nAnswering for 240s\n"
+        "(the specter stops answering)\n"
+    ),
 }
 
 

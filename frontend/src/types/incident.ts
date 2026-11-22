@@ -19,9 +19,15 @@ export type Severity = "low" | "medium" | "high" | "critical";
 
 export type Risk = "low" | "medium" | "high";
 
-export type Scenario = "crash_loop" | "oom" | "bad_release";
+export type Scenario = "crash_loop" | "oom" | "bad_release" | "not_responding";
 
-export type DiagnosisCategory = "crash_loop" | "oom" | "bad_release" | "healthy" | "unknown";
+export type DiagnosisCategory =
+  | "crash_loop"
+  | "oom"
+  | "bad_release"
+  | "not_responding"
+  | "healthy"
+  | "unknown";
 
 export interface PodEvidence {
   name: string;

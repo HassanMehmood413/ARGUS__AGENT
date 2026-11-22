@@ -70,6 +70,29 @@ class TestFakeMirrorsARealCluster:
         assert broken.image == "cursed-release:2.0-cursed"
 
     @pytest.mark.anyio
+    async def test_frozen_specter_is_running_and_not_ready_without_a_restart(
+        self, fake: KubernetesClient
+    ) -> None:
+        """A stopped process: nothing in the container state says it is broken.
+        Only the readiness probe does."""
+        pods = {p.labels["app"]: p for p in await fake.list_pods("default")}
+        frozen = pods["frozen-specter"]
+
+        assert (frozen.phase, frozen.state, frozen.status) == ("Running", "running", "Running")
+        assert (frozen.ready, frozen.restart_count) == (False, 0)
+        assert frozen.waiting_reason is None and frozen.last_termination_reason is None
+        assert frozen.troubled is False
+
+        events = await fake.get_events("default", pod_name=frozen.name)
+        unhealthy = [e for e in events if e.reason == "Unhealthy"]
+        assert unhealthy and unhealthy[0].type == "Warning"
+        assert unhealthy[0].message.startswith("Readiness probe failed")
+
+        assert "stops answering" in await fake.get_pod_logs(frozen.name, "default")
+        with pytest.raises(PreviousLogsUnavailableError, match="has not restarted"):
+            await fake.get_pod_logs_previous(frozen.name, "default")
+
+    @pytest.mark.anyio
     async def test_every_pod_is_owned_by_a_replica_set_of_its_deployment(
         self, fake: KubernetesClient
     ) -> None:
@@ -113,7 +136,8 @@ class TestFakeMirrorsARealCluster:
 
     @pytest.mark.anyio
     async def test_all_replica_sets(self, fake: KubernetesClient) -> None:
-        assert len(await fake.get_replicasets("default")) == 5
+        """One per victim, and two for cursed-release."""
+        assert len(await fake.get_replicasets("default")) == 6
 
     @pytest.mark.anyio
     async def test_previous_log_exists_only_for_a_container_that_restarted(

@@ -20,10 +20,11 @@ function withPod(
   status: string,
   lastTerminationReason: string | null = null,
   phase = "Running",
+  ready = status === "Running",
 ): Evidence {
   return {
     ...oomEvidence,
-    pod: { ...oomEvidence.pod!, phase, status, lastTerminationReason },
+    pod: { ...oomEvidence.pod!, phase, status, lastTerminationReason, ready },
   };
 }
 
@@ -44,6 +45,16 @@ describe("podStatus", () => {
   it("does not call a crash-looping pod healthy because its phase is Running", () => {
     const incident = makeIncident({ evidence: withPod("CrashLoopBackOff", "Error", "Running") });
     expect(podStatus(incident).label).toBe("CrashLoopBackOff");
+  });
+
+  it("does not call a pod that runs but is not ready healthy", () => {
+    const incident = makeIncident({ evidence: withPod("Running", null, "Running", false) });
+    expect(podStatus(incident)).toEqual({ icon: "❄️", label: "Running, not ready" });
+  });
+
+  it("shows a running pod of an older incident, stored without readiness, as running", () => {
+    const incident = makeIncident({ evidence: withPod("", null, "Running", false) });
+    expect(podStatus(incident)).toEqual({ icon: "✅", label: "Running" });
   });
 
   it("falls back to the phase for incidents stored before the status field existed", () => {

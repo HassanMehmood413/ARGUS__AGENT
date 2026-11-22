@@ -75,6 +75,7 @@ class TestListPods:
             kf.CURSED_BROKEN_POD,
             kf.CURSED_HEALTHY_POD,
             kf.GHOST_POD,
+            kf.SPECTER_POD,
         }
         assert core.calls[0][1] == ("crypt",)
 
@@ -117,6 +118,20 @@ class TestListPods:
         assert pod.last_termination_reason is None
         assert pod.image == "busybox:2.0-cursed"
         assert pod.troubled is True
+
+    @pytest.mark.anyio
+    async def test_hung_pod_differs_from_a_healthy_one_only_in_readiness(self) -> None:
+        """frozen-specter: its process is stopped.  Kubernetes still calls the
+        pod Running, with a running container and no restart."""
+        client, _, _ = _client()
+        pods = {p.name: p for p in await client.list_pods("crypt")}
+        frozen, healthy = pods[kf.SPECTER_POD], pods[kf.GHOST_POD]
+
+        assert (frozen.phase, frozen.status, frozen.state) == ("Running", "Running", "running")
+        assert (frozen.restart_count, frozen.last_termination_reason) == (0, None)
+        assert frozen.troubled is False
+        assert frozen.ready is False
+        assert healthy.ready is True
 
     @pytest.mark.anyio
     async def test_healthy_pod(self) -> None:
@@ -475,7 +490,7 @@ class TestDeployments:
     @pytest.mark.anyio
     async def test_all_replica_sets_of_the_namespace(self) -> None:
         client, _, _ = _client()
-        assert len(await client.get_replicasets("crypt")) == 5
+        assert len(await client.get_replicasets("crypt")) == 6
 
     @pytest.mark.anyio
     async def test_replica_set_without_a_deployment_has_no_owner(self) -> None:

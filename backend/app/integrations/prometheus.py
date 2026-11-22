@@ -2,7 +2,7 @@
 
 ``MetricsClient`` is the interface.  ``PrometheusClient`` queries the
 Prometheus HTTP API; ``FakeMetricsClient`` returns built-in numbers for the
-four demo victims.  ``KUBERNETES_MODE`` selects between them together with the
+five demo victims.  ``KUBERNETES_MODE`` selects between them together with the
 Kubernetes client (see ``app.integrations.clients``).
 
 Metrics are extra context, never a precondition.  ``get_metrics`` does not
@@ -304,6 +304,13 @@ _FAKE_METRICS: dict[str, WorkloadMetrics] = {
         cpu_usage_millicores=1.0,
         memory_usage_bytes=3 * _MIB,
         memory_limit_bytes=64 * _MIB,
+        restart_rate_per_minute=0.0,
+    ),
+    # Stopped, so it uses no CPU at all; it has never restarted.
+    "frozen-specter": WorkloadMetrics(
+        cpu_usage_millicores=0.0,
+        memory_usage_bytes=1 * _MIB,
+        memory_limit_bytes=32 * _MIB,
         restart_rate_per_minute=0.0,
     ),
 }

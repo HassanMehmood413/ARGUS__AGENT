@@ -67,13 +67,14 @@ class TestReadMethods:
         assert all(isinstance(p, PodInfo) for p in pods)
 
     @pytest.mark.anyio
-    async def test_list_pods_returns_the_four_victims(self, client_dry: KubernetesClient) -> None:
+    async def test_list_pods_returns_the_five_victims(self, client_dry: KubernetesClient) -> None:
         pods = await client_dry.list_pods("default")
         assert {p.labels["app"] for p in pods} == {
             "healthy-ghost",
             "memory-zombie",
             "crash-wraith",
             "cursed-release",
+            "frozen-specter",
         }
         assert all(p.labels.get("argus.dev/victim") == "true" for p in pods)
 
@@ -86,6 +87,8 @@ class TestReadMethods:
         assert pods["memory-zombie"].last_termination_reason == "OOMKilled"
         assert pods["crash-wraith"].status == "CrashLoopBackOff"
         assert pods["cursed-release"].status == "ImagePullBackOff"
+        frozen = pods["frozen-specter"]
+        assert (frozen.status, frozen.ready, frozen.restart_count) == ("Running", False, 0)
 
     @pytest.mark.anyio
     async def test_victim_pod_names_look_like_deployment_pods(

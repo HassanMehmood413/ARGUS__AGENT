@@ -130,6 +130,35 @@ def _crash_loop_signals(evidence: Evidence) -> list[str]:
     return signals
 
 
+def _readiness_failures(evidence: Evidence) -> list[str]:
+    """Warning events that report a failed readiness probe."""
+    return [
+        f"event {event.reason} x{event.count}: {event.message}"
+        for event in evidence.events
+        if event.type == "Warning"
+        and event.reason == "Unhealthy"
+        and "readiness probe" in event.message.lower()
+    ]
+
+
+def _not_responding_signals(evidence: Evidence) -> list[str]:
+    """A process that is alive and answers nothing.
+
+    All four must hold: the container is running, it is not ready, it has
+    never restarted, and its readiness probe is reported as failing.  A
+    container that has restarted is in a crash loop, even while it happens to
+    be running; one that is not ready without a failing probe may simply still
+    be starting.
+    """
+    pod = evidence.pod
+    if pod is None or pod_status(pod) != "Running" or pod.ready or pod.restart_count != 0:
+        return []
+    failures = _readiness_failures(evidence)
+    if not failures:
+        return []
+    return ["pod status: Running, not ready (0 restarts)", *failures]
+
+
 def _memory_pressure_signals(evidence: Evidence) -> list[str]:
     metrics = evidence.metrics
     if metrics is None:
@@ -181,13 +210,25 @@ def detect(evidence: Evidence) -> tuple[Category, list[str]]:
     if signals:
         return "crash_loop", signals
 
+    signals = _not_responding_signals(evidence)
+    if signals:
+        return "not_responding", signals
+
     signals = _memory_pressure_signals(evidence)
     if signals:
         return "oom", signals
 
+    # Ready, not only running: a process that hangs is still "Running".
     pod = evidence.pod
-    if pod is not None and pod_status(pod) == "Running" and not _event_reasons(evidence):
-        return "healthy", [f"pod status: Running ({pod.restart_count} restarts, no warnings)"]
+    if (
+        pod is not None
+        and pod_status(pod) == "Running"
+        and pod.ready
+        and not _event_reasons(evidence)
+    ):
+        return "healthy", [
+            f"pod status: Running and ready ({pod.restart_count} restarts, no warnings)"
+        ]
 
     return "unknown", []
 
@@ -298,12 +339,37 @@ def diagnose_from_patterns(context: IncidentContext) -> Diagnosis:
             ],
         )
 
+    if category == "not_responding":
+        return Diagnosis(
+            root_cause=f"{deployment} is running but has stopped responding.",
+            category=category,
+            confidence=1.0,
+            reasoning=(
+                "The container is running and has never restarted, but its readiness "
+                "probe fails, so it serves nothing. The process is alive and stuck. "
+                "Kubernetes restarts a container only when it exits or fails a "
+                "liveness probe; neither happens here, so the app stays stuck until "
+                "it is restarted."
+            ),
+            evidence_refs=signals,
+            proposed_actions=[
+                ProposedFix(
+                    type="restart_deployment",
+                    parameters={},
+                    reason=(
+                        "Replaces the stuck process with a fresh one. Changes nothing "
+                        "in the image, the replicas or the configuration."
+                    ),
+                )
+            ],
+        )
+
     if category == "healthy":
         return Diagnosis(
             root_cause=f"No problem found: {deployment} is running normally.",
             category=category,
             confidence=1.0,
-            reasoning="The pod is Running and there are no warning events.",
+            reasoning="The pod is Running and ready, and there are no warning events.",
             evidence_refs=signals,
         )
 

@@ -184,11 +184,20 @@ class TestDetect:
         assert "event BackOff x12" in signals
 
     def test_healthy(self) -> None:
-        evidence = build_evidence("web", _pod(), "ok", [_event("Started", "started", 1, "Normal")])
+        evidence = build_evidence(
+            "web", _pod(ready=True), "ok", [_event("Started", "started", 1, "Normal")]
+        )
         assert detect(evidence)[0] == "healthy"
 
     def test_running_pod_with_warnings_is_not_called_healthy(self) -> None:
-        evidence = build_evidence("web", _pod(), "ok", [_event("Unhealthy", "probe failed", 3)])
+        evidence = build_evidence(
+            "web", _pod(ready=True), "ok", [_event("Unhealthy", "probe failed", 3)]
+        )
+        assert detect(evidence)[0] == "unknown"
+
+    def test_running_pod_that_is_not_ready_is_not_called_healthy(self) -> None:
+        """A process that hangs is still Running; "healthy" needs ready as well."""
+        evidence = build_evidence("web", _pod(), "ok", [_event("Started", "started", 1, "Normal")])
         assert detect(evidence)[0] == "unknown"
 
     def test_unknown_when_nothing_matches(self) -> None:

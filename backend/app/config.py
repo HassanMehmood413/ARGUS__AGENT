@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     kubernetes_mode: str = "fake"
     """Where cluster data comes from: 'fake' or 'real'.
 
-    'fake' (the default) uses built-in data for the four demo apps and their
+    'fake' (the default) uses built-in data for the five demo apps and their
     metrics, so tests and the offline demo need no cluster.  'real' reads the
     cluster and Prometheus.  Either way nothing is written while DRY_RUN is true.
     """

@@ -565,6 +565,23 @@ class TestManualTrigger:
         assert inc["diagnosis"]["category"] == "crash_loop"
         assert "would restart_deployment crash-wraith in default" in inc["report"]
 
+    def test_not_responding_is_restarted_without_a_human(self, client: TestClient) -> None:
+        """frozen-specter: critical for the people it serves, low risk to fix.
+        The severity does not stand in the way of the automatic restart."""
+        created = _summon(client, {"scenario": "not_responding"})
+        assert created["podName"] == "frozen-specter"
+        assert created["severity"] == "critical"
+
+        inc = _get_incident(client, created["id"])
+        assert inc["status"] == "resolved"
+        assert inc["proposedAction"] == "restart_deployment"
+        assert inc["risk"] == "low"
+        assert inc["decision"] is None
+        assert inc["diagnosis"]["category"] == "not_responding"
+        assert inc["evidence"]["pod"]["status"] == "Running"
+        assert inc["evidence"]["pod"]["ready"] is False
+        assert "would restart_deployment frozen-specter in default" in inc["report"]
+
     def test_oom_waits_for_approval_then_resolves(self, client: TestClient) -> None:
         created = _summon(client, {"scenario": "oom"})
         paused = _get_incident(client, created["id"])

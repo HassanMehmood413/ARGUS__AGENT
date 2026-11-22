@@ -4,7 +4,7 @@
 chosen by ``KUBERNETES_MODE`` (see ``app.integrations.clients``):
 
 - ``FakeKubernetesClient`` (``kubernetes_fake``) returns built-in data for the
-  four demo victims, so tests and the offline demo never need a cluster.
+  five demo victims, so tests and the offline demo never need a cluster.
 - ``RealKubernetesClient`` (``kubernetes_real``) reads a cluster through the
   official ``kubernetes`` client.
 

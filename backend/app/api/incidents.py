@@ -37,6 +37,9 @@ SCENARIO_TARGETS: dict[Scenario, tuple[str, Severity]] = {
     "crash_loop": ("crash-wraith", Severity.critical),
     "oom": ("memory-zombie", Severity.high),
     "bad_release": ("cursed-release", Severity.medium),
+    # Critical: the app serves nothing.  The severity is for display only and
+    # never changes whether a fix needs approval.
+    "not_responding": ("frozen-specter", Severity.critical),
 }
 
 

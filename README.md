@@ -55,13 +55,13 @@ API key or cluster needed to see the dashboard in action.
 
 ## Local cluster with the demo victims
 
-A real Kubernetes cluster on your machine, with monitoring and four small apps, three
-of which are broken on purpose.
+A real Kubernetes cluster on your machine, with monitoring and five small apps, four
+of which break on purpose.
 
 ```bash
 make cluster-up       # kind cluster "argus" (kubectl context: kind-argus)
 make monitoring-up    # Prometheus, Alertmanager, kube-state-metrics (first run: a few minutes)
-make victims-up       # the four demo apps in namespace "crypt"
+make victims-up       # the five demo apps in namespace "crypt"
 make victims-status   # see what is broken
 ```
 
@@ -71,6 +71,7 @@ make victims-status   # see what is broken
 | `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit |
 | `crash-wraith` | exits with code 1 on every start | none; it needs a human |
 | `cursed-release` | its second release uses an image that does not exist | roll back |
+| `frozen-specter` | stops answering 4 minutes after each start; the process stays alive, so Kubernetes does not restart it | restart |
 
 Every make target names the `kind-argus` context, so these commands can never change
 another cluster in your kubeconfig. `make victims-down` and `make cluster-down` remove
@@ -93,6 +94,10 @@ minutes the dashboard at **http://localhost:5173** shows one incident per broken
 | `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` and waits for your approval |
 | `cursed-release` | `ArgusContainerImagePullFailed` | status `ImagePullBackOff`; revision 1 was healthy | proposes `rollback_deployment` and waits for your approval |
 | `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1 | proposes a restart (low risk, automatic) |
+| `frozen-specter` | `ArgusContainerNotResponding` | running, never restarted, readiness probe failing | restarts it (low risk, automatic) |
+
+`frozen-specter` needs about 7 minutes: it runs for 4 minutes, and the alert waits for 2
+more before it fires.
 
 `DRY_RUN` stays `true`: Argus reads the cluster and changes nothing. Approving a fix
 records what it would do. Real fixes arrive in Phase 4.
@@ -110,7 +115,7 @@ python scripts/seed_incident.py --deployment memory-zombie
 ```
 
 Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
-four apps (`KUBERNETES_MODE=fake`, the default).
+five apps (`KUBERNETES_MODE=fake`, the default).
 
 ---
 

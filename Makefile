@@ -168,17 +168,18 @@ monitoring-up:
 
 # ── Victims (demo apps that break on purpose, namespace "crypt") ──────────────
 
-# 1. Apply the namespace and the four apps (cursed-release as healthy revision 1).
+# 1. Apply the namespace and the five apps (cursed-release as healthy revision 1).
 # 2. Wait until the two apps that can run are running.
 # 3. Apply the bad release of cursed-release (revision 2, an image that does not
 #    exist), so the Deployment has a healthy revision to roll back to.
-# Afterwards healthy-ghost runs and the other three are broken on purpose.
+# Afterwards healthy-ghost runs, three apps are broken on purpose, and
+# frozen-specter stops answering 4 minutes after it started.
 victims-up:
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/
 	$(KUBECTL) --namespace crypt rollout status deployment/healthy-ghost --timeout=180s
 	$(KUBECTL) --namespace crypt rollout status deployment/cursed-release --timeout=180s
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/broken/
-	@echo Victims are up. healthy-ghost runs; the other three are broken on purpose.
+	@echo Victims are up. healthy-ghost runs, three apps are broken on purpose, and frozen-specter stops answering after 4 minutes.
 
 victims-status:
 	$(KUBECTL) --namespace crypt get deployments,pods

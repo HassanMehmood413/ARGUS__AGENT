@@ -1,0 +1,162 @@
+# frozen-specter — serves normally, then stops answering 240 seconds after it
+# starts. The process is still alive: it is stopped, not dead. Kubernetes
+# reports the pod as Running with zero restarts, and only the readiness probe
+# notices that nothing answers.
+#
+# There is NO liveness probe, on purpose. With one, Kubernetes would restart
+# the container by itself and there would be nothing for Argus to do. Without
+# it the app stays frozen until somebody restarts it, which is the fix Argus
+# applies: `restart_deployment`, low risk, automatic.
+#
+# A restart heals it for another 240 seconds. Keep VERIFY_TIMEOUT_SECONDS
+# (Phase 4) below that, so a fix is verified while the new pod still answers.
+#
+# Freezing on demand (the chaos panel of Phase 5): set FREEZE_REQUESTED_AT to
+# the current time in seconds since the epoch. That changes the pod template,
+# so a new pod starts, and it freezes after 20 seconds instead of 240 if both
+# hold:
+#   - it starts within 60 seconds of that time, and
+#   - no restart was requested since then.
+# A restart, by Argus or by `kubectl rollout restart`, writes the time into the
+# pod template annotation kubectl.kubernetes.io/restartedAt, which the pod
+# reads as RESTARTED_AT. So a restart heals an on-demand freeze exactly like a
+# natural one, however soon after the freeze it comes.
+#
+#   kubectl --context kind-argus -n crypt set env deployment/frozen-specter \
+#     FREEZE_REQUESTED_AT=$(date +%s)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frozen-specter
+  namespace: crypt
+  labels:
+    app: frozen-specter
+    argus.dev/victim: "true"
+spec:
+  replicas: 1
+  # One pod at a time: the old pod is gone before the new one starts, so the
+  # evidence shows the frozen pod and nothing else.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: frozen-specter
+  template:
+    metadata:
+      labels:
+        app: frozen-specter
+        argus.dev/victim: "true"
+    spec:
+      # The script exits on SIGTERM; this only bounds a pod that does not.
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: busybox:1.36
+          env:
+            - name: FREEZE_REQUESTED_AT
+              value: ""
+            # Empty until the Deployment is first restarted.
+            - name: RESTARTED_AT
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.annotations['kubectl.kubernetes.io/restartedAt']
+          command:
+            - sh
+            - -c
+            - |
+              # The shell is PID 1; without a handler it would ignore SIGTERM
+              # and every restart would wait for the grace period.
+              trap 'exit 0' TERM INT
+
+              echo "Starting frozen-specter..."
+              echo "ok" > /www/index.html
+              httpd -f -p 8080 -h /www &
+              pid=$!
+              echo "Listening on :8080"
+
+              # Seconds since the epoch of an RFC 3339 time, the form kubectl
+              # writes (2026-11-22T16:42:24+03:00 or ...Z); nothing if the
+              # value cannot be read. busybox `date` reads the time without
+              # its offset, so the offset is applied here.
+              epoch_of() {
+                base=$(printf '%s' "$1" | cut -c1-19 | tr T ' ')
+                zone=$(printf '%s' "$1" | cut -c20- | sed 's/^\.[0-9]*//')
+                secs=$(date -u -d "$base" +%s 2>/dev/null) || return 0
+                case "$zone" in
+                  Z) echo "$secs" ;;
+                  [+-][0-2][0-9]:[0-5][0-9])
+                    h=$(printf '%s' "$zone" | cut -c2-3)
+                    m=$(printf '%s' "$zone" | cut -c5-6)
+                    offset=$(( ${h#0} * 3600 + ${m#0} * 60 ))
+                    case "$zone" in
+                      +*) echo $(( secs - offset )) ;;
+                      *) echo $(( secs + offset )) ;;
+                    esac
+                    ;;
+                esac
+              }
+
+              delay=240
+              case "$FREEZE_REQUESTED_AT" in
+                '' | *[!0-9]*) ;;  # not set, or not a number: ignored
+                *)
+                  age=$(( $(date +%s) - FREEZE_REQUESTED_AT ))
+                  # -30: the clock that wrote the value may be slightly ahead.
+                  if [ "$age" -ge -30 ] && [ "$age" -lt 60 ]; then
+                    delay=20
+                    if [ -n "$RESTARTED_AT" ]; then
+                      restarted=$(epoch_of "$RESTARTED_AT")
+                      # A restart at or after the request heals; so does one
+                      # whose time cannot be read.
+                      if [ -z "$restarted" ] || [ "$restarted" -ge "$FREEZE_REQUESTED_AT" ]; then
+                        delay=240
+                      fi
+                    fi
+                  fi
+                  ;;
+              esac
+              echo "Answering for ${delay}s"
+
+              # `sleep & wait` instead of `sleep`: a trapped signal ends `wait`
+              # at once, while a plain `sleep` would hold the trap back.
+              sleep "$delay" &
+              wait $!
+
+              echo "(the specter stops answering)"
+              kill -STOP "$pid"  # alive, but answers nothing
+              while true; do
+                sleep 3600 &
+                wait $!
+              done
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # No livenessProbe. See the comment at the top of this file.
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: www
+              mountPath: /www
+      volumes:
+        - name: www
+          emptyDir: {}
