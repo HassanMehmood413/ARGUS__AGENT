@@ -1,0 +1,102 @@
+# Argus Agent 👁
+
+An AI on-call agent for Kubernetes. When an app breaks — crash loops, OOM kills,
+bad deployments, CPU overload — Argus collects evidence, finds the root cause with
+an LLM, proposes a fix, asks a human to approve risky changes, applies the fix, and
+writes an incident report.
+
+The UI is a **haunted graveyard dashboard**: each app is a grave, broken pods appear
+as undead, severity shows as fog, and approving a risky fix is "sealing the ritual".
+
+---
+
+## Prerequisites
+
+| Tool | Version |
+|------|---------|
+| Python | 3.11+ |
+| [uv](https://github.com/astral-sh/uv) | latest |
+| Node.js | 20+ |
+| [kind](https://kind.sigs.k8s.io/) | latest |
+| kubectl | latest |
+| Helm | 3+ |
+| make | any |
+
+---
+
+## Quickstart
+
+```bash
+# 1. Clone and enter the repo
+git clone <repo-url>
+cd <repo-directory>
+
+# 2. Start backend + frontend in watch mode
+make dev
+
+# 3. Open the dashboard
+open http://localhost:5173
+```
+
+`make dev` starts:
+- FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
+- Vite frontend on **http://localhost:5173** (HMR)
+
+Both use `DRY_RUN=true` and `LLM_PROVIDER=fake` by default — no API key or cluster
+needed to see the dashboard in action.
+
+---
+
+## All make targets
+
+| Target | What it does |
+|--------|-------------|
+| `make dev` | Start backend + frontend dev servers |
+| `make test` | Run pytest suite |
+| `make lint` | Ruff + mypy (backend), tsc (frontend) |
+| `make cluster-up` | Create local kind cluster (`argus-local`) |
+| `make cluster-down` | Destroy the kind cluster |
+| `make monitoring-up` | Install kube-prometheus-stack via Helm |
+
+---
+
+## Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DRY_RUN` | `true` | When true, no Kubernetes writes are executed |
+| `WATCHED_NAMESPACES` | `default` | Comma-separated list of namespaces Argus may act on |
+| `LLM_PROVIDER` | `fake` | `fake` or `openai` |
+| `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai` |
+| `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
+| `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence to skip human approval |
+| `AUTO_APPROVE_RISK_LEVELS` | `low` | Comma-separated risk levels eligible for auto-approval |
+
+Copy `.env.example` to `.env` and edit before running with a real cluster.
+
+---
+
+## Project layout
+
+```
+(repository root)/
+├── backend/        Python 3.11 · FastAPI · LangGraph
+├── frontend/       React · TypeScript · Vite · Tailwind CSS
+├── cluster/        kind config · Helm values · demo victim apps
+├── scripts/        developer utilities
+└── .kiro/          specs, steering, hooks (tracked in VCS)
+```
+
+---
+
+## Safety
+
+- `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
+  `DRY_RUN=false`.
+- Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
+  `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
+- Argus never touches namespaces outside `WATCHED_NAMESPACES`.
+- Any action with `medium` or `high` risk (outside `AUTO_APPROVE_RISK_LEVELS`) requires
+  explicit human approval before it runs.
+- Kubernetes resources are never deleted.
