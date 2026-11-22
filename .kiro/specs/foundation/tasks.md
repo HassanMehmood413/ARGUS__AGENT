@@ -167,7 +167,7 @@ frontend task is done only when `make frontend-check` passes.
   incidents; `MAX_CONCURRENT_RUNS`; `CORS_ORIGINS`.
   *Covers: R11.9, R11.10, R11.11, R11.12*
 
-- [ ] **T20 — Continuous integration** *(owner: Claude)*
+- [x] **T20 — Continuous integration** *(owner: Claude)*
   `.github/workflows/ci.yml`: `make backend-check` on every push and pull request, and
   the frontend typecheck, tests and build once `frontend/package.json` exists.
   *Covers: R10.10*
