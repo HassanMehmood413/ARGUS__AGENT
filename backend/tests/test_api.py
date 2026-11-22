@@ -33,6 +33,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlmodel import Session, select
 
+from app.api.webhooks import AlertmanagerAlert, alert_fingerprint
 from app.config import Settings
 from app.db.models import Incident, IncidentStatus, Severity
 from app.main import create_app
@@ -237,7 +238,7 @@ class TestAlertmanagerWebhook:
 
     def test_skips_resolved_alerts(self, client: TestClient, db_session: Session) -> None:
         data = _post_alerts(client, {"status": "resolved", "labels": {}, "annotations": {}})
-        assert data == {"created": [], "skipped": 1}
+        assert data == {"created": [], "skipped": 1, "duplicates": 0}
         assert db_session.exec(select(Incident)).all() == []
 
     def test_extracts_namespace_and_deployment(self, client: TestClient) -> None:
@@ -288,7 +289,7 @@ class TestAlertmanagerWebhook:
         assert data["skipped"] == 1
 
     def test_empty_alerts_list(self, client: TestClient) -> None:
-        assert _post_alerts(client) == {"created": [], "skipped": 0}
+        assert _post_alerts(client) == {"created": [], "skipped": 0, "duplicates": 0}
 
     def test_severity_mapping(self, client: TestClient) -> None:
         data = _post_alerts(
@@ -306,19 +307,96 @@ class TestAlertmanagerWebhook:
     ) -> None:
         """Argus never guesses a namespace."""
         alert = {"status": "firing", "labels": {"deployment": "ghost-app"}, "annotations": {}}
-        assert _post_alerts(client, alert) == {"created": [], "skipped": 1}
+        assert _post_alerts(client, alert) == {"created": [], "skipped": 1, "duplicates": 0}
         assert db_session.exec(select(Incident)).all() == []
 
     def test_alert_for_unwatched_namespace_is_skipped(
         self, client: TestClient, db_session: Session
     ) -> None:
         data = _post_alerts(client, _firing_alert(namespace="kube-system"))
-        assert data == {"created": [], "skipped": 1}
+        assert data == {"created": [], "skipped": 1, "duplicates": 0}
         assert db_session.exec(select(Incident)).all() == []
 
     def test_alert_without_target_is_skipped(self, client: TestClient) -> None:
         alert = {"status": "firing", "labels": {"namespace": "default"}, "annotations": {}}
-        assert _post_alerts(client, alert) == {"created": [], "skipped": 1}
+        assert _post_alerts(client, alert) == {"created": [], "skipped": 1, "duplicates": 0}
+
+
+# ── Duplicate alerts ──────────────────────────────────────────────────────────
+
+
+class TestDuplicateAlerts:
+    """Alertmanager repeats a firing alert; one problem must mean one incident."""
+
+    def test_repeat_of_an_open_alert_creates_nothing(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        alert = _firing_alert(deployment="memory-zombie")  # stays awaiting_approval
+        first = _post_alerts(client, alert)
+        second = _post_alerts(client, alert)
+
+        assert len(first["created"]) == 1
+        assert second == {"created": [], "skipped": 0, "duplicates": 1}
+        assert len(db_session.exec(select(Incident)).all()) == 1
+
+    def test_same_alert_twice_in_one_request_is_one_incident(self, client: TestClient) -> None:
+        alert = _firing_alert(deployment="memory-zombie")
+        data = _post_alerts(client, alert, alert)
+        assert len(data["created"]) == 1
+        assert data["duplicates"] == 1
+
+    def test_alert_fires_again_after_its_incident_was_closed(self, client: TestClient) -> None:
+        """Once the incident is resolved, a new firing alert is a new problem."""
+        alert = _firing_alert(deployment="crash-wraith")  # resolves by itself
+        first = _post_alerts(client, alert)
+        assert _get_incident(client, first["created"][0])["status"] == "resolved"
+
+        second = _post_alerts(client, alert)
+        assert len(second["created"]) == 1
+        assert second["duplicates"] == 0
+        assert second["created"][0] != first["created"][0]
+
+    def test_rejected_incident_does_not_block_a_later_alert(self, client: TestClient) -> None:
+        alert = _firing_alert(deployment="memory-zombie")
+        first = _post_alerts(client, alert)
+        client.post(
+            f"/api/v1/incidents/{first['created'][0]}/decision", json={"approved": False}
+        )
+
+        assert len(_post_alerts(client, alert)["created"]) == 1
+
+    def test_different_alerts_are_not_duplicates(self, client: TestClient) -> None:
+        data = _post_alerts(
+            client,
+            _firing_alert(deployment="memory-zombie"),
+            _firing_alert(deployment="cursed-release"),
+            _firing_alert(deployment="memory-zombie", alertname="HighMemory"),
+        )
+        assert len(data["created"]) == 3
+        assert data["duplicates"] == 0
+
+    def test_alertmanager_fingerprint_is_used_when_present(self, client: TestClient) -> None:
+        """Two payloads with the same fingerprint are the same alert, whatever the labels."""
+        first = {**_firing_alert(deployment="memory-zombie"), "fingerprint": "abc123"}
+        again = {
+            **_firing_alert(deployment="memory-zombie", extra="label-added-later"),
+            "fingerprint": "abc123",
+        }
+        assert len(_post_alerts(client, first)["created"]) == 1
+        assert _post_alerts(client, again)["duplicates"] == 1
+
+    def test_label_order_does_not_change_the_fallback_fingerprint(self) -> None:
+        one = AlertmanagerAlert(labels={"namespace": "default", "deployment": "web"})
+        two = AlertmanagerAlert(labels={"deployment": "web", "namespace": "default"})
+        other = AlertmanagerAlert(labels={"deployment": "api", "namespace": "default"})
+
+        assert alert_fingerprint(one) == alert_fingerprint(two)
+        assert alert_fingerprint(one) != alert_fingerprint(other)
+
+    def test_manual_incidents_are_never_treated_as_duplicates(self, client: TestClient) -> None:
+        first = _summon(client, {"scenario": "oom"})
+        second = _summon(client, {"scenario": "oom"})
+        assert first["id"] != second["id"]
 
 
 # ── Full flows through the HTTP layer ─────────────────────────────────────────

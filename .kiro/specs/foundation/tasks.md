@@ -151,7 +151,7 @@ frontend task is done only when `make frontend-check` passes.
   namespace) and `GET /api/v1/health`.
   *Covers: R11.5, R11.6*
 
-- [ ] **T17 — Duplicate alert suppression** *(owner: Claude)*
+- [x] **T17 — Duplicate alert suppression** *(owner: Claude)*
   Store the alert fingerprint on the incident; skip a firing alert whose fingerprint
   matches an open incident; report `duplicates` in the webhook response.
   *Covers: R11.7*
