@@ -54,8 +54,8 @@ from app.integrations.redaction import REDACTED, redact_secrets
         ("curl --token abcdef123456", "abcdef123456"),
         # Tokens recognised by shape alone
         (
-            "using key sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
-            "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+            "using key sk-proj-AbCdEfGhIjKlMnOpQrSt",
+            "sk-proj-AbCdEfGhIjKlMnOpQrSt",
         ),
         ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
         ("github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz", "github_pat_11ABCDEFG0abcdefghijkl"),

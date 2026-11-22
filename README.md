@@ -127,6 +127,7 @@ four apps (`KUBERNETES_MODE=fake`, the default).
 | `make frontend-check` | Frontend quality gate: typecheck, tests and build |
 | `make frontend-lock` | Regenerate the frontend lockfile on Linux (in Docker) after a dependency change |
 | `make frontend-lock-check` | Check on Linux (in Docker) that the frontend lockfile installs, as CI does |
+| `make secret-scan` | Scan every commit for secrets with gitleaks (in Docker), as CI does |
 | `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |

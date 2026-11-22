@@ -1,7 +1,8 @@
 name: CI
 
 # The same gates a developer runs locally (`make backend-check`,
-# `make frontend-check`), on every push to main and every pull request.
+# `make frontend-check`, `make secret-scan`), on every push to main and every
+# pull request.
 
 on:
   push:
@@ -63,3 +64,21 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  secrets:
+    name: Secret scan (gitleaks, every commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The whole history, not only the latest commit: a key that was committed
+      # and removed again is still a leaked key.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Rules and the one exempt file are in .gitleaks.toml. The version is
+      # pinned so a new rule cannot fail the build without a change here.
+      - name: Scan the history for secrets
+        run: >-
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1
+          git /repo --no-banner --redact --verbose

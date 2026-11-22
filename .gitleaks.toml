@@ -1,0 +1,19 @@
+# Configuration for gitleaks, the secret scanner that checks every commit of
+# this repository (CI job "Secret scan", and roadmap task P6-T08):
+#
+#   gitleaks git .
+#
+# All default rules apply. One file is exempt, and only that file.
+
+title = "Argus Agent"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """
+The tests of the redaction module. They contain made-up values in every secret
+format on purpose (a fake key, token, webhook URL and private key header), to
+prove that Argus removes such values from logs. None of them is a credential.
+"""
+paths = ['''^backend/tests/test_redaction\.py$''']

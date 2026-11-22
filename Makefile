@@ -16,7 +16,7 @@ KUBECTL      := kubectl --context $(KUBE_CONTEXT)
 HELM         := helm --kube-context $(KUBE_CONTEXT)
 
 .PHONY: dev dev-cluster test lint backend-check frontend-check frontend-lock \
-        frontend-lock-check db-reset \
+        frontend-lock-check secret-scan db-reset \
         cluster-up cluster-down monitoring-up prometheus-forward \
         victims-up victims-status victims-down \
         backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
@@ -118,6 +118,18 @@ frontend-lock:
 
 frontend-lock-check:
 	docker run --rm -v "$(CURDIR)/$(FRONTEND_DIR):/src:ro" node:24 sh -c "mkdir /app && cp /src/package.json /src/package-lock.json /app/ && cd /app && npm ci --ignore-scripts --no-audit --no-fund"
+
+# ── Secret scan (needs Docker) ────────────────────────────────────────────────
+
+# Scans every commit of the repository for secrets, as CI does.  The rules and
+# the one exempt file (the tests of the redaction module) are in .gitleaks.toml.
+# Run it before pushing when a commit touched keys, tokens or .env handling.
+# Run it in the main checkout: inside a git worktree the container cannot see
+# the history.
+GITLEAKS_IMAGE := zricethezav/gitleaks:v8.30.1
+
+secret-scan:
+	docker run --rm -v "$(CURDIR):/repo" $(GITLEAKS_IMAGE) git /repo --no-banner --redact --verbose
 
 # ── Database ──────────────────────────────────────────────────────────────────
 

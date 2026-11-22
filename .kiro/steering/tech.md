@@ -30,7 +30,10 @@
 
 - Any action with risk "medium" or "high" must require human approval.
 
-- Secrets come only from environment variables. Never hardcode or log them.
+- Secrets come only from environment variables. Never hardcode or log them. CI scans
+  every commit with gitleaks (`.gitleaks.toml`). A test that needs something shaped
+  like a secret puts a made-up value in `tests/test_redaction.py`, the one exempt file,
+  and keeps it shorter than a real key.
 
 - An action's risk comes from the ACTIONS registry, never from the proposal or the LLM.
 

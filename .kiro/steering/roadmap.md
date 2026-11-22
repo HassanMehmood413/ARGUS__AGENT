@@ -361,8 +361,11 @@ Tag: `phase-5-haunted-ui`
   reviewed with other tools. Mention MCP only if an MCP server was really used.
 - P6-T08 [You, Claude assists] Submission checks: repo public; MIT license shown on
   GitHub; `.kiro` present and not ignored; a secret scan of the full history finds
-  nothing (`gitleaks detect`, plus
-  `git log -p --all | grep -nE "sk-[A-Za-z0-9_-]{32,}"` prints nothing); demo URL
+  nothing (`make secret-scan`, which runs gitleaks with `.gitleaks.toml` and is also a
+  CI job; plus
+  `git log -p --all -- . ":(exclude)backend/tests/test_redaction.py" | grep -nE "sk-[A-Za-z0-9_-]{32,}"`
+  prints nothing; that one file holds made-up values in every secret format to test
+  the redaction, and commit 887a55a has a 37-character one in it); demo URL
   works in a private browser window; video is public on YouTube and under 3 minutes;
   every required field of the submission form is filled against the official rules.
 

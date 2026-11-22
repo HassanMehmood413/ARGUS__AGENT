@@ -25,6 +25,8 @@ phase could be finished and checked on the real cluster. `frontend/`, `cluster/`
      lockfile is always written on Linux (in Docker): npm on Windows or macOS leaves out
      packages only Linux needs, and CI runs on Linux. Install with `npm ci` (which is
      what the make targets do), never with a bare `npm install`.
+   - the change touched keys, tokens or `.env` handling: also `make secret-scan`
+     (gitleaks over every commit; CI runs the same scan on each push).
 2. Stage only the files of this task, by path. Never `git add -A` or `git add .`.
 3. One task, one commit.
 4. Kiro: `git pull --ff-only`, then push `main`.
