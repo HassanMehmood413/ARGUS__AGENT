@@ -66,6 +66,15 @@ def _fix_lines(state: AgentState, diagnosis: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _no_fix_text(state: AgentState) -> str:
+    if state.get("deployment_missing"):
+        return (
+            "No fix was proposed: the target is not a Deployment, and Argus only "
+            "changes Deployments."
+        )
+    return "No fix was proposed."
+
+
 def _outcome_lines(state: AgentState) -> list[str]:
     lines: list[str] = []
     for result in state.get("action_results", []):
@@ -121,7 +130,7 @@ async def summarize(state: AgentState) -> AgentState:
         + "### Evidence\n\n"
         + _bullets(list(diagnosis.get("evidence_refs", [])), "No specific signal was identified.")
         + "\n## Proposed fix\n\n"
-        + _bullets(_fix_lines(state, diagnosis), "No fix was proposed.")
+        + _bullets(_fix_lines(state, diagnosis), _no_fix_text(state))
         + "\n## Actions taken\n\n"
         + _bullets(_outcome_lines(state), "No actions were applied.")
         + "\n## Decision\n\n"

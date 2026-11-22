@@ -38,7 +38,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
 ## Tasks
 
-- [ ] 1. **P2-T01 — KubernetesClient interface, fake and real implementation** *(owner: Claude)*
+- [x] 1. **P2-T01 — KubernetesClient interface, fake and real implementation** *(owner: Claude)*
 
   Turn `KubernetesClient` into an abstract base class. The public read methods are
   final: each applies the namespace guard and then calls the `_`-prefixed method an
@@ -70,7 +70,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R1, R2, R9.1, R9.2, R9.5*
 
-- [ ] 2. **P2-T02 — Deployment resolver** *(owner: Claude)*
+- [x] 2. **P2-T02 — Deployment resolver** *(owner: Claude)*
 
   `resolve_deployment(target, pods, replicasets)`: pod → ReplicaSet → Deployment through
   owner references, falling back to the `app` label and then to the pod naming scheme.
@@ -105,7 +105,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R4, R9.3, R9.6*
 
-- [ ] 4. **P2-T04 — Evidence builder: redaction, truncation, Deployment and metrics** *(owner: Claude)*
+- [x] 4. **P2-T04 — Evidence builder: redaction, truncation, Deployment and metrics** *(owner: Claude)*
 
   Create `app/integrations/redaction.py` with `redact_secrets`: authorization headers,
   bearer tokens, credentials in URLs, values of keys that name a secret, command-line

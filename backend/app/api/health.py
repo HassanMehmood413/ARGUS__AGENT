@@ -25,5 +25,6 @@ def health(settings: SettingsDep) -> HealthResponse:
         version=__version__,
         dry_run=settings.dry_run,
         llm_provider=settings.llm_provider,
+        kubernetes_mode=settings.kubernetes_mode,
         watched_namespaces=list(settings.watched_namespaces),
     )

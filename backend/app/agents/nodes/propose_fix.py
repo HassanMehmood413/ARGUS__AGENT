@@ -27,11 +27,21 @@ async def propose_fix(state: AgentState) -> AgentState:
     - The target is forced to the incident's own Deployment and namespace.  A
       diagnosis cannot point a fix at another workload or namespace.
 
+    - Every allowlisted action changes a Deployment.  When the cluster has no
+      Deployment for the target, nothing is proposed at all.
+
     A diagnosis that proposes nothing (a healthy pod, an unknown failure) leads
     to an empty list; the graph then goes straight to ``summarize`` and no fix
     is attempted.  (Phase 3 turns that outcome into the ``escalated`` status.)
     """
     logger.info("propose_fix: incident_id=%s", state.get("incident_id"))
+
+    if state.get("deployment_missing"):
+        logger.warning(
+            "propose_fix: incident_id=%s has no Deployment to act on - proposing nothing",
+            state.get("incident_id"),
+        )
+        return AgentState(proposed_actions=[])
 
     namespace = state.get("namespace", "")
     # collect_evidence resolves the owning Deployment; fall back to the same

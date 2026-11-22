@@ -8,12 +8,18 @@ from typing import Any
 from app.actions.registry import ApprovalRequiredError, execute_action, may_auto_apply
 from app.agents.state import AgentState
 from app.config import Settings
+from app.integrations.clients import Clients
 
 logger = logging.getLogger(__name__)
 
 
-async def apply_fix(state: AgentState, settings: Settings) -> AgentState:
+async def apply_fix(
+    state: AgentState, settings: Settings, clients: Clients | None = None
+) -> AgentState:
     """Execute every proposed action via the actions registry.
+
+    Writes go to the Kubernetes client the graph was built with; without one
+    ``execute_action`` builds the client for *settings*.
 
     Approval is re-checked here, independently of graph routing: the node
     refuses to run unless a human approved the fix or every proposed action
@@ -37,7 +43,12 @@ async def apply_fix(state: AgentState, settings: Settings) -> AgentState:
     results: list[dict[str, Any]] = []
     for action in proposed_actions:
         logger.info("apply_fix: executing %s", action["name"])
-        result = await execute_action(action["name"], action["params"], settings)
+        result = await execute_action(
+            action["name"],
+            action["params"],
+            settings,
+            client=clients.kubernetes if clients is not None else None,
+        )
         results.append(result)
         logger.info("apply_fix: result=%s", result)
 

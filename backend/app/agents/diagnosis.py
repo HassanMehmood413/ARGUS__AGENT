@@ -96,19 +96,49 @@ def render_prompt(context: IncidentContext) -> str:
         "Pod state: unknown (no pod matched the alert target)."
         if pod is None
         else (
-            f"Pod state: phase={pod.phase}, restarts={pod.restart_count}, "
-            f"image={pod.image}, last termination={pod.last_termination_reason or 'n/a'}."
+            f"Pod state: status={pod.status or pod.phase}, phase={pod.phase}, "
+            f"restarts={pod.restart_count}, image={pod.image}, "
+            f"last termination={pod.last_termination_reason or 'n/a'}, "
+            f"exit code={pod.last_exit_code if pod.last_exit_code is not None else 'n/a'}."
+        )
+    )
+    deployment = evidence.deployment
+    deployment_lines = (
+        "Deployment state: unknown."
+        if deployment is None
+        else (
+            f"Deployment state: revision {deployment.revision}, "
+            f"{deployment.ready_replicas}/{deployment.replicas} replicas ready; containers: "
+            + ", ".join(
+                f"{c.name} (image {c.image}, memory limit {c.memory_limit or 'none'})"
+                for c in deployment.containers
+            )
+            + "."
+        )
+    )
+    metrics = evidence.metrics
+    metrics_lines = (
+        "Metrics: none."
+        if metrics is None
+        else (
+            f"Metrics: cpu={metrics.cpu_usage_millicores} millicores, "
+            f"memory={metrics.memory_usage_bytes} of {metrics.memory_limit_bytes} bytes, "
+            f"restarts per minute={metrics.restart_rate_per_minute}."
         )
     )
     event_lines = "\n".join(
         f"- [{event.type}] {event.reason} x{event.count}: {event.message}"
         for event in evidence.events
     )
+    warning_lines = "\n".join(f"- {warning}" for warning in evidence.warnings)
     return (
         f"Deployment: {context.deployment_name} in namespace {context.namespace}\n"
         f"Alert target: {context.pod_name}\n"
-        f"{pod_lines}\n\n"
-        f"Logs:\n{evidence.logs or '(none)'}\n\n"
+        f"{pod_lines}\n"
+        f"{deployment_lines}\n"
+        f"{metrics_lines}\n\n"
+        f"Logs ({evidence.log_source} container run):\n{evidence.logs or '(none)'}\n\n"
         f"Events:\n{event_lines or '(none)'}\n\n"
+        f"Not collected:\n{warning_lines or '(nothing missing)'}\n\n"
         "Analyse the root cause and recommend a fix."
     )

@@ -82,6 +82,7 @@ from app.agents.nodes.propose_fix import propose_fix
 from app.agents.nodes.summarize import summarize
 from app.agents.state import AgentState
 from app.config import Settings
+from app.integrations.clients import Clients, build_clients
 
 logger = logging.getLogger(__name__)
 
@@ -166,12 +167,14 @@ async def open_checkpointer(settings: Settings) -> AsyncIterator[AsyncSqliteSave
 def build_graph(
     settings: Settings,
     checkpointer: BaseCheckpointSaver[str],
+    clients: Clients | None = None,
 ) -> CompiledStateGraph[Any, Any, Any, Any]:
     """Construct and compile the Argus agent StateGraph.
 
-    Every node that needs configuration receives *settings* from here, so one
-    run uses one consistent Settings object for routing, evidence collection,
-    analysis and fix execution.
+    Every node that needs configuration receives *settings* from here, and
+    every node that touches the cluster receives *clients*, so one run uses one
+    consistent Settings object and one set of clients for routing, evidence
+    collection, analysis and fix execution.
 
     Args:
         settings:     Application settings.
@@ -179,17 +182,25 @@ def build_graph(
                       ``open_checkpointer``).  The caller is responsible for
                       keeping it alive for the duration of all graph
                       invocations.
+        clients:      The application's Kubernetes and metrics clients.  Built
+                      from *settings* when omitted.
 
     Returns:
         A compiled LangGraph that accepts ``AgentState`` as input.
     """
+    resolved_clients = clients or build_clients(settings)
     builder = StateGraph(AgentState)
 
-    builder.add_node("collect_evidence", partial(collect_evidence, settings=settings))
+    builder.add_node(
+        "collect_evidence",
+        partial(collect_evidence, settings=settings, clients=resolved_clients),
+    )
     builder.add_node("analyze", partial(analyze, settings=settings))
     builder.add_node("propose_fix", propose_fix)
     builder.add_node(APPROVAL_NODE, await_approval)
-    builder.add_node("apply_fix", partial(apply_fix, settings=settings))
+    builder.add_node(
+        "apply_fix", partial(apply_fix, settings=settings, clients=resolved_clients)
+    )
     builder.add_node("summarize", summarize)
 
     builder.set_entry_point("collect_evidence")

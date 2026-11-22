@@ -11,19 +11,38 @@ recognises them without an LLM.  It is used three ways:
 
 Every rule reports the signals it matched, so the diagnosis can be checked
 against the evidence by a human.
+
+The rules read container state, not the pod phase: on a real cluster a
+crash-looping pod has phase ``Running`` and one that cannot pull its image is
+``Pending``.  What tells them apart is the container's waiting reason and its
+last termination.
 """
 
 from __future__ import annotations
 
 from app.agents.diagnosis import Category, Diagnosis, IncidentContext, ProposedFix
-from app.agents.evidence import Evidence
+from app.agents.evidence import Evidence, PodEvidence
+from app.integrations.kubernetes import parse_memory_quantity
 
-IMAGE_PULL_PHASES = frozenset({"ImagePullBackOff", "ErrImagePull"})
+IMAGE_PULL_REASONS = frozenset({"ImagePullBackOff", "ErrImagePull", "InvalidImageName"})
 
-# Suggested limit when a container is OOM-killed.  Phase 3 derives it from the
-# current limit and clamps it to MAX_MEMORY_LIMIT.
+# Smallest limit proposed for an OOM-killed container, and the container name
+# assumed when the evidence does not name one.
 DEFAULT_MEMORY_LIMIT = "256Mi"
 DEFAULT_CONTAINER = "app"
+
+# Memory use at or above this share of the limit counts as "about to be killed".
+MEMORY_PRESSURE_RATIO = 0.9
+
+_MIB = 1024 * 1024
+
+
+def pod_status(pod: PodEvidence) -> str:
+    """The pod's one-word status (``CrashLoopBackOff``, ``Running``, ...).
+
+    Evidence stored before the status field existed carries it in ``phase``.
+    """
+    return pod.status or pod.waiting_reason or pod.phase
 
 
 def _event_reasons(evidence: Evidence) -> dict[str, int]:
@@ -35,6 +54,43 @@ def _event_reasons(evidence: Evidence) -> dict[str, int]:
     return reasons
 
 
+def _container_name(evidence: Evidence) -> str:
+    pod = evidence.pod
+    if pod is not None and pod.container:
+        return pod.container
+    deployment = evidence.deployment
+    if deployment is not None and len(deployment.containers) == 1:
+        return deployment.containers[0].name
+    return DEFAULT_CONTAINER
+
+
+def _current_memory_limit(evidence: Evidence) -> str | None:
+    """The memory limit of the affected container, as the Deployment declares it."""
+    deployment = evidence.deployment
+    if deployment is None:
+        return None
+    name = _container_name(evidence)
+    for container in deployment.containers:
+        if container.name == name:
+            return container.memory_limit
+    return None
+
+
+def suggest_memory_limit(current: str | None) -> str:
+    """Memory limit to propose for a container that ran out of memory.
+
+    Twice the current limit, and never less than ``DEFAULT_MEMORY_LIMIT``.  An
+    unknown or unreadable current limit gives the default.  (Phase 3 adds the
+    upper bound MAX_MEMORY_LIMIT.)
+    """
+    floor = parse_memory_quantity(DEFAULT_MEMORY_LIMIT) or 0
+    current_bytes = parse_memory_quantity(current)
+    if current_bytes is None:
+        return DEFAULT_MEMORY_LIMIT
+    proposed = max(2 * current_bytes, floor)
+    return f"{-(-proposed // _MIB)}Mi"
+
+
 def _oom_signals(evidence: Evidence) -> list[str]:
     signals: list[str] = []
     pod = evidence.pod
@@ -43,14 +99,18 @@ def _oom_signals(evidence: Evidence) -> list[str]:
     reasons = _event_reasons(evidence)
     if "OOMKilling" in reasons:
         signals.append(f"event OOMKilling x{reasons['OOMKilling']}")
+    if signals:
+        limit = _current_memory_limit(evidence)
+        if limit:
+            signals.append(f"memory limit of container {_container_name(evidence)}: {limit}")
     return signals
 
 
 def _bad_release_signals(evidence: Evidence) -> list[str]:
     signals: list[str] = []
     pod = evidence.pod
-    if pod is not None and pod.phase in IMAGE_PULL_PHASES:
-        signals.append(f"pod phase: {pod.phase} (image {pod.image})")
+    if pod is not None and pod_status(pod) in IMAGE_PULL_REASONS:
+        signals.append(f"pod status: {pod_status(pod)} (image {pod.image})")
     for event in evidence.events:
         if event.type == "Warning" and "pull" in event.message.lower():
             signals.append(f"event {event.reason} x{event.count}: {event.message}")
@@ -60,12 +120,47 @@ def _bad_release_signals(evidence: Evidence) -> list[str]:
 def _crash_loop_signals(evidence: Evidence) -> list[str]:
     signals: list[str] = []
     pod = evidence.pod
-    if pod is not None and pod.phase == "CrashLoopBackOff":
-        signals.append(f"pod phase: CrashLoopBackOff ({pod.restart_count} restarts)")
+    if pod is not None and pod_status(pod) == "CrashLoopBackOff":
+        signals.append(f"pod status: CrashLoopBackOff ({pod.restart_count} restarts)")
     reasons = _event_reasons(evidence)
     if "BackOff" in reasons:
         signals.append(f"event BackOff x{reasons['BackOff']}")
+    if signals and pod is not None and pod.last_exit_code is not None:
+        signals.append(f"last exit code: {pod.last_exit_code}")
     return signals
+
+
+def _memory_pressure_signals(evidence: Evidence) -> list[str]:
+    metrics = evidence.metrics
+    if metrics is None:
+        return []
+    usage, limit = metrics.memory_usage_bytes, metrics.memory_limit_bytes
+    if usage is None or not limit:
+        return []
+    ratio = usage / limit
+    if ratio < MEMORY_PRESSURE_RATIO:
+        return []
+    return [f"memory usage: {usage / _MIB:.0f}Mi of {limit / _MIB:.0f}Mi limit ({ratio:.0%})"]
+
+
+def _previous_revision(evidence: Evidence) -> tuple[bool, str | None]:
+    """Whether a rollback has somewhere to go, and a description of that revision.
+
+    Returns ``(True, None)`` when the revision history is unknown: the rollback
+    is still proposed and a human decides.
+    """
+    deployment = evidence.deployment
+    if deployment is None or not deployment.revisions:
+        return True, None
+    older = [r for r in deployment.revisions if r.revision < deployment.revision]
+    if not older:
+        return False, None
+    previous = max(older, key=lambda r: r.revision)
+    images = ", ".join(previous.images) or "unknown image"
+    return True, (
+        f"previous revision {previous.revision}: image {images}, "
+        f"{previous.ready_replicas} ready replica(s)"
+    )
 
 
 def detect(evidence: Evidence) -> tuple[Category, list[str]]:
@@ -86,48 +181,79 @@ def detect(evidence: Evidence) -> tuple[Category, list[str]]:
     if signals:
         return "crash_loop", signals
 
+    signals = _memory_pressure_signals(evidence)
+    if signals:
+        return "oom", signals
+
     pod = evidence.pod
-    if pod is not None and pod.phase == "Running" and not _event_reasons(evidence):
-        return "healthy", [f"pod phase: Running ({pod.restart_count} restarts, no warnings)"]
+    if pod is not None and pod_status(pod) == "Running" and not _event_reasons(evidence):
+        return "healthy", [f"pod status: Running ({pod.restart_count} restarts, no warnings)"]
 
     return "unknown", []
 
 
+def _memory_fix(evidence: Evidence) -> ProposedFix:
+    limit = suggest_memory_limit(_current_memory_limit(evidence))
+    return ProposedFix(
+        type="set_memory_limit",
+        parameters={"container": _container_name(evidence), "memory_limit": limit},
+        reason=(
+            f"Raises the memory limit to {limit} so the container is no longer "
+            "killed. Changes the pod spec, so it needs approval."
+        ),
+    )
+
+
 def diagnose_from_patterns(context: IncidentContext) -> Diagnosis:
     """Build a complete Diagnosis for *context* from the rules above."""
-    category, signals = detect(context.evidence)
+    evidence = context.evidence
+    category, signals = detect(evidence)
     deployment = context.deployment_name
 
     if category == "oom":
-        return Diagnosis(
-            root_cause=(
+        killed = evidence.pod is not None and evidence.pod.last_termination_reason == "OOMKilled"
+        killed = killed or "OOMKilling" in _event_reasons(evidence)
+        if killed:
+            root_cause = (
                 f"{deployment} is killed by the kernel for exceeding its memory limit."
-            ),
-            category=category,
-            confidence=1.0,
-            reasoning=(
+            )
+            reasoning = (
                 "The container's last termination reason is OOMKilled, so it is not "
                 "crashing on its own: it is being stopped for using more memory than "
                 "its limit allows. Restarting would only repeat the cycle."
-            ),
+            )
+        else:
+            root_cause = f"{deployment} is close to its memory limit and about to be killed."
+            reasoning = (
+                "Memory use is at or above 90% of the limit. Nothing has been killed "
+                "yet, but the kernel stops the container as soon as it reaches the limit."
+            )
+        return Diagnosis(
+            root_cause=root_cause,
+            category=category,
+            confidence=1.0,
+            reasoning=reasoning,
             evidence_refs=signals,
-            proposed_actions=[
-                ProposedFix(
-                    type="set_memory_limit",
-                    parameters={
-                        "container": DEFAULT_CONTAINER,
-                        "memory_limit": DEFAULT_MEMORY_LIMIT,
-                    },
-                    reason=(
-                        f"Raises the memory limit to {DEFAULT_MEMORY_LIMIT} so the "
-                        "container is no longer killed. Changes the pod spec, so it "
-                        "needs approval."
-                    ),
-                )
-            ],
+            proposed_actions=[_memory_fix(evidence)],
         )
 
     if category == "bad_release":
+        can_roll_back, previous = _previous_revision(evidence)
+        if previous:
+            signals = [*signals, previous]
+        if not can_roll_back:
+            return Diagnosis(
+                root_cause=f"The only release of {deployment} cannot start.",
+                category=category,
+                confidence=1.0,
+                reasoning=(
+                    "The pods fail before the application runs, which points at the "
+                    "release itself (image or configuration). The Deployment has no "
+                    "earlier revision to return to, so a rollback is not possible: "
+                    "the release has to be corrected by a human."
+                ),
+                evidence_refs=signals,
+            )
         return Diagnosis(
             root_cause=f"The newest release of {deployment} cannot start.",
             category=category,

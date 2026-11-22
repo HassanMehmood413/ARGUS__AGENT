@@ -294,10 +294,10 @@ class TestAlertmanagerWebhook:
     def test_severity_mapping(self, client: TestClient) -> None:
         data = _post_alerts(
             client,
-            _firing_alert(severity="critical"),
-            _firing_alert(severity="warning"),
-            _firing_alert(severity="info"),
-            _firing_alert(severity="something-else"),
+            _firing_alert(deployment="app-a", severity="critical"),
+            _firing_alert(deployment="app-b", severity="warning"),
+            _firing_alert(deployment="app-c", severity="info"),
+            _firing_alert(deployment="app-d", severity="something-else"),
         )
         severities = [_get_incident(client, i)["severity"] for i in data["created"]]
         assert severities == ["critical", "medium", "low", "medium"]
@@ -365,14 +365,15 @@ class TestDuplicateAlerts:
 
         assert len(_post_alerts(client, alert)["created"]) == 1
 
-    def test_different_alerts_are_not_duplicates(self, client: TestClient) -> None:
+    def test_alerts_for_different_deployments_are_not_duplicates(
+        self, client: TestClient
+    ) -> None:
         data = _post_alerts(
             client,
             _firing_alert(deployment="memory-zombie"),
             _firing_alert(deployment="cursed-release"),
-            _firing_alert(deployment="memory-zombie", alertname="HighMemory"),
         )
-        assert len(data["created"]) == 3
+        assert len(data["created"]) == 2
         assert data["duplicates"] == 0
 
     def test_alertmanager_fingerprint_is_used_when_present(self, client: TestClient) -> None:
@@ -708,6 +709,7 @@ class TestHealthEndpoint:
             "version": "0.1.0",
             "dryRun": True,
             "llmProvider": "fake",
+            "kubernetesMode": "fake",
             "watchedNamespaces": ["default"],
         }
 

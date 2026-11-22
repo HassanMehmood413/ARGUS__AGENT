@@ -118,6 +118,9 @@ it does not read the cluster yet.
 | `LLM_PROVIDER` | `fake` | `fake` or `openai` |
 | `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai` |
 | `OPENAI_MODEL` | `gpt-4o-mini` | OpenAI model name |
+| `KUBERNETES_MODE` | `fake` | Where cluster data comes from: `fake` (built-in demo apps, no cluster needed) or `real` (read the cluster and Prometheus) |
+| `KUBERNETES_CONTEXT` | — | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
+| `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |
 | `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance (`http://` or `https://`) |
 | `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |

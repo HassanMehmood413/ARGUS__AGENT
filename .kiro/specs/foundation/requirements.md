@@ -9,6 +9,19 @@ incident from the agent.
 
 No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
+**Changed by Phase 2.** These requirements describe the Foundation phase as it was
+built. Phase 2 (`.kiro/specs/phase-2-monitoring/`) changed the points below; for them
+the Phase 2 requirements describe the code as it is today.
+
+- R4.1, R4.2: `KubernetesClient` is an interface; the built-in data lives in
+  `FakeKubernetesClient` and has the shape a real cluster reports (a crash-looping pod
+  has phase `Running` and status `CrashLoopBackOff`).
+- R8.4: the pod icon is chosen from the pod status, not the phase.
+- R11.1: the evidence also carries the pod status, container and exit code, the
+  Deployment with its revisions, metrics and the log source; the log tail is 200 lines
+  with secrets redacted.
+- R11.6: the health response also contains `kubernetesMode`.
+
 ## Glossary
 
 - **Incident**: one detected problem with a pod, tracked from detection to final report.

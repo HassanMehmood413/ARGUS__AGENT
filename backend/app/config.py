@@ -25,6 +25,8 @@ human approval.  This set is deliberately not configurable.
 VALID_LLM_PROVIDERS: frozenset[str] = frozenset({"fake", "openai"})
 """LLM backends that `get_llm_provider` knows how to build."""
 
+VALID_KUBERNETES_MODES: frozenset[str] = frozenset({"fake", "real"})
+"""Where cluster data comes from: built-in demo data, or a real cluster."""
 
 
 class Settings(BaseSettings):
@@ -83,6 +85,25 @@ class Settings(BaseSettings):
     """
 
     # ── Integrations ──────────────────────────────────────────────────────────
+
+    kubernetes_mode: str = "fake"
+    """Where cluster data comes from: 'fake' or 'real'.
+
+    'fake' (the default) uses built-in data for the four demo apps and their
+    metrics, so tests and the offline demo need no cluster.  'real' reads the
+    cluster and Prometheus.  Either way nothing is written while DRY_RUN is true.
+    """
+
+    kubernetes_context: str = ""
+    """kubeconfig context to use when kubernetes_mode='real'.
+
+    Empty means the kubeconfig's current context.  Set it (for the local
+    cluster: 'kind-argus') so Argus can never read a cluster you did not mean.
+    Ignored when Argus runs inside a cluster.
+    """
+
+    kubernetes_timeout_seconds: int = Field(default=10, ge=1, le=120)
+    """Longest a single Kubernetes API call may take."""
 
     prometheus_url: str = "http://localhost:9090"
     """Base URL of the Prometheus / kube-prometheus-stack instance."""
@@ -174,6 +195,21 @@ class Settings(BaseSettings):
                 f"llm_provider must be one of {sorted(VALID_LLM_PROVIDERS)}, got '{v}'"
             )
         return provider
+
+    @field_validator("kubernetes_mode")
+    @classmethod
+    def _kubernetes_mode_valid(cls, v: str) -> str:
+        mode = v.strip().lower()
+        if mode not in VALID_KUBERNETES_MODES:
+            raise ValueError(
+                f"kubernetes_mode must be one of {sorted(VALID_KUBERNETES_MODES)}, got '{v}'"
+            )
+        return mode
+
+    @field_validator("kubernetes_context")
+    @classmethod
+    def _kubernetes_context_trimmed(cls, v: str) -> str:
+        return v.strip()
 
     @field_validator("prometheus_url")
     @classmethod

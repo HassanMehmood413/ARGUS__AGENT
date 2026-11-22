@@ -48,7 +48,8 @@ from app.actions.registry import (
     should_auto_approve,
 )
 from app.config import Settings
-from app.integrations.kubernetes import KubernetesClient, NamespaceNotWatchedError
+from app.integrations.kubernetes import NamespaceNotWatchedError
+from app.integrations.kubernetes_fake import FakeKubernetesClient
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
@@ -77,8 +78,8 @@ def _full_params(namespace: str = "default") -> dict[str, Any]:
     return _params(namespace=namespace, replicas=2, container="app", memory_limit="512Mi")
 
 
-class SpyClient(KubernetesClient):
-    """KubernetesClient whose writes are recorded instead of performed."""
+class SpyClient(FakeKubernetesClient):
+    """Kubernetes client whose writes are recorded instead of performed."""
 
     def __init__(self, settings: Settings) -> None:
         super().__init__(settings)

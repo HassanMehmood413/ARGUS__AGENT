@@ -63,8 +63,14 @@ class AgentState(TypedDict, total=False):
     deployment_name: str
     """Deployment that owns the pod; the target of every proposed action."""
 
+    deployment_missing: bool
+    """True when the cluster was asked and has no Deployment with that name
+    (the target is a bare pod, a StatefulSet, ...).  Argus only changes
+    Deployments, so ``propose_fix`` then proposes nothing."""
+
     evidence: dict[str, Any]
-    """``app.agents.evidence.Evidence`` as plain data: pod state, logs, events."""
+    """``app.agents.evidence.Evidence`` as plain data: pod state, the
+    Deployment and its revisions, logs, events, metrics and warnings."""
 
     # ── Analysis produced by analyze ─────────────────────────────────────────
     analysis: str

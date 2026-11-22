@@ -1,4 +1,7 @@
-"""Tests for app.integrations.kubernetes.
+"""Tests for the Kubernetes client interface, through the fake implementation.
+
+(The fake's cluster-shaped data and the name helpers are in
+test_kubernetes_fake.py; the real client is in test_kubernetes_real.py.)
 
 Covers:
 - Read methods return fake data for watched namespaces: the four demo victims,
@@ -34,6 +37,7 @@ from app.integrations.kubernetes import (
     PodInfo,
     deployment_name_for,
 )
+from app.integrations.kubernetes_fake import FakeKubernetesClient
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -43,13 +47,13 @@ WATCHED = ["default", "staging"]
 @pytest.fixture()
 def client_dry() -> KubernetesClient:
     """Client with DRY_RUN=true watching 'default' and 'staging'."""
-    return KubernetesClient(Settings(dry_run=True, watched_namespaces=WATCHED))
+    return FakeKubernetesClient(Settings(dry_run=True, watched_namespaces=WATCHED))
 
 
 @pytest.fixture()
 def client_live() -> KubernetesClient:
     """Client with DRY_RUN=false watching 'default' and 'staging'."""
-    return KubernetesClient(Settings(dry_run=False, watched_namespaces=WATCHED))
+    return FakeKubernetesClient(Settings(dry_run=False, watched_namespaces=WATCHED))
 
 
 # ── Read methods — happy path ─────────────────────────────────────────────────
@@ -80,8 +84,8 @@ class TestReadMethods:
         assert pods["healthy-ghost"].phase == "Running"
         assert pods["healthy-ghost"].restart_count == 0
         assert pods["memory-zombie"].last_termination_reason == "OOMKilled"
-        assert pods["crash-wraith"].phase == "CrashLoopBackOff"
-        assert pods["cursed-release"].phase == "ImagePullBackOff"
+        assert pods["crash-wraith"].status == "CrashLoopBackOff"
+        assert pods["cursed-release"].status == "ImagePullBackOff"
 
     @pytest.mark.anyio
     async def test_victim_pod_names_look_like_deployment_pods(
@@ -405,7 +409,7 @@ def test_any_unwatched_namespace_refused_reads(namespace: str) -> None:
     """For any namespace not in WATCHED_NAMESPACES every read raises NamespaceNotWatchedError."""
     import asyncio
 
-    client = KubernetesClient(Settings(dry_run=True, watched_namespaces=WATCHED))
+    client = FakeKubernetesClient(Settings(dry_run=True, watched_namespaces=WATCHED))
 
     async def _run() -> None:
         with pytest.raises(NamespaceNotWatchedError):
@@ -414,6 +418,12 @@ def test_any_unwatched_namespace_refused_reads(namespace: str) -> None:
             await client.get_pod_logs("any-pod", namespace)
         with pytest.raises(NamespaceNotWatchedError):
             await client.get_events(namespace)
+        with pytest.raises(NamespaceNotWatchedError):
+            await client.get_pod_logs_previous("any-pod", namespace)
+        with pytest.raises(NamespaceNotWatchedError):
+            await client.get_deployment("any-app", namespace)
+        with pytest.raises(NamespaceNotWatchedError):
+            await client.get_replicasets(namespace)
 
     asyncio.run(_run())
 
@@ -425,7 +435,7 @@ def test_any_unwatched_namespace_refused_writes(namespace: str) -> None:
     import asyncio
 
     # DRY_RUN=false so we confirm the namespace guard fires before the write attempt.
-    client = KubernetesClient(Settings(dry_run=False, watched_namespaces=WATCHED))
+    client = FakeKubernetesClient(Settings(dry_run=False, watched_namespaces=WATCHED))
 
     async def _run() -> None:
         with pytest.raises(NamespaceNotWatchedError):

@@ -14,6 +14,21 @@ What is real from day one is the safety model — dry-run by default, a namespac
 allowlist, an action allowlist, and mandatory human approval for medium and high risk —
 because later phases only swap the stubs for real integrations.
 
+**Changed by Phase 2.** This document describes the Foundation phase as it was built.
+Phase 2 (`.kiro/specs/phase-2-monitoring/`) changed the points below; for them the
+Phase 2 spec describes the code as it is today.
+
+- "Kubernetes client": `KubernetesClient` is now an interface with a fake and a real
+  implementation, and has the reads `get_pod_logs_previous`, `get_deployment` and
+  `get_replicasets`. Clients are built once at startup and passed to the agent runs.
+- "The four victims": the fake data now has the shape a real cluster reports. A
+  crash-looping pod has phase `Running`; what the table calls the pod phase is the pod
+  **status**. `cursed-release` has two pods, one per revision.
+- "Incident JSON": `evidence` also carries the pod status, container and exit code, the
+  Deployment with its revisions, metrics and the log source; the log tail is 200 lines,
+  with secrets redacted.
+- `GET /api/v1/health` also returns `kubernetesMode`.
+
 ### Directory layout
 
 ```

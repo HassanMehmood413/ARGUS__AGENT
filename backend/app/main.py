@@ -18,6 +18,7 @@ from app.api.stream import router as stream_router
 from app.api.webhooks import router as webhooks_router
 from app.config import Settings, get_settings
 from app.db.session import init_db
+from app.integrations.clients import build_clients
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +44,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Fails here, before any request is served, if the database file was
         # created by a different schema version.
         init_db(resolved)
+        # One set of cluster clients for the whole application.  In real mode
+        # this loads the cluster credentials and fails here if there are none.
+        app.state.clients = build_clients(resolved)
+        logger.info(
+            "Cluster data: KUBERNETES_MODE=%s, watched namespaces %s, DRY_RUN=%s",
+            resolved.kubernetes_mode,
+            resolved.watched_namespaces,
+            resolved.dry_run,
+        )
         # Created inside the running event loop that will use it.
         app.state.run_slots = asyncio.Semaphore(resolved.max_concurrent_runs)
         # Runs belong to the process that started them; close what a previous

@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.config import AUTO_APPROVABLE_RISK_LEVELS, Settings
+from app.integrations.clients import get_kubernetes_client
 from app.integrations.kubernetes import KubernetesClient, NamespaceNotWatchedError
 
 __all__ = [
@@ -161,8 +162,9 @@ async def execute_action(
                 (``"replicas"`` for scale_deployment; ``"container"`` and
                 ``"memory_limit"`` for set_memory_limit).
         settings: Application settings (DRY_RUN and WATCHED_NAMESPACES).
-        client: Kubernetes client to dispatch to.  Built from *settings* when
-                omitted; tests pass a spy.
+        client: Kubernetes client to dispatch to: the application's client,
+                passed down by the ``apply_fix`` node.  When omitted, the client
+                for ``settings.kubernetes_mode`` is built; tests pass a spy.
 
     Returns:
         When DRY_RUN=true::
@@ -195,7 +197,9 @@ async def execute_action(
 
     # 4. Dispatch to the Kubernetes client.
     logger.info("execute_action: %s params=%s", action_name, dict(params))
-    return await _dispatch(action_name, params, namespace, client or KubernetesClient(settings))
+    return await _dispatch(
+        action_name, params, namespace, client or get_kubernetes_client(settings)
+    )
 
 
 def _required(params: Mapping[str, Any], key: str, action_name: str) -> Any:

@@ -433,7 +433,7 @@ class TestSummarize:
             diagnosis={
                 "root_cause": "No problem found: web is running normally.",
                 "category": "healthy",
-                "evidence_refs": ["pod phase: Running (0 restarts, no warnings)"],
+                "evidence_refs": ["pod status: Running (0 restarts, no warnings)"],
             },
         )
         result = await summarize(state)
@@ -558,14 +558,15 @@ class TestLowRiskPath:
 
         evidence = final["evidence"]
         assert evidence["pod"]["name"] == "crash-wraith-7d9f8b6c5d-x2k4q"
-        assert evidence["pod"]["phase"] == "CrashLoopBackOff"
+        assert evidence["pod"]["status"] == "CrashLoopBackOff"
+        assert evidence["pod"]["phase"] == "Running"
         assert "exiting with code 1" in evidence["logs"]
         assert {event["reason"] for event in evidence["events"]} == {"BackOff", "Pulled"}
 
         assert final["diagnosis"]["category"] == "crash_loop"
         assert final["confidence"] == 1.0
         # The report cites the evidence behind the diagnosis.
-        assert "pod phase: CrashLoopBackOff (42 restarts)" in final["report"]
+        assert "pod status: CrashLoopBackOff (42 restarts)" in final["report"]
         assert "Time to resolution" not in final["report"]  # no started_at in this state
 
 

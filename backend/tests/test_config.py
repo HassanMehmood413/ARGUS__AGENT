@@ -162,22 +162,43 @@ class TestDotenvFile:
         assert from_example.model_dump() == Settings().model_dump()
 
 
-class TestPrometheusSettings:
-    """PROMETHEUS_TIMEOUT_SECONDS and the PROMETHEUS_URL check."""
+class TestClusterSettings:
+    """KUBERNETES_MODE, KUBERNETES_CONTEXT and the two timeouts."""
 
-    def test_timeout_default_and_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        assert Settings().prometheus_timeout_seconds == 10
+    def test_defaults_need_no_cluster(self) -> None:
+        s = Settings()
+        assert s.kubernetes_mode == "fake"
+        assert s.kubernetes_context == ""
+        assert s.kubernetes_timeout_seconds == 10
+        assert s.prometheus_timeout_seconds == 10
+
+    def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("KUBERNETES_MODE", "real")
+        monkeypatch.setenv("KUBERNETES_CONTEXT", " kind-argus ")
+        monkeypatch.setenv("KUBERNETES_TIMEOUT_SECONDS", "5")
         monkeypatch.setenv("PROMETHEUS_TIMEOUT_SECONDS", "3")
-        assert Settings().prometheus_timeout_seconds == 3
+        s = Settings()
+        assert (s.kubernetes_mode, s.kubernetes_context) == ("real", "kind-argus")
+        assert (s.kubernetes_timeout_seconds, s.prometheus_timeout_seconds) == (5, 3)
 
+    def test_mode_is_normalised(self) -> None:
+        assert Settings(kubernetes_mode=" Real ").kubernetes_mode == "real"
+
+    @pytest.mark.parametrize("mode", ["", "live", "true", "kind", "fake,real"])
+    def test_unknown_mode_is_rejected(self, mode: str) -> None:
+        with pytest.raises(ValueError, match="kubernetes_mode"):
+            Settings(kubernetes_mode=mode)
+
+    @pytest.mark.parametrize("field", ["kubernetes_timeout_seconds", "prometheus_timeout_seconds"])
     @pytest.mark.parametrize("value", [0, -1, 121, 3600])
-    def test_timeout_is_bounded(self, value: int) -> None:
-        with pytest.raises(ValueError, match="prometheus_timeout_seconds"):
-            Settings(prometheus_timeout_seconds=value)
+    def test_timeouts_are_bounded(self, field: str, value: int) -> None:
+        with pytest.raises(ValueError, match=field):
+            Settings(**{field: value})
 
+    @pytest.mark.parametrize("field", ["kubernetes_timeout_seconds", "prometheus_timeout_seconds"])
     @pytest.mark.parametrize("value", [1, 120])
-    def test_timeout_boundaries_are_valid(self, value: int) -> None:
-        assert Settings(prometheus_timeout_seconds=value).prometheus_timeout_seconds == value
+    def test_timeout_boundaries_are_valid(self, field: str, value: int) -> None:
+        assert getattr(Settings(**{field: value}), field) == value
 
     def test_prometheus_url_loses_its_trailing_slash(self) -> None:
         assert Settings(prometheus_url="http://prom:9090/").prometheus_url == "http://prom:9090"

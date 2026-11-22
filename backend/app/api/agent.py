@@ -47,6 +47,7 @@ from app.agents.state import AgentState
 from app.api.stream import AgentEvent, broadcaster
 from app.config import Settings, get_settings
 from app.db.models import Incident, IncidentEvent, IncidentStatus, Risk
+from app.integrations.clients import Clients
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,7 @@ async def run_agent(
     namespace: str,
     settings: Settings | None = None,
     slots: asyncio.Semaphore | None = None,
+    clients: Clients | None = None,
 ) -> None:
     """Run the agent graph for a new incident and publish SSE events.
 
@@ -81,6 +83,8 @@ async def run_agent(
         settings:    Settings to run with (environment default if None).
         slots:       Limits how many runs execute at once (MAX_CONCURRENT_RUNS).
                      The incident stays ``pending`` while it waits for a slot.
+        clients:     The application's Kubernetes and metrics clients (built
+                     from the settings if None).
     """
     resolved = settings or get_settings()
 
@@ -95,7 +99,7 @@ async def run_agent(
             await _update_incident(incident_id, status=IncidentStatus.investigating)
             await _publish("node_entered", incident_id, {"node": "start"})
             async with open_checkpointer(resolved) as checkpointer:
-                graph = build_graph(resolved, checkpointer)
+                graph = build_graph(resolved, checkpointer, clients)
                 await _stream_run(graph, initial, incident_id)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
@@ -107,6 +111,7 @@ async def resume_agent(
     reason: str | None,
     settings: Settings | None = None,
     slots: asyncio.Semaphore | None = None,
+    clients: Clients | None = None,
 ) -> None:
     """Resume a graph that is paused before ``await_approval``.
 
@@ -121,6 +126,8 @@ async def resume_agent(
         reason:      Optional human-supplied reason string.
         settings:    Settings to run with (environment default if None).
         slots:       Limits how many runs execute at once (MAX_CONCURRENT_RUNS).
+        clients:     The application's Kubernetes and metrics clients (built
+                     from the settings if None).
     """
     resolved = settings or get_settings()
     config = _config(incident_id)
@@ -129,7 +136,7 @@ async def resume_agent(
         if decision not in _DECISIONS:
             raise ValueError(f"decision must be one of {sorted(_DECISIONS)}, got {decision!r}")
         async with _run_slot(slots), open_checkpointer(resolved) as checkpointer:
-            graph = build_graph(resolved, checkpointer)
+            graph = build_graph(resolved, checkpointer, clients)
             snapshot = await graph.aget_state(config)
             if tuple(snapshot.next) != (APPROVAL_NODE,):
                 raise RuntimeError(

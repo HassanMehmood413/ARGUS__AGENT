@@ -94,4 +94,6 @@ class HealthResponse(CamelModel):
     version: str
     dry_run: bool
     llm_provider: str
+    kubernetes_mode: str
+    """``fake`` (built-in demo data) or ``real`` (a cluster is being read)."""
     watched_namespaces: list[str]

@@ -39,7 +39,8 @@ from app.agents.evidence import (
 )
 from app.agents.patterns import detect, diagnose_from_patterns
 from app.config import Settings
-from app.integrations.kubernetes import KubernetesClient, PodEvent, PodInfo
+from app.integrations.kubernetes import PodEvent, PodInfo
+from app.integrations.kubernetes_fake import FakeKubernetesClient
 
 T0 = datetime(2026, 10, 31, tzinfo=UTC)
 
@@ -66,7 +67,7 @@ def _event(reason: str, message: str = "", count: int = 1, type_: str = "Warning
 
 async def _victim_context(deployment: str) -> IncidentContext:
     """Evidence for one fake victim, built the way collect_evidence builds it."""
-    client = KubernetesClient(Settings())
+    client = FakeKubernetesClient(Settings())
     pods = await client.list_pods("default")
     pod = find_target_pod(deployment, deployment, pods)
     assert pod is not None
@@ -166,7 +167,7 @@ class TestDetect:
         evidence = build_evidence("web", _pod(phase=phase, image="web:2.0"), "", [])
         category, signals = detect(evidence)
         assert category == "bad_release"
-        assert f"pod phase: {phase} (image web:2.0)" in signals
+        assert f"pod status: {phase} (image web:2.0)" in signals
 
     def test_bad_release_from_failed_pull_event(self) -> None:
         evidence = build_evidence(
@@ -179,7 +180,7 @@ class TestDetect:
         evidence = build_evidence("web", pod, "boom", [_event("BackOff", "back-off", 12)])
         category, signals = detect(evidence)
         assert category == "crash_loop"
-        assert "pod phase: CrashLoopBackOff (12 restarts)" in signals
+        assert "pod status: CrashLoopBackOff (12 restarts)" in signals
         assert "event BackOff x12" in signals
 
     def test_healthy(self) -> None:

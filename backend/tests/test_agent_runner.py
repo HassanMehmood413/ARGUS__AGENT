@@ -83,7 +83,7 @@ class TestRunAgentLowRisk:
         # Evidence and diagnosis are stored for the dashboard and the audit trail.
         assert inc.evidence is not None
         assert inc.diagnosis is not None
-        assert json.loads(inc.evidence)["pod"]["phase"] == "CrashLoopBackOff"
+        assert json.loads(inc.evidence)["pod"]["status"] == "CrashLoopBackOff"
         diagnosis = json.loads(inc.diagnosis)
         assert diagnosis["category"] == "crash_loop"
         assert diagnosis["evidence_refs"]
