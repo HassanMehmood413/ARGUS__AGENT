@@ -7,10 +7,19 @@ BACKEND_DIR  := backend
 FRONTEND_DIR := frontend
 CLUSTER_DIR  := cluster
 
-.PHONY: dev test lint backend-check frontend-check frontend-lock frontend-lock-check db-reset \
-        cluster-up cluster-down monitoring-up \
+# The local kind cluster.  Every kubectl and helm command in this file names
+# its context, so none of them can touch another cluster, whatever your
+# current kubeconfig context is.
+CLUSTER_NAME := argus
+KUBE_CONTEXT := kind-$(CLUSTER_NAME)
+KUBECTL      := kubectl --context $(KUBE_CONTEXT)
+HELM         := helm --kube-context $(KUBE_CONTEXT)
+
+.PHONY: dev dev-cluster test lint backend-check frontend-check frontend-lock \
+        frontend-lock-check db-reset \
+        cluster-up cluster-down monitoring-up prometheus-forward \
         victims-up victims-status victims-down \
-        backend-dev frontend-dev backend-install frontend-install
+        backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
 
@@ -24,6 +33,30 @@ backend-dev:
 
 frontend-dev:
 	cd $(FRONTEND_DIR) && npm run dev
+
+# ── Dev against the local cluster ─────────────────────────────────────────────
+
+# Like `make dev`, but the backend reads the kind cluster instead of the
+# built-in demo data, and a port-forward makes the cluster's Prometheus
+# available on localhost:9090.  Run cluster-up, monitoring-up and victims-up
+# first.  Alertmanager then calls the backend on its own, and an incident
+# appears for each broken app within a few minutes.
+# DRY_RUN stays true: Argus reads the cluster and changes nothing.
+dev-cluster: backend-install frontend-install
+	@echo Starting backend against cluster $(KUBE_CONTEXT), frontend and Prometheus port-forward...
+	@$(MAKE) --no-print-directory -j3 backend-dev-cluster frontend-dev prometheus-forward
+
+# The settings are passed as environment variables, which take precedence
+# over backend/.env.
+backend-dev-cluster: export KUBERNETES_MODE := real
+backend-dev-cluster: export KUBERNETES_CONTEXT := $(KUBE_CONTEXT)
+backend-dev-cluster: export WATCHED_NAMESPACES := crypt
+backend-dev-cluster: export PROMETHEUS_URL := http://localhost:9090
+backend-dev-cluster:
+	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000
+
+prometheus-forward:
+	$(KUBECTL) --namespace monitoring port-forward service/kube-prometheus-stack-prometheus 9090:9090
 
 # ── Install ───────────────────────────────────────────────────────────────────
 
@@ -96,13 +129,8 @@ db-reset:
 
 # ── Cluster ───────────────────────────────────────────────────────────────────
 #
-# Every kubectl and helm command below names the kind cluster's context.  They
-# can never touch another cluster, whatever your current kubeconfig context is.
-
-CLUSTER_NAME := argus
-KUBE_CONTEXT := kind-$(CLUSTER_NAME)
-KUBECTL      := kubectl --context $(KUBE_CONTEXT)
-HELM         := helm --kube-context $(KUBE_CONTEXT)
+# Every kubectl and helm command below names the kind cluster's context (see
+# the variables at the top of this file).
 
 # Pinned so every machine installs the same monitoring stack.
 KPS_CHART_VERSION := 93.7.0
@@ -115,12 +143,16 @@ cluster-down:
 
 # ── Monitoring ────────────────────────────────────────────────────────────────
 
-# Prometheus, Alertmanager and kube-state-metrics in the "monitoring" namespace.
-# The first run downloads the images and can take several minutes.
+# Prometheus, Alertmanager and kube-state-metrics in the "monitoring" namespace,
+# then the Argus alert rules for namespace "crypt".  Alertmanager is configured
+# to send those alerts to the Argus webhook on your machine.
+# The first run downloads the images and can take several minutes.  Running it
+# again applies changed values and rules.
 monitoring-up:
 	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
 	helm repo update prometheus-community
-	$(HELM) upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version $(KPS_CHART_VERSION) --namespace monitoring --create-namespace --values $(CLUSTER_DIR)/monitoring/prometheus-values.yaml --wait --timeout 10m
+	$(HELM) upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version $(KPS_CHART_VERSION) --namespace monitoring --create-namespace --values $(CLUSTER_DIR)/monitoring/prometheus-values.yaml --values $(CLUSTER_DIR)/monitoring/alertmanager-values.yaml --wait --timeout 10m
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/monitoring/argus-alert-rules.yaml
 
 # ── Victims (demo apps that break on purpose, namespace "crypt") ──────────────
 

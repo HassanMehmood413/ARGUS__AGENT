@@ -1,0 +1,110 @@
+# Alert rules for the demo apps in namespace "crypt".
+# Applied by `make monitoring-up` after the Helm chart (which installs the
+# PrometheusRule CRD).
+#
+# Each rule describes one way a container can be broken. Every alert carries
+# the labels `namespace`, `pod`, `container` and `severity`; Alertmanager sends
+# the ones named Argus* to the Argus webhook (see alertmanager-values.yaml),
+# and Argus finds the owning Deployment from the pod.
+#
+# The expressions aggregate with `max by (namespace, pod, container)` so the
+# alert's labels, and with them its fingerprint, do not change when
+# kube-state-metrics or the kubelet is restarted.
+#
+# One broken app usually trips more than one rule (an OOM-killed container is
+# also crash-looping). The more specific rule has the shorter `for`, so it
+# fires first, and an inhibit rule in alertmanager-values.yaml holds the
+# general one back.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argus-crypt-victims
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: argus
+spec:
+  groups:
+    - name: argus-crypt-victims
+      rules:
+        # The kernel killed the container for using more memory than its limit,
+        # and it is still being restarted (so this is not an old kill of a
+        # container that has been fine since).
+        - alert: ArgusContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_last_terminated_reason{namespace="crypt", reason="OOMKilled"}
+            ) == 1
+            and on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              increase(kube_pod_container_status_restarts_total{namespace="crypt"}[10m])
+            ) > 0
+          for: 30s
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} was OOM-killed"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} was killed for exceeding its memory limit and has
+              restarted in the last 10 minutes.
+
+        # The container keeps exiting and Kubernetes is backing off its restarts.
+        # max_over_time: between two restarts the container is briefly not
+        # "waiting", which must not reset the alert.
+        - alert: ArgusContainerCrashLooping
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(
+                kube_pod_container_status_waiting_reason{namespace="crypt", reason="CrashLoopBackOff"}[5m]
+              )
+            ) == 1
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is crash-looping"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been in CrashLoopBackOff for more than 2 minutes.
+
+        # The image cannot be pulled, so the container never starts. Typical for
+        # a release that names an image or tag that does not exist.
+        - alert: ArgusContainerImagePullFailed
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(
+                kube_pod_container_status_waiting_reason{
+                  namespace="crypt", reason=~"ImagePullBackOff|ErrImagePull|InvalidImageName"
+                }[2m]
+              )
+            ) == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }}: image of container {{ $labels.container }} cannot be pulled"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been waiting on an image pull for more than
+              1 minute.
+
+        # Not killed yet, but using more than 90% of the memory limit.
+        - alert: ArgusContainerMemoryNearLimit
+          expr: |
+            max by (namespace, pod, container) (
+              container_memory_working_set_bytes{namespace="crypt", container!="", container!="POD"}
+            )
+            / on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_resource_limits{namespace="crypt", resource="memory"}
+            )
+            > 0.9
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is close to its memory limit"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has used more than 90% of its memory limit for
+              2 minutes ({{ $value | humanizePercentage }}).

@@ -48,8 +48,8 @@ Then open the dashboard at **http://localhost:5173** and click
 - FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
 - Vite frontend on **http://localhost:5173** (HMR)
 
-Both use `DRY_RUN=true` and `LLM_PROVIDER=fake` by default — no API key or cluster
-needed to see the dashboard in action.
+Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default — no
+API key or cluster needed to see the dashboard in action.
 
 ---
 
@@ -76,6 +76,32 @@ Every make target names the `kind-argus` context, so these commands can never ch
 another cluster in your kubeconfig. `make victims-down` and `make cluster-down` remove
 everything again.
 
+### Watch Argus investigate the real cluster
+
+```bash
+make dev-cluster      # backend reading the cluster, frontend, Prometheus port-forward
+```
+
+`make dev-cluster` is `make dev` with `KUBERNETES_MODE=real`: the backend reads pods,
+logs, events and revisions from the `kind-argus` cluster and metrics from its
+Prometheus. Nothing else is needed. `make monitoring-up` has already told Alertmanager
+to send the alerts of namespace `crypt` to the backend on your machine, so within a few
+minutes the dashboard at **http://localhost:5173** shows one incident per broken app:
+
+| App | Alert | What Argus finds | What it does |
+|-----|-------|------------------|--------------|
+| `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` and waits for your approval |
+| `cursed-release` | `ArgusContainerImagePullFailed` | status `ImagePullBackOff`; revision 1 was healthy | proposes `rollback_deployment` and waits for your approval |
+| `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1 | proposes a restart (low risk, automatic) |
+
+`DRY_RUN` stays `true`: Argus reads the cluster and changes nothing. Approving a fix
+records what it would do. Real fixes arrive in Phase 4.
+
+The alert rules are in `cluster/monitoring/argus-alert-rules.yaml`, the Alertmanager
+routing in `cluster/monitoring/alertmanager-values.yaml`. Alertmanager reaches the
+backend as `host.docker.internal:8000`, which works with Docker Desktop on Windows and
+macOS. On Linux, use the address described at the top of the routing file.
+
 To send a hand-made alert to a running backend (it must watch the namespace:
 `WATCHED_NAMESPACES=crypt`):
 
@@ -83,8 +109,8 @@ To send a hand-made alert to a running backend (it must watch the namespace:
 python scripts/seed_incident.py --deployment memory-zombie
 ```
 
-Until Phase 2, Argus diagnoses these apps from built-in fake data that mirrors them;
-it does not read the cluster yet.
+Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
+four apps (`KUBERNETES_MODE=fake`, the default).
 
 ---
 
@@ -92,7 +118,9 @@ it does not read the cluster yet.
 
 | Target | What it does |
 |--------|-------------|
-| `make dev` | Start backend + frontend dev servers |
+| `make dev` | Start backend + frontend dev servers (built-in demo data, no cluster) |
+| `make dev-cluster` | The same, with the backend reading the local kind cluster, plus a Prometheus port-forward |
+| `make prometheus-forward` | Make the cluster's Prometheus available on `localhost:9090` |
 | `make test` | Run pytest suite |
 | `make lint` | Ruff + mypy (backend), tsc (frontend) |
 | `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
@@ -102,7 +130,7 @@ it does not read the cluster yet.
 | `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
-| `make monitoring-up` | Install kube-prometheus-stack via Helm |
+| `make monitoring-up` | Install kube-prometheus-stack via Helm, the Argus alert rules and the Alertmanager routing (safe to run again) |
 | `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
 | `make victims-status` | Show the demo apps and their pods |
 | `make victims-down` | Remove the demo apps |
@@ -156,7 +184,13 @@ cluster. The backend reads `.env` from the `backend/` directory.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
 - Argus never touches namespaces outside `WATCHED_NAMESPACES`. Alerts for any other
-  namespace are skipped.
+  namespace are skipped, and no read reaches the cluster or Prometheus for one.
+- With `KUBERNETES_MODE=real` Argus only reads. Set `KUBERNETES_CONTEXT` so it can only
+  reach the cluster you mean.
+- Logs and event messages are stripped of secrets (tokens, passwords, API keys,
+  authorization headers, private keys) before they are stored or shown.
+- Names taken from alert labels are checked before they are used in a cluster request
+  or a Prometheus query.
 - Any action with `medium` or `high` risk requires explicit human approval before it
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.

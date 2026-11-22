@@ -125,7 +125,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R5*
 
-- [ ] 5. **P2-T05 — Alert rules** *(owner: Claude; assigned to Kiro in the first roadmap)*
+- [x] 5. **P2-T05 — Alert rules** *(owner: Claude; assigned to Kiro in the first roadmap)*
 
   Create `cluster/monitoring/argus-alert-rules.yaml`: a `PrometheusRule` in namespace
   `monitoring` with `ArgusContainerOOMKilled`, `ArgusContainerCrashLooping`,
@@ -137,7 +137,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R6, R10.1*
 
-- [ ] 6. **P2-T06 — Alertmanager routing and the webhook** *(owner: Claude; manifests assigned to Kiro in the first roadmap)*
+- [x] 6. **P2-T06 — Alertmanager routing and the webhook** *(owner: Claude; manifests assigned to Kiro in the first roadmap)*
 
   Manifests: `cluster/monitoring/alertmanager-values.yaml` with the `argus` receiver
   (`http://host.docker.internal:8000/api/v1/webhooks/alertmanager`), the route for the

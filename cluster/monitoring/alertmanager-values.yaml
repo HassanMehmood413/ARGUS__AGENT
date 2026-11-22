@@ -1,0 +1,94 @@
+# Helm values for kube-prometheus-stack: Alertmanager sends the Argus alerts for
+# namespace "crypt" to the Argus webhook. Applied by `make monitoring-up`
+# together with prometheus-values.yaml.
+#
+# Helm replaces lists as a whole, so `routes`, `receivers` and `inhibit_rules`
+# repeat the chart's defaults before adding the Argus entries.
+#
+# Where is Argus?
+#   In local development the backend runs on your machine (`make dev-cluster`),
+#   outside the cluster. On Docker Desktop (Windows, macOS) a pod reaches the
+#   host as host.docker.internal, also when the backend only listens on
+#   localhost.
+#   On Linux that name does not exist inside kind. Use the gateway address of
+#   the "kind" Docker network instead and let the backend listen on it:
+#     docker network inspect kind -f '{{ (index .IPAM.Config 0).Gateway }}'
+#     url: http://<that address>:8000/api/v1/webhooks/alertmanager
+#     uvicorn app.main:app --host <that address> --port 8000
+#
+# Webhook token
+#   The local setup sends no token (WEBHOOK_TOKEN is empty in development).
+#   When WEBHOOK_TOKEN is set on the backend, give Alertmanager the same value
+#   from a mounted Secret, never in this file:
+#     http_config:
+#       authorization:
+#         type: Bearer
+#         credentials_file: /etc/alertmanager/secrets/argus-webhook/token
+alertmanager:
+  config:
+    route:
+      group_by: ["namespace"]
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      receiver: "null"
+      routes:
+        # Chart default: the always-firing Watchdog alert goes nowhere.
+        - receiver: "null"
+          matchers:
+            - alertname = "Watchdog"
+        # The rules in argus-alert-rules.yaml. One notification per pod, sent
+        # soon after the alert fires. Only these rules are routed to Argus: the
+        # stack's own generic alerts for the same pods (KubePodCrashLooping and
+        # others) would open a second incident for the same problem.
+        - receiver: argus
+          matchers:
+            - namespace = "crypt"
+            - alertname =~ "Argus.+"
+          group_by: ["namespace", "pod"]
+          group_wait: 10s
+          group_interval: 1m
+          repeat_interval: 1h
+
+    receivers:
+      - name: "null"
+      - name: argus
+        webhook_configs:
+          - url: http://host.docker.internal:8000/api/v1/webhooks/alertmanager
+            # Argus closes an incident itself; it does not act on "resolved".
+            send_resolved: false
+
+    inhibit_rules:
+      # Chart defaults.
+      - source_matchers:
+          - "severity = critical"
+        target_matchers:
+          - "severity =~ warning|info"
+        equal:
+          - "namespace"
+          - "alertname"
+      - source_matchers:
+          - "severity = warning"
+        target_matchers:
+          - "severity = info"
+        equal:
+          - "namespace"
+          - "alertname"
+      - source_matchers:
+          - "alertname = InfoInhibitor"
+        target_matchers:
+          - "severity = info"
+        equal:
+          - "namespace"
+      - target_matchers:
+          - "alertname = InfoInhibitor"
+      # An OOM-killed container is also crash-looping and was close to its
+      # limit. Only the specific alert is sent, so Argus opens one incident.
+      - source_matchers:
+          - "alertname = ArgusContainerOOMKilled"
+        target_matchers:
+          - 'alertname =~ "ArgusContainerCrashLooping|ArgusContainerMemoryNearLimit"'
+        equal:
+          - "namespace"
+          - "pod"
+          - "container"
