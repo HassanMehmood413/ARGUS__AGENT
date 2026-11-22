@@ -120,6 +120,7 @@ describe("labels and formatting", () => {
     expect(isOpen("awaiting_approval")).toBe(true);
     expect(isOpen("resolved")).toBe(false);
     expect(isOpen("rejected")).toBe(false);
+    expect(isOpen("escalated")).toBe(false);
     expect(isOpen("failed")).toBe(false);
   });
 

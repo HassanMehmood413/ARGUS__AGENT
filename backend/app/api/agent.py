@@ -10,6 +10,7 @@ analysis_complete   — the analyze node finished
 fix_proposed        — the propose_fix node chose actions
 awaiting_approval   — the graph paused before await_approval; a human must decide
 fix_applied         — the apply_fix node completed
+escalated           — Argus did not act; the payload says why (status ``escalated``)
 report_written      — the summarize node completed; incident is terminal
 error               — the run failed; incident status is ``failed``
 
@@ -54,6 +55,7 @@ logger = logging.getLogger(__name__)
 _TERMINAL_STATUS: dict[str, IncidentStatus] = {
     "resolved": IncidentStatus.resolved,
     "rejected": IncidentStatus.rejected,
+    "escalated": IncidentStatus.escalated,
 }
 """Graph ``final_status`` → incident status.  Anything else means ``failed``."""
 
@@ -336,6 +338,7 @@ async def _on_node_finished(
                 "confidence": node_output.get("confidence", 0.0),
                 "category": diagnosis.get("category", "unknown"),
                 "root_cause": diagnosis.get("root_cause", ""),
+                "escalate": bool(diagnosis.get("escalate", False)),
             },
         )
 
@@ -359,7 +362,13 @@ async def _on_node_finished(
             str(node_output.get("final_status", "")), IncidentStatus.failed
         )
         report = node_output.get("report")
-        fields = {"status": status, "report": report}
+        # An escalated incident's diagnosis carries the reason (see summarize).
+        diagnosis = node_output.get("diagnosis")
+        fields = {
+            "status": status,
+            "report": report,
+            "diagnosis": json.dumps(diagnosis) if diagnosis else None,
+        }
         typed_event = (
             "report_written",
             {"status": status.value, "report_length": len(report or "")},
@@ -368,6 +377,10 @@ async def _on_node_finished(
     if fields:
         await _update_incident(incident_id, **fields)
     await _publish("node_entered", incident_id, {"node": node_name})
+    if node_name == "summarize" and node_output.get("final_status") == "escalated":
+        await _publish(
+            "escalated", incident_id, {"reason": str(node_output.get("escalation_reason", ""))}
+        )
     if typed_event is not None:
         await _publish(typed_event[0], incident_id, typed_event[1])
 

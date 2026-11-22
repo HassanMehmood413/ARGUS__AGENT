@@ -13,6 +13,9 @@ export type IncidentStatus =
   | "awaiting_approval"
   | "resolved"
   | "rejected"
+  /** Argus did not act: no safe fix is known. A human has to look at it. */
+  | "escalated"
+  /** The run itself broke. */
   | "failed";
 
 export type Severity = "low" | "medium" | "high" | "critical";
@@ -123,6 +126,10 @@ export interface Diagnosis {
   reasoning: string;
   evidenceRefs: string[];
   proposedActions: ProposedFix[];
+  /** True when Argus must not act and a human has to look at the incident. */
+  escalate: boolean;
+  /** Why Argus did not act. Empty when it acted. */
+  escalationReason: string;
 }
 
 export interface Incident {
@@ -151,6 +158,7 @@ export type AgentEventType =
   | "fix_proposed"
   | "awaiting_approval"
   | "fix_applied"
+  | "escalated"
   | "report_written"
   | "error";
 
@@ -175,6 +183,8 @@ export interface Health {
   version: string;
   dryRun: boolean;
   llmProvider: string;
+  /** The model that diagnoses incidents; null when the built-in rules do. */
+  llmModel: string | null;
   /** "fake": built-in demo data. "real": a cluster is being read. */
   kubernetesMode: "fake" | "real";
   watchedNamespaces: string[];

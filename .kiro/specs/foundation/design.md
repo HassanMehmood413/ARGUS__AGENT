@@ -28,6 +28,15 @@ Phase 2 spec describes the code as it is today.
   Deployment with its revisions, metrics and the log source; the log tail is 200 lines,
   with secrets redacted.
 - `GET /api/v1/health` also returns `kubernetesMode`.
+
+**Changed by Phase 3.** Phase 3 (`.kiro/specs/phase-3-analyzer/`) changes these points:
+
+- Incident status `escalated`: a run that ends with no fix and a workload that is not
+  healthy is `escalated` ("Needs a human"), not `failed`. `failed` now means only that
+  the run itself broke. The tables "Terminal status per path" and the rules below it
+  are updated in place.
+- The Diagnosis gains `escalate` and `escalationReason`; an `escalated` event carries
+  the reason; `GET /api/v1/health` also returns `llmModel`.
 - "Alertmanager webhook": optional bearer token (`WEBHOOK_TOKEN`); duplicates are
   matched by alert occurrence (fingerprint and start time) and by Deployment.
 
@@ -425,7 +434,7 @@ Defaults: scenario = "crash_loop", namespace = first entry of WATCHED_NAMESPACES
 `evidence` and `diagnosis` are `null` until the agent has produced them. `parameters`
 (and every event `payload`) is passed through unchanged, so its keys are snake_case.
 `status` is one of `pending`, `investigating`, `awaiting_approval`, `resolved`,
-`rejected`, `failed`. `category` is one of `crash_loop`, `oom`, `bad_release`,
+`rejected`, `escalated` (since Phase 3), `failed`. `category` is one of `crash_loop`, `oom`, `bad_release`,
 `healthy`, `unknown`.
 
 **`GET /api/v1/incidents/{id}/events`**
@@ -634,7 +643,7 @@ Approval helpers in the same module (see "Routing rule"): `should_auto_approve`,
 | fingerprint      | str \| None       | alert fingerprint, for duplicate suppression (T17)                    |
 | evidence         | str \| None       | JSON of the Evidence object                                           |
 | diagnosis        | str \| None       | JSON of the Diagnosis object                                          |
-| status           | IncidentStatus    | pending / investigating / awaiting_approval / resolved / rejected / failed |
+| status           | IncidentStatus    | pending / investigating / awaiting_approval / resolved / rejected / escalated / failed |
 | severity         | Severity          | low / medium / high / critical                                        |
 | proposed_action  | str \| None       | names of the proposed actions, comma-separated                        |
 | risk             | Risk \| None      | low / medium / high — the highest risk among the proposed actions     |
@@ -675,7 +684,7 @@ SQLite returns timestamps without a zone; the API attaches UTC before serialisin
 | decision_reason  | `/decision` only    |                                                         |
 | action_results   | apply_fix           | one result dict per executed action                     |
 | report           | summarize           | markdown                                                |
-| final_status     | apply_fix, summarize| `"resolved"` / `"rejected"` / `"failed"`                |
+| final_status     | apply_fix, summarize| `"resolved"` / `"rejected"` / `"escalated"`             |
 
 ---
 
@@ -775,7 +784,9 @@ proposes nothing for a healthy or unknown workload.
 | approved → apply_fix                              | resolved                |
 | rejected                                          | rejected                |
 | nothing proposed, workload is healthy             | resolved (no action)    |
-| nothing proposed, failure not recognised          | failed                  |
+| nothing proposed, workload not healthy (Phase 3)  | escalated               |
+| the diagnosis asks for a human (Phase 3)          | escalated               |
+| target is not a Deployment (Phase 3)              | escalated               |
 | unhandled exception (incl. `DRY_RUN=false`)       | failed                  |
 | incident namespace outside `WATCHED_NAMESPACES`   | failed                  |
 | decision recorded but no run is paused            | failed                  |
@@ -787,7 +798,9 @@ proposes nothing for a healthy or unknown workload.
   its report (unless a report already exists), and publish an `error` event. The
   dashboard therefore never shows an incident stuck in `investigating`.
 - **`summarize` never invents a success.** It reports `resolved` only when `apply_fix`
-  ran, `rejected` when a human rejected, and `failed` otherwise.
+  ran or the workload is healthy, `rejected` when a human rejected, and `escalated`
+  otherwise, with the reason first in the report ("Why Argus did not act"). It never
+  reports `failed`: that status is set by the runner when the run breaks.
 - **HTTP errors.** Unknown incident → `404`. Decision on an incident that is not
   `awaiting_approval` → `409`. Invalid body → `422` (FastAPI validation).
 - **Webhook input.** Alerts that cannot be acted on are skipped and counted, not

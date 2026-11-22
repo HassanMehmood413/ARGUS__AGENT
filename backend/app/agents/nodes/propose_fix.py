@@ -32,7 +32,8 @@ async def propose_fix(state: AgentState) -> AgentState:
 
     A diagnosis that proposes nothing (a healthy pod, an unknown failure) leads
     to an empty list; the graph then goes straight to ``summarize`` and no fix
-    is attempted.  (Phase 3 turns that outcome into the ``escalated`` status.)
+    is attempted.  Unless the workload is healthy, the incident then ends
+    ``escalated``: a human has to look at it.
     """
     logger.info("propose_fix: incident_id=%s", state.get("incident_id"))
 

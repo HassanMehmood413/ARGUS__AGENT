@@ -74,6 +74,7 @@ beforeEach(() => {
     version: "0.1.0",
     dryRun: true,
     llmProvider: "fake",
+    llmModel: null,
     kubernetesMode: "fake",
     watchedNamespaces: ["crypt"],
   });
@@ -281,14 +282,62 @@ describe("incident case file", () => {
       status: "ok",
       version: "0.1.0",
       dryRun: true,
-      llmProvider: "fake",
+      llmProvider: "openai",
+      llmModel: "openai/gpt-4o-mini",
       kubernetesMode: "real",
       watchedNamespaces: ["crypt"],
     });
     await renderApp();
+    const banner = await screen.findByText(/dry-run mode/i);
+    expect(banner).toHaveTextContent("Data: read from the cluster.");
+    expect(banner).toHaveTextContent("Diagnosis: openai/gpt-4o-mini.");
+  });
+
+  it("says when no LLM is called", async () => {
+    await renderApp();
     expect(await screen.findByText(/dry-run mode/i)).toHaveTextContent(
-      "Data: read from the cluster.",
+      "Diagnosis: built-in rules (no LLM is called).",
     );
+  });
+
+  it("explains why Argus did not act on an escalated incident", async () => {
+    const reason = "crash-wraith exits by itself with code 1; a restart cannot help.";
+    const incident = makeIncident({
+      status: "escalated",
+      proposedAction: null,
+      risk: null,
+      diagnosis: {
+        ...makeIncident().diagnosis!,
+        proposedActions: [],
+        escalate: true,
+        escalationReason: reason,
+      },
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "escalated", payload: { reason } }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const section = await screen.findByRole("heading", { name: "Why Argus did not act" });
+    expect(section.parentElement).toHaveTextContent(reason);
+    expect(section.parentElement).toHaveTextContent("Nothing was changed.");
+    expect(screen.getAllByText("Needs a human")[0]).toBeVisible();
+    expect(await screen.findByText(`— Handed to a human: ${reason}`)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /review fix/i })).toBeNull();
+  });
+
+  it("does not show the escalation section for an incident Argus fixed", async () => {
+    const incident = makeIncident({ status: "resolved" });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+
+    expect(screen.queryByRole("heading", { name: "Why Argus did not act" })).toBeNull();
   });
 
   it("reloads the timeline when an event about this incident arrives", async () => {

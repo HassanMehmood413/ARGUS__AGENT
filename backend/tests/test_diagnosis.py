@@ -269,7 +269,14 @@ class TestVictimDiagnoses:
         as_json = diagnose_from_patterns(context).model_dump(by_alias=True)
 
         assert set(as_json) == {
-            "rootCause", "category", "confidence", "reasoning", "evidenceRefs", "proposedActions",
+            "rootCause",
+            "category",
+            "confidence",
+            "reasoning",
+            "evidenceRefs",
+            "proposedActions",
+            "escalate",
+            "escalationReason",
         }
         # Action parameters are passed through untouched (snake_case).
         assert as_json["proposedActions"][0]["parameters"]["memory_limit"] == "256Mi"

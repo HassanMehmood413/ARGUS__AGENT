@@ -7,6 +7,7 @@ const STATUS_STYLE: Record<IncidentStatus, string> = {
   awaiting_approval: "border-ghost-white bg-ghost-white text-night-sky",
   resolved: "border-grave-moss bg-grave-moss text-ghost-white",
   rejected: "border-tomb-stone text-ghost-white",
+  escalated: "border-dashed border-ghost-white text-ghost-white",
   failed: "border-blood-moon bg-blood-moon text-ghost-white",
 };
 

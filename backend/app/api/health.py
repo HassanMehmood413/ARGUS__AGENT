@@ -25,6 +25,8 @@ def health(settings: SettingsDep) -> HealthResponse:
         version=__version__,
         dry_run=settings.dry_run,
         llm_provider=settings.llm_provider,
+        # The model name only: never the endpoint, which could carry credentials.
+        llm_model=settings.openai_model if settings.llm_provider == "openai" else None,
         kubernetes_mode=settings.kubernetes_mode,
         watched_namespaces=list(settings.watched_namespaces),
     )

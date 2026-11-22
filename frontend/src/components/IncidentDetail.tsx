@@ -36,6 +36,8 @@ function describeEvent(event: IncidentEvent): string {
       return "Waiting for a human to approve the fix";
     case "fix_applied":
       return "The fix was applied";
+    case "escalated":
+      return `Handed to a human: ${String(payload.reason ?? "no safe fix is known")}`;
     case "report_written":
       return `Report written (status: ${String(payload.status ?? "unknown")})`;
     case "error":
@@ -152,6 +154,16 @@ export function IncidentDetail() {
         )}
         {error && <p role="alert">{error}</p>}
       </header>
+
+      {incident.status === "escalated" && (
+        <Section title="Why Argus did not act">
+          <p>{diagnosis?.escalationReason || "No safe automatic fix is known for this problem."}</p>
+          <p className="mt-1 text-sm text-fog">
+            Nothing was changed. The diagnosis and the evidence below are what a human needs to
+            take it from here.
+          </p>
+        </Section>
+      )}
 
       <Section title="Diagnosis">
         {diagnosis ? (

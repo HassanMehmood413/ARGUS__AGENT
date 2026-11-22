@@ -11,6 +11,11 @@ from app.agents.state import AgentState
 
 logger = logging.getLogger(__name__)
 
+NO_SAFE_FIX = "No safe automatic fix is known for this problem."
+"""Reason given when a diagnosis that proposes nothing does not say why."""
+
+NOT_A_DEPLOYMENT = "The target is not a Deployment, and Argus only changes Deployments."
+
 
 def _final_status(state: AgentState) -> str:
     """Terminal status for the incident.
@@ -18,18 +23,28 @@ def _final_status(state: AgentState) -> str:
     - ``apply_fix`` ran                      → it already set ``"resolved"``
     - a human rejected the fix               → ``"rejected"``
     - the evidence shows a healthy workload  → ``"resolved"``; nothing needed fixing
-    - anything else (no fix, no rejection)   → ``"failed"``
+    - anything else: nothing was proposed, or the diagnosis asks for a human
+                                             → ``"escalated"``
 
     An incident is never reported as resolved because of a fix unless that fix
-    actually ran.
+    actually ran.  ``"failed"`` is not set here: it means the run itself broke,
+    and the runner sets it.
     """
     if state.get("final_status"):
         return state["final_status"]
     if state.get("decision") == "rejected":
         return "rejected"
-    if (state.get("diagnosis") or {}).get("category") == "healthy":
+    diagnosis = state.get("diagnosis") or {}
+    if diagnosis.get("category") == "healthy" and not diagnosis.get("escalate"):
         return "resolved"
-    return "failed"
+    return "escalated"
+
+
+def _escalation_reason(state: AgentState, diagnosis: dict[str, Any]) -> str:
+    """Why Argus did not act: the most specific reason that is known."""
+    if state.get("deployment_missing"):
+        return NOT_A_DEPLOYMENT
+    return str(diagnosis.get("escalation_reason") or "").strip() or NO_SAFE_FIX
 
 
 def _elapsed(started_at: str | None, now: datetime) -> str | None:
@@ -92,6 +107,11 @@ def _decision_text(state: AgentState, final_status: str) -> str:
         text = "Auto-approved (low risk, confidence above threshold)."
     elif final_status == "resolved":
         text = "No decision was needed."
+    elif final_status == "escalated":
+        text = (
+            "No fix was proposed, so there was nothing to approve. "
+            "A human has to take it from here."
+        )
     else:
         text = "No decision was recorded."
     if state.get("decision_reason"):
@@ -104,7 +124,12 @@ async def summarize(state: AgentState) -> AgentState:
 
     This is the terminal node on every path.  The report is written for the
     engineer who was not woken up: what broke, the evidence for it, what was
-    done about it, who decided, and how long it took.
+    done about it, who decided, and how long it took.  When Argus did not act,
+    the report says why first, because that is what the person who is paged
+    needs to know.
+
+    An escalated incident also gets the reason on its diagnosis
+    (``escalate``, ``escalation_reason``), so the case file can show it.
     """
     logger.info("summarize: incident_id=%s", state.get("incident_id"))
 
@@ -113,6 +138,9 @@ async def summarize(state: AgentState) -> AgentState:
     diagnosis: dict[str, Any] = state.get("diagnosis") or {}
     target = state.get("deployment_name") or state.get("pod_name", "unknown")
     elapsed = _elapsed(state.get("started_at"), now)
+    escalation_reason = (
+        _escalation_reason(state, diagnosis) if final_status == "escalated" else ""
+    )
 
     root_cause = diagnosis.get("root_cause") or state.get("analysis") or "_No analysis available._"
     reasoning = diagnosis.get("reasoning") or ""
@@ -124,7 +152,12 @@ async def summarize(state: AgentState) -> AgentState:
         f"**Final status:** {final_status}  \n"
         + (f"**Time to resolution:** {elapsed}  \n" if elapsed else "")
         + f"**Timestamp:** {now.isoformat()}  \n\n"
-        f"## Root cause\n\n"
+        + (
+            f"## Why Argus did not act\n\n{escalation_reason}\n\n"
+            if escalation_reason
+            else ""
+        )
+        + f"## Root cause\n\n"
         f"{root_cause}\n\n"
         + (f"{reasoning}\n\n" if reasoning else "")
         + "### Evidence\n\n"
@@ -139,4 +172,16 @@ async def summarize(state: AgentState) -> AgentState:
 
     logger.info("summarize: final_status=%s report_len=%d", final_status, len(report))
 
-    return AgentState(report=report, final_status=final_status)
+    if not escalation_reason:
+        return AgentState(report=report, final_status=final_status)
+    result = AgentState(
+        report=report, final_status=final_status, escalation_reason=escalation_reason
+    )
+    # Only a complete diagnosis is extended: a fragment would not load as one.
+    if diagnosis.get("root_cause"):
+        result["diagnosis"] = {
+            **diagnosis,
+            "escalate": True,
+            "escalation_reason": escalation_reason,
+        }
+    return result

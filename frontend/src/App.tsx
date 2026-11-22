@@ -32,6 +32,9 @@ export function App() {
             {health.kubernetesMode === "real"
               ? "Data: read from the cluster."
               : "Data: built-in demo apps (no cluster is read)."}{" "}
+            {health.llmModel
+              ? `Diagnosis: ${health.llmModel}.`
+              : "Diagnosis: built-in rules (no LLM is called)."}{" "}
             Watching: {health.watchedNamespaces.join(", ") || "no namespaces"}.
           </p>
         )}

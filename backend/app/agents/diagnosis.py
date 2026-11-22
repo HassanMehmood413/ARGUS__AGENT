@@ -57,6 +57,12 @@ class Diagnosis(CamelModel):
 
     proposed_actions: list[ProposedFix] = []
 
+    escalate: bool = False
+    """True when Argus must not act and a human has to look at the incident."""
+
+    escalation_reason: str = ""
+    """Why Argus did not act, in plain language.  Empty when it acted."""
+
 
 @dataclass(frozen=True)
 class IncidentContext:

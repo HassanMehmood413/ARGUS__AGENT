@@ -33,7 +33,8 @@ Auto-approve iff:
     AUTO_APPROVE_RISK_LEVELS.
 
 A single medium/high-risk or unknown action forces human approval.
-When nothing is proposed the run goes straight to ``summarize``.
+When nothing is proposed the run goes straight to ``summarize``, which ends
+it ``escalated`` (a human has to look) unless the workload is healthy.
 
 Pausing and resuming
 --------------------

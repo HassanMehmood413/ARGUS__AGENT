@@ -726,6 +726,7 @@ class TestHealthEndpoint:
             "version": "0.1.0",
             "dryRun": True,
             "llmProvider": "fake",
+            "llmModel": None,
             "kubernetesMode": "fake",
             "watchedNamespaces": ["default"],
         }
@@ -749,6 +750,7 @@ class TestHealthEndpoint:
         with TestClient(create_app(settings)) as keyed_client:
             resp = keyed_client.get("/api/v1/health")
         assert resp.json()["llmProvider"] == "openai"
+        assert resp.json()["llmModel"] == "gpt-4o-mini"
         assert secret not in resp.text
 
     def test_healthz_is_unchanged(self, client: TestClient) -> None:

@@ -426,7 +426,12 @@ def test_target_that_is_not_a_deployment_gets_no_fix(
     ]
     incident = investigate("ArgusContainerCrashLooping", "ledger-0")
 
-    assert incident["status"] == "failed"
+    # Phase 3: a target Argus cannot change is handed to a human.
+    assert incident["status"] == "escalated"
+    assert incident["diagnosis"]["escalate"] is True
+    assert incident["diagnosis"]["escalationReason"] == (
+        "The target is not a Deployment, and Argus only changes Deployments."
+    )
     assert incident["proposedAction"] is None
     assert incident["diagnosis"]["category"] == "crash_loop"
     assert incident["evidence"]["deployment"] is None

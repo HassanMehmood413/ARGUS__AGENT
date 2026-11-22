@@ -36,7 +36,10 @@ class IncidentStatus(enum.StrEnum):
     awaiting_approval = "awaiting_approval"
     resolved = "resolved"
     rejected = "rejected"
+    escalated = "escalated"
+    """Argus did not act: no safe fix is known, so a human has to look at it."""
     failed = "failed"
+    """The run itself broke (an error, a restart of Argus)."""
 
 
 class Severity(enum.StrEnum):

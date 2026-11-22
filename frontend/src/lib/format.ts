@@ -13,6 +13,7 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   awaiting_approval: "Waiting for approval",
   resolved: "Resolved",
   rejected: "Fix rejected",
+  escalated: "Needs a human",
   failed: "Failed",
 };
 

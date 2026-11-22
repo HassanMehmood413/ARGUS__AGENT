@@ -465,9 +465,10 @@ class TestSummarize:
 
     @pytest.mark.anyio
     async def test_never_resolved_when_no_fix_ran(self) -> None:
-        """No fix and no rejection must not be reported as a resolved incident."""
+        """No fix and no rejection must not be reported as a resolved incident.
+        Since Phase 3 it is handed to a human ("escalated"), not "failed"."""
         result = await summarize(AgentState(incident_id="inc-1"))
-        assert result["final_status"] == "failed"
+        assert result["final_status"] == "escalated"
         assert "Auto-approved" not in result["report"]
         assert "No fix was proposed." in result["report"]
 

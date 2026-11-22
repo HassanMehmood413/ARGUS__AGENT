@@ -202,3 +202,6 @@ cluster. The backend reads `.env` from the `backend/` directory.
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.
 - Kubernetes resources are never deleted.
+- When Argus knows no safe fix, it does nothing and says so: the incident ends
+  `escalated` ("Needs a human"), and its report starts with why Argus did not act.
+  `failed` only ever means that the run itself broke.

@@ -102,4 +102,8 @@ class AgentState(TypedDict, total=False):
     """Markdown incident report written by the summarize node."""
 
     final_status: str
-    """Terminal incident status: 'resolved' | 'rejected' | 'failed'."""
+    """Terminal incident status: 'resolved' | 'rejected' | 'escalated'.
+    ('failed' is never set by the graph: it means the run itself broke.)"""
+
+    escalation_reason: str
+    """Set by summarize when the status is 'escalated': why Argus did not act."""

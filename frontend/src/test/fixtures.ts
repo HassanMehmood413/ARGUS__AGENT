@@ -78,6 +78,8 @@ export const oomDiagnosis: Diagnosis = {
       reason: "Raises the memory limit to 256Mi so the container is no longer killed.",
     },
   ],
+  escalate: false,
+  escalationReason: "",
 };
 
 export function makeIncident(overrides: Partial<Incident> = {}): Incident {
