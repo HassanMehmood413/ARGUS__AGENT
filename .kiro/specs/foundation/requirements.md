@@ -123,10 +123,12 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   and resumes only when `/decision` is called. Resuming with `approved=true` routes to
   `apply_fix`; resuming with `approved=false` routes directly to `summarize` with
   `decision="rejected"`.
-- R6.4 Routing from `propose_fix` skips `await_approval` only when ALL of these are true:
+- R6.4 Routing from `propose_fix` skips `await_approval` only when ALL of these are true
+  for EVERY action in `state["proposed_actions"]`:
   - `state["confidence"] >= settings.CONFIDENCE_THRESHOLD`
-  - `state["risk"]` is in `settings.AUTO_APPROVE_RISK_LEVELS`
-  No other condition may bypass approval.
+  - every action's `risk` is in `settings.AUTO_APPROVE_RISK_LEVELS`
+  If any single proposed action fails either condition, the graph routes to
+  `await_approval`. No other condition may bypass approval.
 - R6.5 Node stubs log their name and return fake state updates. `analyze` calls
   `FakeLLM.analyze()` and sets `confidence=1.0`.
 - R6.6 Checkpointing uses `langgraph-checkpoint-sqlite` pointed at `argus.db`. A paused

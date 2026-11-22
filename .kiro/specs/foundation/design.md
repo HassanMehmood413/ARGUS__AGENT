@@ -158,14 +158,18 @@ argus-agent/
 ```
 auto_approve = (
     state["confidence"] >= settings.CONFIDENCE_THRESHOLD
-    and state["risk"] in settings.AUTO_APPROVE_RISK_LEVELS
+    and all(
+        action["risk"] in settings.AUTO_APPROVE_RISK_LEVELS
+        for action in state["proposed_actions"]
+    )
 )
-→ "apply_fix"   if auto_approve
-→ "await_approval"  otherwise
+→ "apply_fix"        if auto_approve
+→ "await_approval"   otherwise
 ```
 
-No other condition may bypass `await_approval`. `decision` starts as `None` in every
-new run and is only ever set by the `/decision` endpoint resuming the interrupted graph.
+Auto-approve requires EVERY proposed action to pass the risk check. A single
+medium- or high-risk action in the list forces human approval, regardless of
+confidence. No other condition may bypass `await_approval`.
 
 ### After `await_approval` resumes
 
