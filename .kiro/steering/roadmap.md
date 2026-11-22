@@ -151,7 +151,10 @@ after the backend started. What later phases build on:
   decide: exit code, the Deployment's memory limit, the revision history, metrics, and
   warnings for what could not be read. A crash-looping container usually has no CPU or
   memory samples in Prometheus, because each run lasts less than a scrape interval.
-  `suggest_memory_limit` doubles the current limit; P3-T03 adds the upper bound.
+  `suggest_memory_limit` proposes twice the current limit but never less than 256Mi;
+  P3-T03 removes that floor (one doubling only) and adds the upper bound. Checked on
+  the kind cluster on November 22: with 128Mi memory-zombie stays up (peak 112 MiB,
+  then 107 MiB, which is 84% of the limit and below the 90% alert threshold).
 - Phase 4: both clients still refuse writes. P4-T01 implements them in
   `RealKubernetesClient` and turns the write methods of the base class into guarded
   template methods, like the reads. `deployment_missing` already stops a fix for a
@@ -175,8 +178,16 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
 - P3-T03 [Claude] Guardrails on LLM output: drop action types not in the allowlist;
   risk always comes from the registry, never from the LLM; clamp parameters (memory
   limit at most `MAX_MEMORY_LIMIT`, replicas within `MIN_REPLICAS..MAX_REPLICAS`).
-  Property test: for ANY LLM output, final actions are allowlisted, bounded and carry
-  the registry's risk levels.
+  A memory increase has a step limit as well: one fix may at most double the
+  container's current limit (64Mi → 128Mi, not 256Mi), and never exceeds
+  `MAX_MEMORY_LIMIT`, so a memory leak cannot take ever more memory unchecked. The
+  current limit is read from the evidence (the Deployment's container resources),
+  never taken from the LLM; when the evidence does not contain it, no memory limit is
+  proposed. The step rule applies to every source of a proposal, the pattern rules
+  included: `suggest_memory_limit` from Phase 2 proposes at least 256Mi and has to
+  change. Property test: for ANY LLM output, final actions are allowlisted, bounded
+  (a memory limit is at most twice the current one and at most `MAX_MEMORY_LIMIT`) and
+  carry the registry's risk levels.
 - P3-T04 [Claude] Prompt safety: logs and events are untrusted data, wrapped in clear
   delimiters, and the system prompt says to ignore any instructions inside them. The
   prompt lives in a versioned template file.
@@ -185,11 +196,18 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   confidence (which forces human approval).
 - P3-T06 [Claude] Escalation: code bugs and unknown problems get no fix; new status
   `escalated` with a clear explanation. crash-wraith must end here. (UI state: Kiro.)
+  A crash loop caused by the app itself is escalated with no fix, not restarted:
+  crash-wraith exits with code 1 because of its own code, so a restart can never help
+  (Kubernetes is already restarting it). The evidence shows this case: the container
+  terminates on its own with a non-zero exit code (reason `Error`), with no OOM kill
+  and no failed image pull. The spec must say how this is guaranteed when the LLM
+  proposes a restart anyway, and what the pattern rules and the offline demo (FakeLLM)
+  do for crash-wraith, which gets an automatic low-risk restart today.
 - P3-T07 [Claude] Tests use recorded fixtures. No network calls in the test suite.
 
 Exit criteria: with `LLM_PROVIDER=openai`, each victim gets a sensible diagnosis:
-memory-zombie proposes a memory increase, cursed-release a rollback, crash-wraith is
-escalated. Tests still pass without an API key.
+memory-zombie proposes a memory increase from 64Mi to 128Mi (one doubling), cursed-release
+a rollback, crash-wraith is escalated with no fix. Tests still pass without an API key.
 Tag: `phase-3-analyzer`
 
 ## Phase 4 — Real fixes (spec folder: phase-4-executor)
