@@ -214,30 +214,56 @@ _forms = st.sampled_from(
 )
 
 
+# How the two properties below are stated.  "The secret is not in the output"
+# is the obvious check, but it fails for the wrong reason whenever a generated
+# secret happens to occur in the text that is kept on purpose (Hypothesis
+# found the secret "Authorizatio" inside the header name "Authorization").
+# The properties therefore say something stronger and free of coincidence:
+# the redacted text is the same whatever the secret was.  A text that does not
+# depend on the secret cannot contain it, in whole or in part.
+
+
 @h_settings(max_examples=300, deadline=None)
-@given(before=_filler, after=_filler, key=_key_names, separator=_separators, secret=_secret)
+@given(
+    before=_filler,
+    after=_filler,
+    key=_key_names,
+    separator=_separators,
+    secret=_secret,
+    other=_secret,
+)
 def test_any_secret_after_a_secret_key_is_removed(
-    before: str, after: str, key: str, separator: str, secret: str
+    before: str, after: str, key: str, separator: str, secret: str, other: str
 ) -> None:
-    """For ANY value given to a key that names a secret, the value is not in the output."""
+    """For ANY value given to a key that names a secret, the redacted log does not
+    depend on the value."""
     quote = separator[-1] if separator[-1] in "\"'" else ""
-    assume(quote == "" or quote not in secret)
-    assume(secret not in before + after and secret not in REDACTED)
-    log = f"{before}\n{key}{separator}{secret}{quote}\n{after}"
+    assume(quote == "" or (quote not in secret and quote not in other))
+    assume(secret != other)
 
-    assert secret not in redact_secrets(log)
+    def log(value: str) -> str:
+        return f"{before}\n{key}{separator}{value}{quote}\n{after}"
+
+    redacted = redact_secrets(log(secret))
+    assert redacted == redact_secrets(log(other))
+    assert REDACTED in redacted
 
 
 @h_settings(max_examples=300, deadline=None)
-@given(before=_filler, after=_filler, form=_forms, secret=_plain_secret)
+@given(before=_filler, after=_filler, form=_forms, secret=_plain_secret, other=_plain_secret)
 def test_any_secret_in_a_known_form_is_removed(
-    before: str, after: str, form: str, secret: str
+    before: str, after: str, form: str, secret: str, other: str
 ) -> None:
-    """For ANY secret in a header, a URL, a flag or a known token shape, it is removed."""
-    assume(secret not in before + after and secret not in REDACTED)
-    log = f"{before} {form.format(s=secret)} {after}"
+    """For ANY secret in a header, a URL, a flag or a known token shape, the redacted
+    log does not depend on the secret."""
+    assume(secret != other)
 
-    assert secret not in redact_secrets(log)
+    def log(value: str) -> str:
+        return f"{before} {form.format(s=value)} {after}"
+
+    redacted = redact_secrets(log(secret))
+    assert redacted == redact_secrets(log(other))
+    assert REDACTED in redacted
 
 
 @h_settings(max_examples=200, deadline=None)

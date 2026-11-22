@@ -373,8 +373,11 @@ Each property is checked by a Hypothesis test that generates the inputs.
 
 For any secret value given to a key that names a secret, and for any secret inside an
 authorization header, a URL, a command-line flag or a known token shape, placed anywhere
-in a log, the redacted text does not contain the secret. Redacting twice equals
-redacting once, for any text.
+in a log, the redacted text is the same whatever the secret was. A text that does not
+depend on the secret cannot contain it, in whole or in part. (The tests are stated this
+way because "the secret is not in the output" fails for the wrong reason when a
+generated secret happens to occur in the text that is kept, such as a header name.)
+Redacting twice equals redacting once, for any text.
 
 Tests: `test_any_secret_after_a_secret_key_is_removed`,
 `test_any_secret_in_a_known_form_is_removed`, `test_redaction_is_idempotent`
