@@ -131,10 +131,11 @@ frontend task is done only when `make frontend-check` passes.
   `victims-down` Makefile targets. Needs `kind` and `helm` installed.
   *Covers: R9*
 
-- [ ] **T14 — End-to-end integration test** *(owner: Claude)*
+- [x] **T14 — End-to-end integration test** *(owner: Claude)*
   Write `tests/test_e2e.py`: POST an Alertmanager webhook payload, run the agent graph
   to completion on the low-risk path (no approval needed), assert incident status is
-  `"resolved"` and `report` is non-empty.
+  `"resolved"` and `report` is non-empty. Also covers the approval journey (approve and
+  reject), checking that the incident, the stored timeline and the live events agree.
   *Covers: R10.8*
 
 - [x] **T15 — Evidence, diagnosis and fake scenarios** *(owner: Claude)*
