@@ -155,7 +155,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R7, R9.4*
 
-- [ ] 7. **P2-T07 — collect_evidence with the real clients** *(owner: Claude; UI part assigned to Kiro in the first roadmap)*
+- [x] 7. **P2-T07 — collect_evidence with the real clients** *(owner: Claude; UI part assigned to Kiro in the first roadmap)*
 
   `collect_evidence` reads through the clients it is given: pod list (required), then
   ReplicaSets, Deployment, log, events (optional: a failure becomes a warning) and
