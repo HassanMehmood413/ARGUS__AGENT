@@ -10,9 +10,11 @@
 | Claude  | separate git worktree  | `claude/<phase>`  | `backend/`, `.github/`, `.kiro/` reviews, `docs/`   |
 
 A builder never edits the other builder's area. If a task needs a change there, write
-down what is needed and let the owner make it. One exception, recorded in roadmap.md:
-the plain Phase 1 frontend (T11, T12) was built by Claude; `frontend/` belongs to Kiro
-from Phase 5 on.
+down what is needed and let the owner make it. Exceptions, recorded per task in
+roadmap.md: Claude built the plain Phase 1 frontend (T11, T12), the cluster files of
+Phase 1 and Phase 2 (T13, P2-T05, P2-T06) and the plain UI part of P2-T07, so that each
+phase could be finished and checked on the real cluster. `frontend/`, `cluster/` and
+`deploy/` belong to Kiro from Phase 5 on.
 
 ## Finishing a task
 

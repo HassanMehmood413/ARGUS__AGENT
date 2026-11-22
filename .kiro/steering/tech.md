@@ -3,6 +3,9 @@
 - Backend: Python 3.11, FastAPI, LangGraph, Pydantic v2, pydantic-settings,
   official `kubernetes` Python client, httpx, sse-starlette. Package manager: uv.
 
+- Cluster data: behind a `KubernetesClient` and a `MetricsClient` interface, each with a
+  fake and a real implementation, chosen together by `KUBERNETES_MODE` (default `fake`).
+
 - Persistence: SQLite via SQLModel for incidents; langgraph-checkpoint-sqlite for pause/resume.
 
 - LLM: behind an `LLMProvider` interface, with an OpenAI implementation and a `FakeLLM`
@@ -32,6 +35,17 @@
 - An action's risk comes from the ACTIONS registry, never from the proposal or the LLM.
 
 - Never report a fix that was not made. A stub raises; it does not return success.
+
+- Text that comes out of a cluster (logs, event and container messages) is untrusted
+  and may contain secrets. Pass it through `redact_secrets` before it is stored, shown
+  or sent anywhere, and redact before truncating.
+
+- Names taken from alert labels are untrusted. Check them with `is_valid_object_name`
+  before they go into a Kubernetes selector or a Prometheus query.
+
+- With `KUBERNETES_MODE=real` the cluster Argus talks to is the one named by
+  `KUBERNETES_CONTEXT` (or the in-cluster account). Never rely on the kubeconfig's
+  current context in scripts, make targets or documentation.
 
 - When DRY_RUN is false or DEMO_MODE is true, every endpoint that can change the
   cluster or approve a change requires ACCESS_CODE, and the app refuses to start
@@ -68,6 +82,25 @@ tests for every module.
 
 - Update the database before publishing the event that announces the change.
 
+- Cluster access goes through `app.integrations.clients`. The clients are built once at
+  startup and passed in next to `Settings` (`run_agent(..., clients)`,
+  `build_graph(settings, checkpointer, clients)`); a node or a route never builds one.
+
+- The namespace guard lives in the client base classes (`KubernetesClient`,
+  `MetricsClient`): public read methods are final and call the `_`-prefixed method an
+  implementation provides. A new implementation overrides only those.
+
+- The fake cluster data keeps the shape a real cluster reports (it was checked against
+  kind): a crash-looping pod has phase `Running`, one that cannot pull its image is
+  `Pending`. Code reads the pod **status**, never the phase, to decide what is wrong.
+
+- A cluster read that fails becomes a warning in the evidence, not a failed incident,
+  unless nothing can be investigated without it (the pod list). Prometheus is never
+  required.
+
+- Validate untrusted strings with `re.fullmatch`. A pattern that ends in `$` accepts a
+  trailing newline.
+
 - Log messages are ASCII only (a Windows console cannot print arrows).
 
 # Definition of done
@@ -83,3 +116,11 @@ and the full pytest suite. Do not tick a task in tasks.md before that.
 
 - When code and spec disagree, fix one of them in the same change. Specs in
   `.kiro/specs/` describe the code as it is.
+
+- No test opens a network connection or needs a cluster. The real Kubernetes client is
+  tested against the recorded cluster in `tests/kube_fixtures.py`, Prometheus against
+  `httpx.MockTransport`.
+
+- State a property so that it cannot fail by coincidence. "The secret is not in the
+  output" fails when a generated secret happens to occur in text that is kept on
+  purpose; "the output is the same for any two secrets" does not.

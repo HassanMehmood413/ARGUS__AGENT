@@ -19,8 +19,10 @@ Every task below is tagged with its owner.
   roadmap. Kiro works on `main` in the main checkout and never edits `backend/`.
 - **[Claude]** builds the backend (`backend/`, `.github/`) on a `claude/<phase>` branch
   in a separate worktree and reviews Kiro's tasks. Claude also built the plain Phase 1
-  frontend (T11, T12), so the UI could start on November 22; from Phase 5 on, Claude
-  does not edit `frontend/`, `cluster/` or `deploy/` except to report a review finding.
+  frontend (T11, T12), so the UI could start on November 22, and the cluster files and
+  plain UI changes of Phase 2 (P2-T05 to P2-T07), so the phase could be checked on the
+  real cluster; from Phase 5 on, Claude does not edit `frontend/`, `cluster/` or
+  `deploy/` except to report a review finding.
 - **[You]** merge Claude's branches, push, tag phases, and do the things that need an
   account or money (demo VM, DNS, OpenAI key, video, submission).
 
@@ -125,19 +127,40 @@ The LLM is still FakeLLM and DRY_RUN stays true.
 - P2-T04 [Claude] Evidence builder: one compact evidence object per incident, logs
   truncated, secrets redacted (tokens, passwords, API keys, bearer headers). Property
   test: redaction never leaks a generated secret.
-- P2-T05 [Kiro] Alert rules (PrometheusRule) for namespace crypt: CrashLoopBackOff,
+- P2-T05 [Claude] Alert rules (PrometheusRule) for namespace crypt: CrashLoopBackOff,
   OOMKilled, ImagePullBackOff/ErrImagePull, memory above 90% of limit. Labels include
   namespace and severity.
-- P2-T06 [Kiro manifests, Claude backend] Alertmanager routing to the Argus webhook. In
-  local dev the backend runs on the host, so use http://host.docker.internal:8000
-  (document the Linux alternative). Optional `WEBHOOK_TOKEN`: when set, the webhook
-  requires it as a bearer token.
+- P2-T06 [Claude] Alertmanager routing to the Argus webhook. In local dev the backend
+  runs on the host, so use http://host.docker.internal:8000 (document the Linux
+  alternative). Optional `WEBHOOK_TOKEN`: when set, the webhook requires it as a
+  bearer token. One incident per problem: repeats of an alert and further alerts about
+  the same Deployment create nothing.
 - P2-T07 [Claude] The `collect_evidence` node uses the real clients; evidence is shown
-  in incident detail (UI part: Kiro).
+  in incident detail (plain UI; the haunted version is Kiro's in Phase 5).
 
 Exit criteria: after `make victims-up`, real incidents appear within about 5 minutes
 for memory-zombie, crash-wraith and cursed-release, each with correct real evidence.
 Tag: `phase-2-monitoring`
+
+Done on November 22 (spec: `.kiro/specs/phase-2-monitoring/`). Checked on the kind
+cluster with `make dev-cluster`: three incidents, one per broken app, 60 to 150 seconds
+after the backend started. What later phases build on:
+
+- Phase 3: crash-wraith still gets a low-risk restart from the pattern rules; P3-T06
+  must turn it into `escalated`. The evidence already carries what the LLM needs to
+  decide: exit code, the Deployment's memory limit, the revision history, metrics, and
+  warnings for what could not be read. A crash-looping container usually has no CPU or
+  memory samples in Prometheus, because each run lasts less than a scrape interval.
+  `suggest_memory_limit` doubles the current limit; P3-T03 adds the upper bound.
+- Phase 4: both clients still refuse writes. P4-T01 implements them in
+  `RealKubernetesClient` and turns the write methods of the base class into guarded
+  template methods, like the reads. `deployment_missing` already stops a fix for a
+  workload that is not a Deployment. An incident that ends `failed` is investigated
+  again at the next repeat of its alert, so a failed verification (P4-T03) must not be
+  retried automatically by that path: the cooldown of P4-T04 has to cover it.
+- Phase 6: on the hosted demo Alertmanager must send `WEBHOOK_TOKEN` from a mounted
+  Secret (`credentials_file`), and Argus runs in the cluster, so the webhook URL becomes
+  its Service and `KUBERNETES_CONTEXT` is not used.
 
 ## Phase 3 — AI analyzer (spec folder: phase-3-analyzer)
 
