@@ -56,6 +56,19 @@ class Risk(enum.StrEnum):
     high = "high"
 
 
+class IncidentSource(enum.StrEnum):
+    """Where an incident came from."""
+
+    alertmanager = "alertmanager"
+    manual = "manual"
+
+
+OPEN_STATUSES: frozenset[IncidentStatus] = frozenset(
+    {IncidentStatus.pending, IncidentStatus.investigating, IncidentStatus.awaiting_approval}
+)
+"""Statuses of an incident that Argus is still working on."""
+
+
 # ── Tables ────────────────────────────────────────────────────────────────────
 
 
@@ -68,10 +81,27 @@ class Incident(SQLModel, table=True):
     """UUID string — generated automatically unless the caller supplies one."""
 
     pod_name: str = Field(index=True)
+    """Alert target: a Deployment, Service or pod name."""
+
     namespace: str = Field(index=True)
+
+    deployment_name: str | None = Field(default=None, index=True)
+    """Deployment that owns the target, resolved by collect_evidence."""
+
+    source: IncidentSource = Field(default=IncidentSource.alertmanager)
+    """How the incident was created."""
+
+    fingerprint: str | None = Field(default=None, index=True)
+    """Alert fingerprint, used to ignore repeats of an alert that is still open."""
 
     status: IncidentStatus = Field(default=IncidentStatus.pending)
     severity: Severity = Field(default=Severity.medium)
+
+    evidence: str | None = Field(default=None)
+    """JSON of ``app.agents.evidence.Evidence``."""
+
+    diagnosis: str | None = Field(default=None)
+    """JSON of ``app.agents.diagnosis.Diagnosis``."""
 
     proposed_action: str | None = Field(default=None)
     """Name of the allowlisted action proposed by the agent."""

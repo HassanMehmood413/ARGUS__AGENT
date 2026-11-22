@@ -1,0 +1,63 @@
+"""Request and response models of the HTTP API.
+
+Every response is camelCase on the wire (see ``app.schemas.CamelModel``).
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from typing import Any
+
+from pydantic import BaseModel, field_validator
+
+from app.agents.diagnosis import Diagnosis
+from app.agents.evidence import Evidence
+from app.db.models import IncidentSource, IncidentStatus, Risk, Severity
+from app.schemas import CamelModel
+
+
+def as_utc(value: datetime) -> datetime:
+    """Timestamps are stored in UTC but SQLite returns them without a zone.
+
+    Attach UTC so the JSON carries an explicit offset; otherwise a browser
+    would read the value as local time.
+    """
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def _parse_json(value: Any) -> Any:
+    """Columns that hold JSON text are returned to clients as objects."""
+    return json.loads(value) if isinstance(value, str) else value
+
+
+class IncidentResponse(CamelModel):
+    """Incident as returned by the API."""
+
+    id: str
+    pod_name: str
+    namespace: str
+    deployment_name: str | None
+    source: IncidentSource
+    status: IncidentStatus
+    severity: Severity
+    proposed_action: str | None
+    risk: Risk | None
+    confidence: float | None
+    decision: str | None
+    decision_reason: str | None
+    report: str | None
+    evidence: Evidence | None
+    diagnosis: Diagnosis | None
+    created_at: datetime
+    updated_at: datetime
+
+    _utc = field_validator("created_at", "updated_at")(as_utc)
+    _json = field_validator("evidence", "diagnosis", mode="before")(_parse_json)
+
+
+class DecisionRequest(BaseModel):
+    approved: bool
+    reason: str | None = None

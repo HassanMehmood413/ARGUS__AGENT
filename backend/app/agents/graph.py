@@ -7,21 +7,21 @@ Graph topology
          │
        analyze
          │
-     propose_fix
-         │
-    ┌────┴─────────────────┐
-    │                      │
+     propose_fix ──── nothing proposed ────────────┐
+         │                                         │
+    ┌────┴─────────────────┐                       │
+    │                      │                       │
   apply_fix         await_approval  ← LangGraph interrupt
-    │                 │        │
-    │             approved   rejected
-    │                │          │
-    └────────────────┘          │
-         │                      │
-       summarize ←──────────────┘
+    │                 │        │                   │
+    │             approved   rejected              │
+    │                │          │                  │
+    └────────────────┘          │                  │
+         │                      │                  │
+       summarize ←──────────────┴──────────────────┘
 
 ``propose_fix`` calls ``route_after_propose`` to decide the edge.
 ``await_approval`` calls ``route_after_decision`` after the interrupt resumes.
-Both terminal paths end at ``summarize``.
+Every path ends at ``summarize``.
 
 Routing rule (single source of truth: ``app.actions.registry.may_auto_apply``)
 ----------------------------------------------------------------------------
@@ -33,6 +33,7 @@ Auto-approve iff:
     AUTO_APPROVE_RISK_LEVELS.
 
 A single medium/high-risk or unknown action forces human approval.
+When nothing is proposed the run goes straight to ``summarize``.
 
 Pausing and resuming
 --------------------
@@ -94,25 +95,24 @@ APPROVAL_NODE = "await_approval"
 def route_after_propose(state: AgentState, settings: Settings) -> str:
     """Decide the edge out of ``propose_fix``.
 
-    Returns ``"apply_fix"`` only when ``may_auto_apply`` accepts EVERY proposed
-    action.  A single failing action — or an empty proposal — forces
-    ``"await_approval"``.
+    - No proposed action → ``"summarize"``.  There is nothing to apply and
+      nothing for a human to approve, so the run ends without a fix.
+    - ``may_auto_apply`` accepts EVERY proposed action → ``"apply_fix"``.
+    - Anything else → ``"await_approval"``.
 
     Args:
         state:    Current agent state after ``propose_fix`` has run.
         settings: Application settings (thresholds and allowed risk levels).
 
     Returns:
-        ``"apply_fix"`` or ``"await_approval"``.
+        ``"summarize"``, ``"apply_fix"`` or ``"await_approval"``.
     """
     actions = state.get("proposed_actions", [])
     confidence = state.get("confidence", 0.0)
 
     if not actions:
-        logger.warning(
-            "route_after_propose: no proposed_actions in state - "
-            "routing to await_approval as a safe default"
-        )
+        logger.info("route_after_propose: no fix proposed -> summarize")
+        return "summarize"
 
     route = "apply_fix" if may_auto_apply(actions, confidence, settings) else APPROVAL_NODE
     logger.info(
@@ -202,7 +202,7 @@ def build_graph(
     builder.add_conditional_edges(
         "propose_fix",
         _route_propose,
-        {"apply_fix": "apply_fix", APPROVAL_NODE: APPROVAL_NODE},
+        {"apply_fix": "apply_fix", APPROVAL_NODE: APPROVAL_NODE, "summarize": "summarize"},
     )
 
     builder.add_conditional_edges(

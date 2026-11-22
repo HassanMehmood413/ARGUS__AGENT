@@ -23,8 +23,10 @@ about a change the database does not show yet.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -71,7 +73,12 @@ async def run_agent(
         settings:    Settings to run with (environment default if None).
     """
     resolved = settings or get_settings()
-    initial = AgentState(incident_id=incident_id, pod_name=pod_name, namespace=namespace)
+    initial = AgentState(
+        incident_id=incident_id,
+        pod_name=pod_name,
+        namespace=namespace,
+        started_at=datetime.now(UTC).isoformat(),
+    )
 
     try:
         await _update_incident(incident_id, status=IncidentStatus.investigating)
@@ -200,13 +207,26 @@ async def _on_node_finished(
     fields: dict[str, Any] = {}
     typed_event: tuple[str, dict[str, Any]] | None = None
 
-    if node_name == "analyze":
-        fields = {"confidence": node_output.get("confidence")}
+    if node_name == "collect_evidence":
+        evidence = node_output.get("evidence")
+        fields = {
+            "deployment_name": node_output.get("deployment_name"),
+            "evidence": json.dumps(evidence) if evidence is not None else None,
+        }
+
+    elif node_name == "analyze":
+        diagnosis = node_output.get("diagnosis") or {}
+        fields = {
+            "confidence": node_output.get("confidence"),
+            "diagnosis": json.dumps(diagnosis) if diagnosis else None,
+        }
         typed_event = (
             "analysis_complete",
             {
                 "analysis": node_output.get("analysis", ""),
                 "confidence": node_output.get("confidence", 0.0),
+                "category": diagnosis.get("category", "unknown"),
+                "root_cause": diagnosis.get("root_cause", ""),
             },
         )
 

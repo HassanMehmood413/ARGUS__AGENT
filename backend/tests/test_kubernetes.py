@@ -1,7 +1,8 @@
 """Tests for app.integrations.kubernetes.
 
 Covers:
-- Read methods return fake data for watched namespaces.
+- Read methods return fake data for watched namespaces: the four demo victims,
+  each showing its own failure, plus a generic crash loop for unknown workloads.
 - Namespace guard blocks reads for any namespace outside WATCHED_NAMESPACES.
 - Namespace guard blocks writes for any namespace outside WATCHED_NAMESPACES.
 - Write stubs raise DryRunError (last-resort backstop) when DRY_RUN=true.
@@ -62,27 +63,78 @@ class TestReadMethods:
         assert all(isinstance(p, PodInfo) for p in pods)
 
     @pytest.mark.anyio
-    async def test_list_pods_fake_pod_name(self, client_dry: KubernetesClient) -> None:
+    async def test_list_pods_returns_the_four_victims(self, client_dry: KubernetesClient) -> None:
         pods = await client_dry.list_pods("default")
-        names = [p.name for p in pods]
-        assert "ghost-app-xyz" in names
+        assert {p.labels["app"] for p in pods} == {
+            "healthy-ghost",
+            "memory-zombie",
+            "crash-wraith",
+            "cursed-release",
+        }
+        assert all(p.labels.get("argus.dev/victim") == "true" for p in pods)
 
     @pytest.mark.anyio
-    async def test_list_pods_crash_loop_phase(self, client_dry: KubernetesClient) -> None:
-        pods = await client_dry.list_pods("default")
-        ghost = next(p for p in pods if p.name == "ghost-app-xyz")
-        assert ghost.phase == "CrashLoopBackOff"
+    async def test_each_victim_shows_its_own_failure(self, client_dry: KubernetesClient) -> None:
+        pods = {p.labels["app"]: p for p in await client_dry.list_pods("default")}
+
+        assert pods["healthy-ghost"].phase == "Running"
+        assert pods["healthy-ghost"].restart_count == 0
+        assert pods["memory-zombie"].last_termination_reason == "OOMKilled"
+        assert pods["crash-wraith"].phase == "CrashLoopBackOff"
+        assert pods["cursed-release"].phase == "ImagePullBackOff"
+
+    @pytest.mark.anyio
+    async def test_victim_pod_names_look_like_deployment_pods(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        for pod in await client_dry.list_pods("default"):
+            assert deployment_name_for(pod.name) == pod.labels["app"]
 
     @pytest.mark.anyio
     async def test_get_pod_logs_returns_string(self, client_dry: KubernetesClient) -> None:
-        logs = await client_dry.get_pod_logs("ghost-app-xyz", "default")
+        logs = await client_dry.get_pod_logs("crash-wraith", "default")
         assert isinstance(logs, str)
         assert len(logs) > 0
 
     @pytest.mark.anyio
     async def test_get_pod_logs_contains_error(self, client_dry: KubernetesClient) -> None:
-        logs = await client_dry.get_pod_logs("ghost-app-xyz", "default")
+        logs = await client_dry.get_pod_logs("crash-wraith", "default")
         assert "ERROR" in logs or "FATAL" in logs
+
+    @pytest.mark.anyio
+    async def test_logs_are_found_by_pod_name_or_deployment_name(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        by_deployment = await client_dry.get_pod_logs("memory-zombie", "default")
+        by_pod = await client_dry.get_pod_logs("memory-zombie-6b474476c4-m7xqz", "default")
+        assert by_deployment == by_pod
+        assert "Loading catalogue into memory" in by_pod
+
+    @pytest.mark.anyio
+    async def test_tail_lines_limits_the_log(self, client_dry: KubernetesClient) -> None:
+        logs = await client_dry.get_pod_logs("memory-zombie", "default", tail_lines=1)
+        assert logs.strip().count("\n") == 0
+        assert "127Mi" in logs
+
+    @pytest.mark.anyio
+    async def test_container_that_never_started_has_no_logs(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        assert await client_dry.get_pod_logs("cursed-release", "default") == ""
+
+    @pytest.mark.anyio
+    async def test_unknown_workload_reports_a_generic_crash_loop(
+        self, client_dry: KubernetesClient
+    ) -> None:
+        logs = await client_dry.get_pod_logs("some-other-app", "default")
+        events = await client_dry.get_events("default", pod_name="some-other-app")
+        assert "FATAL" in logs
+        assert [e.reason for e in events] == ["BackOff"]
+
+    @pytest.mark.anyio
+    async def test_get_events_for_one_workload(self, client_dry: KubernetesClient) -> None:
+        events = await client_dry.get_events("default", pod_name="memory-zombie")
+        assert {e.reason for e in events} == {"OOMKilling", "BackOff"}
 
     @pytest.mark.anyio
     async def test_get_events_returns_list(self, client_dry: KubernetesClient) -> None:
@@ -125,7 +177,7 @@ class TestReadMethods:
         events.clear()
 
         fresh_pods = await client_dry.list_pods("default")
-        assert fresh_pods[0].labels["app"] == "ghost-app"
+        assert fresh_pods[0].labels["app"] == "healthy-ghost"
         assert len(await client_dry.get_events("default")) >= 1
 
     @pytest.mark.anyio
@@ -158,10 +210,18 @@ class TestDeploymentNameFor:
     def test_resolution_from_the_name_alone(self, target: str, expected: str) -> None:
         assert deployment_name_for(target) == expected
 
-    @pytest.mark.anyio
-    async def test_app_label_of_a_listed_pod_wins(self, client_dry: KubernetesClient) -> None:
-        pods = await client_dry.list_pods("default")
-        assert deployment_name_for("ghost-app-xyz", pods) == "ghost-app"
+    def test_app_label_of_a_listed_pod_wins(self) -> None:
+        """A pod's own `app` label beats any guess made from its name."""
+        pod = PodInfo(
+            name="ghost-app-xyz",
+            namespace="default",
+            phase="Running",
+            restart_count=0,
+            image="ghost-app:1.0",
+            node="node-1",
+            labels={"app": "ghost-app"},
+        )
+        assert deployment_name_for("ghost-app-xyz", [pod]) == "ghost-app"
 
     @pytest.mark.anyio
     async def test_other_pods_do_not_influence_the_result(

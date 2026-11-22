@@ -10,7 +10,8 @@ Important invariants
   and is only ever written by the ``/decision`` endpoint after a human
   reviews the interrupt.
 - ``proposed_actions`` is a list of dicts so a single investigation can
-  propose multiple remediation steps.  Routing evaluates every entry.
+  propose multiple remediation steps.  Routing evaluates every entry.  An
+  empty list means "nothing to fix": the graph goes straight to ``summarize``.
 - ``confidence`` is set by the ``analyze`` node.  The routing function
   treats a missing confidence as 0.0 (always routes to human approval).
 """
@@ -55,22 +56,26 @@ class AgentState(TypedDict, total=False):
     namespace: str
     """Kubernetes namespace of the pod."""
 
+    started_at: str
+    """ISO timestamp of when the run started; used to report how long it took."""
+
     # ── Evidence collected by collect_evidence ────────────────────────────────
     deployment_name: str
     """Deployment that owns the pod; the target of every proposed action."""
 
-    logs: str
-    """Raw log lines retrieved from the pod."""
-
-    events: list[dict[str, Any]]
-    """Kubernetes events associated with the pod, serialised to dicts."""
+    evidence: dict[str, Any]
+    """``app.agents.evidence.Evidence`` as plain data: pod state, logs, events."""
 
     # ── Analysis produced by analyze ─────────────────────────────────────────
     analysis: str
-    """Free-text root-cause analysis returned by the LLM."""
+    """Root cause and reasoning as text, for the report."""
 
     confidence: float
-    """LLM confidence score in [0, 1].  Missing → treated as 0.0 by router."""
+    """Diagnosis confidence in [0, 1].  Missing → treated as 0.0 by router."""
+
+    diagnosis: dict[str, Any]
+    """``app.agents.diagnosis.Diagnosis`` as plain data.  A suggestion only:
+    ``propose_fix`` decides which of its actions may be proposed."""
 
     # ── Fix proposed by propose_fix ───────────────────────────────────────────
     proposed_actions: list[ProposedAction]

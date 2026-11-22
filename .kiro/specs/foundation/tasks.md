@@ -136,7 +136,7 @@ Claude builds `backend/` and `.github/`. T01–T10 are complete.
   `"resolved"` and `report` is non-empty.
   *Covers: R10.8*
 
-- [ ] **T15 — Evidence, diagnosis and fake scenarios** *(owner: Claude)*
+- [x] **T15 — Evidence, diagnosis and fake scenarios** *(owner: Claude)*
   Add the `Evidence` and `Diagnosis` models. `collect_evidence` builds the evidence
   object; `LLMProvider.diagnose()` returns a `Diagnosis`, and `FakeLLM` derives it from
   the evidence with rule-based patterns. `propose_fix` turns the diagnosis into

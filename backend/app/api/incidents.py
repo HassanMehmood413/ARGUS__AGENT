@@ -9,64 +9,18 @@ Endpoints:
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel, ConfigDict, field_validator
-from pydantic.alias_generators import to_camel
 from sqlmodel import Session, col, select, update
 
 from app.api.agent import resume_agent
 from app.api.deps import SessionDep, SettingsDep
-from app.db.models import Incident, IncidentStatus, Risk, Severity
+from app.api.schemas import DecisionRequest, IncidentResponse
+from app.db.models import Incident, IncidentStatus
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
-
-
-# ── Response / request schemas ────────────────────────────────────────────────
-
-
-class IncidentResponse(BaseModel):
-    """Incident as returned by the API (camelCase keys)."""
-
-    model_config = ConfigDict(
-        from_attributes=True,
-        alias_generator=to_camel,
-        populate_by_name=True,
-    )
-
-    id: str
-    pod_name: str
-    namespace: str
-    status: IncidentStatus
-    severity: Severity
-    proposed_action: str | None
-    risk: Risk | None
-    confidence: float | None
-    decision: str | None
-    decision_reason: str | None
-    report: str | None
-    created_at: datetime
-    updated_at: datetime
-
-    @field_validator("created_at", "updated_at")
-    @classmethod
-    def _as_utc(cls, value: datetime) -> datetime:
-        """Timestamps are stored in UTC but SQLite returns them without a zone.
-
-        Attach UTC so the JSON carries an explicit offset; otherwise a browser
-        would read the value as local time.
-        """
-        if value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value.astimezone(UTC)
-
-
-class DecisionRequest(BaseModel):
-    approved: bool
-    reason: str | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────

@@ -34,9 +34,11 @@ argus-agent/
 │   │   ├── __init__.py
 │   │   ├── main.py
 │   │   ├── config.py
+│   │   ├── schemas.py           # CamelModel: snake_case in Python, camelCase in JSON
 │   │   ├── api/
 │   │   │   ├── __init__.py
 │   │   │   ├── deps.py          # SessionDep, SettingsDep (settings from app.state)
+│   │   │   ├── schemas.py       # request and response models
 │   │   │   ├── incidents.py     # REST routes + /decision endpoint
 │   │   │   ├── webhooks.py      # POST /api/v1/webhooks/alertmanager
 │   │   │   ├── stream.py        # SSE route + broadcaster
@@ -45,6 +47,9 @@ argus-agent/
 │   │   │   ├── __init__.py
 │   │   │   ├── state.py
 │   │   │   ├── graph.py
+│   │   │   ├── evidence.py      # Evidence model and builder
+│   │   │   ├── diagnosis.py     # Diagnosis model, IncidentContext, prompt rendering
+│   │   │   ├── patterns.py      # rule-based diagnosis (drives FakeLLM)
 │   │   │   └── nodes/
 │   │   │       ├── __init__.py
 │   │   │       ├── collect_evidence.py
@@ -71,6 +76,7 @@ argus-agent/
 │       ├── test_db.py
 │       ├── test_llm.py
 │       ├── test_kubernetes.py
+│       ├── test_diagnosis.py
 │       ├── test_actions.py
 │       ├── test_agent_graph.py
 │       ├── test_api.py
@@ -189,6 +195,7 @@ may_auto_apply(actions, confidence, settings) is True only when
         and that risk is in settings.AUTO_APPROVE_RISK_LEVELS
         and confidence >= settings.CONFIDENCE_THRESHOLD
 
+→ "summarize"        if nothing was proposed (no fix to apply, nothing to approve)
 → "apply_fix"        if auto_approve
 → "await_approval"   otherwise
 ```
@@ -196,6 +203,27 @@ may_auto_apply(actions, confidence, settings) is True only when
 Auto-approve requires EVERY proposed action to pass the risk check. A single
 medium- or high-risk action in the list forces human approval, regardless of
 confidence. No other condition may bypass `await_approval`.
+
+### From evidence to proposed actions
+
+```
+collect_evidence  →  Evidence   pod state, log tail, events, warnings
+analyze           →  Diagnosis  root cause, category, confidence, cited evidence,
+                                suggested actions
+propose_fix       →  proposed_actions
+```
+
+A `Diagnosis` is a claim, not an instruction. `propose_fix` keeps only allowlisted
+action types, copies each risk from the registry, and forces the target to the
+incident's own Deployment and namespace; a diagnosis can say what to do, never where.
+`evidence_refs` lists the signals behind the conclusion (for example
+`last termination reason: OOMKilled`), so the person approving can check it at a glance
+and the report can show it.
+
+`app/agents/patterns.py` recognises the failures with unmistakable signatures, most
+specific first: OOM, a release that cannot start, a crash loop, a healthy pod. It drives
+`FakeLLM`, supplies category and actions for providers that only return free text, and
+becomes the hint and the fallback for the real LLM in Phase 3.
 
 `may_auto_apply` lives in `app/actions/registry.py` and is the single source of truth:
 the router calls it, and `apply_fix` calls it again before executing anything (unless
@@ -226,7 +254,7 @@ applied.
 ### Dry-run behavior in `apply_fix`
 
 `apply_fix` calls `execute_action(...)`. When `DRY_RUN=true`, `execute_action` returns
-`{"status": "dry_run", "message": "would restart_deployment ghost-app in default"}`
+`{"status": "dry_run", "message": "would restart_deployment crash-wraith in crypt"}`
 without contacting the Kubernetes client. The node treats this as success, sets the
 incident status to `"resolved"`, and passes to `summarize`.
 
@@ -350,10 +378,11 @@ Defaults: scenario = "crash_loop", namespace = first entry of WATCHED_NAMESPACES
     "warnings": []
   },
   "diagnosis": {
-    "rootCause": "The container is killed for exceeding its memory limit.",
+    "rootCause": "memory-zombie is killed by the kernel for exceeding its memory limit.",
     "category": "oom",
     "confidence": 1.0,
     "reasoning": "…",
+    "evidenceRefs": ["last termination reason: OOMKilled", "event OOMKilling x7"],
     "proposedActions": [
       { "type": "set_memory_limit",
         "parameters": { "container": "app", "memory_limit": "256Mi" },
@@ -466,14 +495,20 @@ Ordering: the runner writes the incident row first and publishes the event secon
 
 ```
 LLMProvider (ABC)
-  └── analyze(prompt: str) -> str
+  ├── analyze(prompt: str) -> str                    abstract, free text
+  └── diagnose(context: IncidentContext) -> Diagnosis
+        default: patterns for category and actions + analyze() for reasoning
+                 and confidence ("Confidence: X"; missing or out of range → 0.0)
 
 FakeLLM
-  └── returns: "FAKE ANALYSIS: pod ghost-app-xyz is in CrashLoopBackOff ..."
+  ├── analyze  → "FAKE ANALYSIS: pod crash-wraith is in CrashLoopBackOff ..."
+  └── diagnose → the rule-based diagnosis for the evidence (confidence 1.0 for a
+                 known pattern, 0.0 for an unknown one)
 
 OpenAIProvider
   └── calls: openai.AsyncOpenAI().chat.completions.create(...)
   └── model: gpt-4o-mini (default, overridable via OPENAI_MODEL env var)
+  └── diagnose: the default above until Phase 3 adds structured output
 ```
 
 `get_llm_provider(settings)` raises `ValueError` if `LLM_PROVIDER=openai` and
@@ -493,6 +528,19 @@ KubernetesClient(settings)
 Every method runs the namespace guard first (`NamespaceNotWatchedError`). Every write
 then raises `DryRunError` when `DRY_RUN=true` and `NotImplementedError` when
 `DRY_RUN=false`. `deployment_name_for(target, pods)` resolves the owning Deployment.
+
+The fake cluster is the four demo victims as they look when broken, reported in
+whichever watched namespace is asked for:
+
+| Victim          | Pod phase         | Signature                              | Diagnosis     |
+|-----------------|-------------------|----------------------------------------|---------------|
+| healthy-ghost   | Running           | no warnings                            | `healthy`     |
+| memory-zombie   | CrashLoopBackOff  | last termination `OOMKilled`           | `oom`         |
+| crash-wraith    | CrashLoopBackOff  | exit code 1, `BackOff` events          | `crash_loop`  |
+| cursed-release  | ImagePullBackOff  | failed image pull after a rollout      | `bad_release` |
+
+Any other workload name gets a generic crash loop, so an arbitrary alert target still
+follows a defined path.
 
 ### Actions registry
 
@@ -544,6 +592,11 @@ Approval helpers in the same module (see "Routing rule"): `should_auto_approve`,
 | id               | str (UUID)        | primary key, generated automatically                                  |
 | pod_name         | str               | alert target: a Deployment, Service or pod name                       |
 | namespace        | str               |                                                                       |
+| deployment_name  | str \| None       | owning Deployment, resolved by collect_evidence                       |
+| source           | IncidentSource    | alertmanager / manual                                                 |
+| fingerprint      | str \| None       | alert fingerprint, for duplicate suppression (T17)                    |
+| evidence         | str \| None       | JSON of the Evidence object                                           |
+| diagnosis        | str \| None       | JSON of the Diagnosis object                                          |
 | status           | IncidentStatus    | pending / investigating / awaiting_approval / resolved / rejected / failed |
 | severity         | Severity          | low / medium / high / critical                                        |
 | proposed_action  | str \| None       | names of the proposed actions, comma-separated                        |
@@ -574,12 +627,13 @@ SQLite returns timestamps without a zone; the API attaches UTC before serialisin
 | incident_id      | runner              | also the checkpoint `thread_id`                         |
 | pod_name         | runner              | alert target                                            |
 | namespace        | runner              |                                                         |
+| started_at       | runner              | ISO time the run started; gives the time to resolution  |
 | deployment_name  | collect_evidence    | target of every proposed fix                            |
-| logs             | collect_evidence    |                                                         |
-| events           | collect_evidence    | list of JSON-friendly dicts                             |
-| analysis         | analyze             | free text from the LLM                                  |
+| evidence         | collect_evidence    | the Evidence object as plain data                       |
+| analysis         | analyze             | root cause and reasoning as text                        |
 | confidence       | analyze             | float in [0, 1]; missing or out of range → 0.0          |
-| proposed_actions | propose_fix         | list of `{name, risk, params}`                          |
+| diagnosis        | analyze             | the Diagnosis object as plain data; a suggestion only   |
+| proposed_actions | propose_fix         | list of `{name, risk, params}`; empty = nothing to fix  |
 | decision         | `/decision` only    | `None` / `"approved"` / `"rejected"`; never pre-set     |
 | decision_reason  | `/decision` only    |                                                         |
 | action_results   | apply_fix           | one result dict per executed action                     |
@@ -639,6 +693,15 @@ write raises `NamespaceNotWatchedError` before doing anything else.
 (`test_any_unwatched_namespace_refused_reads`,
 `test_any_unwatched_namespace_refused_writes`)
 
+### Property 6: A rule-based diagnosis is always safe to hand on
+
+*For any* evidence, the rule-based diagnosis proposes only allowlisted actions, cites
+at least one observed signal for every proposal, never carries a target parameter, and
+proposes nothing for a healthy or unknown workload.
+
+**Validates: Requirements 11.2, 11.3**
+(`test_pattern_diagnosis_is_always_well_formed`)
+
 ### Safety invariants (enforced at every layer)
 
 1. `DRY_RUN=true` by default. `execute_action` returns dry-run result; Kubernetes write
@@ -656,9 +719,12 @@ write raises `NamespaceNotWatchedError` before doing anything else.
    the router (`may_auto_apply`), and `apply_fix` (re-checks before executing).
 8. An action's risk comes from the registry, never from the proposal that names it.
 9. Nothing reports a fix that was not made: with `DRY_RUN=false` the stubs raise, and
-   an incident is `resolved` only when `apply_fix` ran.
+   an incident is `resolved` only when `apply_fix` ran or the evidence shows a healthy
+   workload, in which case the report says that no action was applied.
 10. A decision is accepted once per pause, and only resumes a run that is actually
     paused; it can never start a new investigation or re-apply a fix.
+11. A fix is always aimed at the incident's own Deployment and namespace. The
+    diagnosis cannot choose the target.
 
 ---
 
@@ -671,6 +737,8 @@ write raises `NamespaceNotWatchedError` before doing anything else.
 | auto-approve → apply_fix                          | resolved                |
 | approved → apply_fix                              | resolved                |
 | rejected                                          | rejected                |
+| nothing proposed, workload is healthy             | resolved (no action)    |
+| nothing proposed, failure not recognised          | failed                  |
 | unhandled exception (incl. `DRY_RUN=false`)       | failed                  |
 | incident namespace outside `WATCHED_NAMESPACES`   | failed                  |
 | decision recorded but no run is paused            | failed                  |
@@ -723,6 +791,7 @@ write raises `NamespaceNotWatchedError` before doing anything else.
 | test_db.py              | schema, CRUD, `init_db`, `updated_at`, session dependency             |
 | test_llm.py             | FakeLLM, provider factory, OpenAI provider with a stubbed client      |
 | test_kubernetes.py      | fake reads, namespace guard, write stubs, Deployment name resolution  |
+| test_diagnosis.py       | evidence builder, failure patterns, the four victims' diagnoses       |
 | test_actions.py         | allowlist, `execute_action` order of checks, dispatch, approval rule  |
 | test_agent_graph.py     | routing, nodes, full graph: auto path, pause, approve, reject, restart|
 | test_agent_runner.py    | event order, DB-before-event ordering, failure handling               |

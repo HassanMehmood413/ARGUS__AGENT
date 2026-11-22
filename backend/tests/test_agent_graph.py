@@ -34,6 +34,7 @@ No real LLM or Kubernetes calls are made.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -50,7 +51,6 @@ from app.agents.graph import (
     route_after_decision,
     route_after_propose,
 )
-from app.agents.nodes.analyze import parse_confidence
 from app.agents.nodes.apply_fix import apply_fix
 from app.agents.nodes.propose_fix import propose_fix
 from app.agents.nodes.summarize import summarize
@@ -94,7 +94,7 @@ def _default_settings(**kwargs: Any) -> Settings:
 def _initial_state(incident_id: str, **kwargs: Any) -> AgentState:
     base: dict[str, Any] = {
         "incident_id": incident_id,
-        "pod_name": "ghost-app-xyz",
+        "pod_name": "crash-wraith",
         "namespace": "default",
     }
     base.update(kwargs)
@@ -155,10 +155,12 @@ class TestRouteAfterPropose:
         state = AgentState(proposed_actions=[_low_action(), _high_action()], confidence=1.0)
         assert route_after_propose(state, s) == "await_approval"
 
-    def test_empty_proposed_actions_routes_to_approval(self) -> None:
+    def test_nothing_proposed_routes_straight_to_summarize(self) -> None:
+        """Nothing to apply and nothing to approve: the run ends without a fix."""
         s = _default_settings()
-        state = AgentState(proposed_actions=[], confidence=1.0)
-        assert route_after_propose(state, s) == "await_approval"
+        empty = AgentState(proposed_actions=[], confidence=1.0)
+        assert route_after_propose(empty, s) == "summarize"
+        assert route_after_propose(AgentState(confidence=1.0), s) == "summarize"
 
     def test_missing_confidence_routes_to_approval(self) -> None:
         s = _default_settings()
@@ -237,44 +239,108 @@ def test_any_medium_or_high_risk_forces_human_approval(
 # ── Node unit tests ───────────────────────────────────────────────────────────
 
 
-class TestParseConfidence:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            ("Root cause found. Confidence: 0.85", 0.85),
-            ("confidence: 1.0", 1.0),
-            ("Confidence: 0", 0.0),
-            ("Confidence: .5", 0.5),
-            ("Confidence: 0.2 at first. Later: Confidence: 0.9", 0.9),
-        ],
-    )
-    def test_reads_the_last_valid_score(self, text: str, expected: float) -> None:
-        assert parse_confidence(text) == pytest.approx(expected)
-
-    @pytest.mark.parametrize(
-        "text",
-        ["", "no score here", "Confidence: high", "Confidence: 95", "Confidence: 1.5"],
-    )
-    def test_missing_or_out_of_range_is_zero(self, text: str) -> None:
-        """0.0 always forces human approval; a bad score is never rounded up."""
-        assert parse_confidence(text) == 0.0
+def _diagnosis(*fixes: dict[str, Any], category: str = "crash_loop") -> dict[str, Any]:
+    return {
+        "root_cause": "something broke",
+        "category": category,
+        "confidence": 1.0,
+        "proposed_actions": list(fixes),
+    }
 
 
 class TestProposeFix:
+    """The diagnosis is a suggestion; propose_fix decides what may be proposed."""
+
     @pytest.mark.anyio
-    async def test_proposes_restart_with_registry_risk(self) -> None:
+    async def test_action_from_diagnosis_gets_registry_risk_and_incident_target(self) -> None:
         state = AgentState(
-            pod_name="ghost-app-xyz", namespace="default", deployment_name="ghost-app"
+            pod_name="memory-zombie",
+            namespace="default",
+            deployment_name="memory-zombie",
+            diagnosis=_diagnosis(
+                {
+                    "type": "set_memory_limit",
+                    "parameters": {"container": "app", "memory_limit": "256Mi"},
+                    "reason": "more memory",
+                }
+            ),
         )
         result = await propose_fix(state)
+
         (action,) = result["proposed_actions"]
-        assert action["name"] == "restart_deployment"
-        assert action["risk"] == ACTIONS["restart_deployment"].risk
-        assert action["params"] == {"deployment_name": "ghost-app", "namespace": "default"}
+        assert action["name"] == "set_memory_limit"
+        assert action["risk"] == ACTIONS["set_memory_limit"].risk == "medium"
+        assert action["params"] == {
+            "container": "app",
+            "memory_limit": "256Mi",
+            "deployment_name": "memory-zombie",
+            "namespace": "default",
+        }
+
+    @pytest.mark.anyio
+    async def test_action_outside_the_allowlist_is_dropped(self) -> None:
+        state = AgentState(
+            pod_name="web",
+            namespace="default",
+            deployment_name="web",
+            diagnosis=_diagnosis(
+                {"type": "delete_namespace", "parameters": {}},
+                {"type": "restart_deployment", "parameters": {}},
+                {"type": "exec_shell", "parameters": {"cmd": "rm -rf /"}},
+            ),
+        )
+        result = await propose_fix(state)
+        assert [a["name"] for a in result["proposed_actions"]] == ["restart_deployment"]
+
+    @pytest.mark.anyio
+    async def test_diagnosis_cannot_redirect_the_fix_to_another_target(self) -> None:
+        """The LLM may suggest WHAT to do, never WHERE."""
+        state = AgentState(
+            pod_name="web",
+            namespace="default",
+            deployment_name="web",
+            diagnosis=_diagnosis(
+                {
+                    "type": "restart_deployment",
+                    "parameters": {"namespace": "kube-system", "deployment_name": "coredns"},
+                }
+            ),
+        )
+        result = await propose_fix(state)
+        assert result["proposed_actions"][0]["params"] == {
+            "deployment_name": "web",
+            "namespace": "default",
+        }
+
+    @pytest.mark.anyio
+    async def test_risk_claimed_by_the_diagnosis_is_ignored(self) -> None:
+        state = AgentState(
+            pod_name="web",
+            namespace="default",
+            deployment_name="web",
+            diagnosis=_diagnosis({"type": "rollback_deployment", "parameters": {}, "risk": "low"}),
+        )
+        result = await propose_fix(state)
+        assert result["proposed_actions"][0]["risk"] == "medium"
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("diagnosis", [None, {}, _diagnosis(category="healthy")])
+    async def test_nothing_proposed_when_the_diagnosis_proposes_nothing(
+        self, diagnosis: dict[str, Any] | None
+    ) -> None:
+        state = AgentState(pod_name="web", namespace="default", deployment_name="web")
+        if diagnosis is not None:
+            state["diagnosis"] = diagnosis
+        result = await propose_fix(state)
+        assert result["proposed_actions"] == []
 
     @pytest.mark.anyio
     async def test_falls_back_to_pod_name_rule_without_deployment_name(self) -> None:
-        state = AgentState(pod_name="web-7d9f8b6c5d-x2k4q", namespace="default")
+        state = AgentState(
+            pod_name="web-7d9f8b6c5d-x2k4q",
+            namespace="default",
+            diagnosis=_diagnosis({"type": "restart_deployment", "parameters": {}}),
+        )
         result = await propose_fix(state)
         assert result["proposed_actions"][0]["params"]["deployment_name"] == "web"
 
@@ -358,6 +424,74 @@ class TestSummarize:
         result = await summarize(AgentState(incident_id="inc-1"))
         assert result["final_status"] == "failed"
         assert "Auto-approved" not in result["report"]
+        assert "No fix was proposed." in result["report"]
+
+    @pytest.mark.anyio
+    async def test_healthy_workload_is_resolved_without_claiming_a_fix(self) -> None:
+        state = AgentState(
+            incident_id="inc-1",
+            diagnosis={
+                "root_cause": "No problem found: web is running normally.",
+                "category": "healthy",
+                "evidence_refs": ["pod phase: Running (0 restarts, no warnings)"],
+            },
+        )
+        result = await summarize(state)
+
+        assert result["final_status"] == "resolved"
+        assert "No problem found" in result["report"]
+        assert "No actions were applied." in result["report"]
+        assert "No decision was needed." in result["report"]
+        assert "Auto-approved" not in result["report"]
+
+    @pytest.mark.anyio
+    async def test_report_explains_cause_evidence_fix_and_duration(self) -> None:
+        """The report is for the engineer who was not woken up."""
+        started = (datetime.now(UTC) - timedelta(seconds=4)).isoformat()
+        state = AgentState(
+            incident_id="inc-1",
+            deployment_name="memory-zombie",
+            namespace="crypt",
+            started_at=started,
+            decision="approved",
+            final_status="resolved",
+            diagnosis={
+                "root_cause": "memory-zombie is killed for exceeding its memory limit.",
+                "category": "oom",
+                "reasoning": "The last termination reason is OOMKilled.",
+                "evidence_refs": ["last termination reason: OOMKilled", "event OOMKilling x7"],
+                "proposed_actions": [
+                    {"type": "set_memory_limit", "reason": "Raises the limit to 256Mi."}
+                ],
+            },
+            proposed_actions=[
+                ProposedAction(
+                    name="set_memory_limit",
+                    risk="medium",
+                    params={"deployment_name": "memory-zombie", "namespace": "crypt"},
+                )
+            ],
+            action_results=[
+                {"status": "dry_run", "message": "would set_memory_limit memory-zombie in crypt"}
+            ],
+        )
+        report = (await summarize(state))["report"]
+
+        assert "**Target:** `memory-zombie` in `crypt`" in report
+        assert "killed for exceeding its memory limit" in report
+        assert "- last termination reason: OOMKilled" in report
+        assert "- event OOMKilling x7" in report
+        assert "`set_memory_limit` (medium risk) — Raises the limit to 256Mi." in report
+        assert "would set_memory_limit memory-zombie in crypt" in report
+        assert "Human decision: approved" in report
+        assert "**Time to resolution:** 4." in report
+
+    @pytest.mark.anyio
+    async def test_report_without_start_time_omits_the_duration(self) -> None:
+        report = (await summarize(AgentState(incident_id="inc-1", final_status="resolved")))[
+            "report"
+        ]
+        assert "Time to resolution" not in report
 
 
 # ── Full graph integration tests ──────────────────────────────────────────────
@@ -389,12 +523,17 @@ class TestLowRiskPath:
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
-        "target",
-        ["ghost-app-xyz", "ghost-app", "ghost-app-7d9f8b6c5d-x2k4q"],
-        ids=["fake-pod", "deployment-label", "real-pod-name"],
+        ("target", "deployment"),
+        [
+            ("crash-wraith", "crash-wraith"),
+            ("crash-wraith-7d9f8b6c5d-x2k4q", "crash-wraith"),
+            ("ghost-app", "ghost-app"),
+            ("ghost-app-7d9f8b6c5d-x2k4q", "ghost-app"),
+        ],
+        ids=["victim-deployment", "victim-pod", "unknown-deployment", "unknown-pod"],
     )
     async def test_fix_targets_the_owning_deployment(
-        self, tmp_settings: Settings, target: str
+        self, tmp_settings: Settings, target: str, deployment: str
     ) -> None:
         incident_id = str(uuid.uuid4())
         async with open_checkpointer(tmp_settings) as cp:
@@ -403,21 +542,97 @@ class TestLowRiskPath:
                 _initial_state(incident_id, pod_name=target), config=_config(incident_id)
             )
 
-        assert final["deployment_name"] == "ghost-app"
+        assert final["deployment_name"] == deployment
         assert final["action_results"] == [
-            {"status": "dry_run", "message": "would restart_deployment ghost-app in default"}
+            {"status": "dry_run", "message": f"would restart_deployment {deployment} in default"}
         ]
 
     @pytest.mark.anyio
-    async def test_evidence_comes_from_the_kubernetes_client(self, tmp_settings: Settings) -> None:
+    async def test_evidence_and_diagnosis_come_from_the_cluster_data(
+        self, tmp_settings: Settings
+    ) -> None:
         incident_id = str(uuid.uuid4())
         async with open_checkpointer(tmp_settings) as cp:
             graph = build_graph(tmp_settings, cp)
             final = await graph.ainvoke(_initial_state(incident_id), config=_config(incident_id))
 
-        assert "GHOST_SECRET" in final["logs"]
-        assert {event["reason"] for event in final["events"]} == {"BackOff", "Pulled"}
+        evidence = final["evidence"]
+        assert evidence["pod"]["name"] == "crash-wraith-7d9f8b6c5d-x2k4q"
+        assert evidence["pod"]["phase"] == "CrashLoopBackOff"
+        assert "exiting with code 1" in evidence["logs"]
+        assert {event["reason"] for event in evidence["events"]} == {"BackOff", "Pulled"}
+
+        assert final["diagnosis"]["category"] == "crash_loop"
         assert final["confidence"] == 1.0
+        # The report cites the evidence behind the diagnosis.
+        assert "pod phase: CrashLoopBackOff (42 restarts)" in final["report"]
+        assert "Time to resolution" not in final["report"]  # no started_at in this state
+
+
+class TestScenarios:
+    """Each fake victim leads to its own diagnosis, fix and path."""
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("target", "category", "action"),
+        [
+            ("memory-zombie", "oom", "set_memory_limit"),
+            ("cursed-release", "bad_release", "rollback_deployment"),
+        ],
+    )
+    async def test_medium_risk_scenarios_wait_for_a_human(
+        self, tmp_settings: Settings, target: str, category: str, action: str
+    ) -> None:
+        incident_id = str(uuid.uuid4())
+        config = _config(incident_id)
+        async with open_checkpointer(tmp_settings) as cp:
+            graph = build_graph(tmp_settings, cp)
+            visited = await _run(graph, _initial_state(incident_id, pod_name=target), config)
+            snapshot = await graph.aget_state(config)
+
+        assert visited == ["collect_evidence", "analyze", "propose_fix"]
+        assert snapshot.next == ("await_approval",)
+        assert snapshot.values["diagnosis"]["category"] == category
+        (proposal,) = snapshot.values["proposed_actions"]
+        assert proposal["name"] == action
+        assert proposal["risk"] == "medium"
+        assert proposal["params"]["deployment_name"] == target
+
+    @pytest.mark.anyio
+    async def test_oom_fix_is_applied_after_approval(self, tmp_settings: Settings) -> None:
+        incident_id = str(uuid.uuid4())
+        config = _config(incident_id)
+        async with open_checkpointer(tmp_settings) as cp:
+            graph = build_graph(tmp_settings, cp)
+            await _run(graph, _initial_state(incident_id, pod_name="memory-zombie"), config)
+            await graph.aupdate_state(config, {"decision": "approved"})
+            await _run(graph, None, config)
+            final = (await graph.aget_state(config)).values
+
+        assert final["final_status"] == "resolved"
+        assert final["action_results"] == [
+            {"status": "dry_run", "message": "would set_memory_limit memory-zombie in default"}
+        ]
+        assert "`set_memory_limit` (medium risk)" in final["report"]
+
+    @pytest.mark.anyio
+    async def test_healthy_workload_ends_without_a_fix_or_an_approval(
+        self, tmp_settings: Settings
+    ) -> None:
+        incident_id = str(uuid.uuid4())
+        config = _config(incident_id)
+        async with open_checkpointer(tmp_settings) as cp:
+            graph = build_graph(tmp_settings, cp)
+            visited = await _run(
+                graph, _initial_state(incident_id, pod_name="healthy-ghost"), config
+            )
+            snapshot = await graph.aget_state(config)
+
+        assert visited == ["collect_evidence", "analyze", "propose_fix", "summarize"]
+        assert snapshot.next == ()
+        assert snapshot.values["final_status"] == "resolved"
+        assert "action_results" not in snapshot.values
+        assert "No problem found" in snapshot.values["report"]
 
 
 class TestApprovalPath:
@@ -462,7 +677,7 @@ class TestApprovalPath:
         final = snapshot.values
         assert final["final_status"] == "resolved"
         assert final["action_results"] == [
-            {"status": "dry_run", "message": "would rollback_deployment ghost-app in default"}
+            {"status": "dry_run", "message": "would rollback_deployment crash-wraith in default"}
         ]
         assert "Human decision: approved" in final["report"]
         assert "Looks safe to me." in final["report"]

@@ -1,8 +1,9 @@
-"""propose_fix node — selects the remediation action(s) for this incident."""
+"""propose_fix node — turns the diagnosis into the actions Argus may take."""
 
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from app.actions.registry import ACTIONS
 from app.agents.state import AgentState, ProposedAction
@@ -10,20 +11,25 @@ from app.integrations.kubernetes import deployment_name_for
 
 logger = logging.getLogger(__name__)
 
-# The only action proposed in this phase.
-_DEFAULT_ACTION = "restart_deployment"
+# Parameters that decide WHERE an action runs.  They always come from the
+# incident, never from the diagnosis.
+_TARGET_KEYS = frozenset({"deployment_name", "namespace"})
 
 
 async def propose_fix(state: AgentState) -> AgentState:
-    """Propose one or more remediation actions based on the analysis.
+    """Build the list of proposed actions from the diagnosis.
 
-    In this phase always proposes a single low-risk ``restart_deployment``
-    so the default auto-approve path resolves without human intervention.
-    Real action selection (parsing the LLM response, multi-action proposals)
-    arrives in a later phase.
+    A diagnosis is a suggestion from an LLM or a rule engine, so nothing in it
+    is trusted:
 
-    The risk recorded on each proposal is copied from the ACTIONS registry,
-    never invented here.
+    - An action type that is not in the ACTIONS allowlist is dropped.
+    - The risk recorded on each proposal is copied from the registry.
+    - The target is forced to the incident's own Deployment and namespace.  A
+      diagnosis cannot point a fix at another workload or namespace.
+
+    A diagnosis that proposes nothing (a healthy pod, an unknown failure) leads
+    to an empty list; the graph then goes straight to ``summarize`` and no fix
+    is attempted.  (Phase 3 turns that outcome into the ``escalated`` status.)
     """
     logger.info("propose_fix: incident_id=%s", state.get("incident_id"))
 
@@ -33,17 +39,27 @@ async def propose_fix(state: AgentState) -> AgentState:
     deployment_name = state.get("deployment_name") or deployment_name_for(
         state.get("pod_name", "")
     )
+    diagnosis: dict[str, Any] = state.get("diagnosis") or {}
 
-    proposed_actions: list[ProposedAction] = [
-        ProposedAction(
-            name=_DEFAULT_ACTION,
-            risk=ACTIONS[_DEFAULT_ACTION].risk,
-            params={
-                "deployment_name": deployment_name,
-                "namespace": namespace,
-            },
+    proposed_actions: list[ProposedAction] = []
+    for fix in diagnosis.get("proposed_actions", []):
+        name = str(fix.get("type", ""))
+        definition = ACTIONS.get(name)
+        if definition is None:
+            logger.warning("propose_fix: dropping action '%s' - not in the allowlist", name)
+            continue
+        extra = {
+            key: value
+            for key, value in (fix.get("parameters") or {}).items()
+            if key not in _TARGET_KEYS
+        }
+        proposed_actions.append(
+            ProposedAction(
+                name=name,
+                risk=definition.risk,
+                params={**extra, "deployment_name": deployment_name, "namespace": namespace},
+            )
         )
-    ]
 
     logger.info(
         "propose_fix: proposed %d action(s): %s",

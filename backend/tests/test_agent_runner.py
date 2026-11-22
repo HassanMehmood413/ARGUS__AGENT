@@ -19,6 +19,7 @@ Uses the per-test temporary database for both incidents and checkpoints.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 
 import pytest
@@ -37,7 +38,7 @@ Drain = Callable[[], list[AgentEvent]]
 @pytest.fixture()
 def incident_id(db_session: Session) -> str:
     """A freshly created incident in the watched `default` namespace."""
-    inc = Incident(pod_name="ghost-app-xyz", namespace="default")
+    inc = Incident(pod_name="crash-wraith", namespace="default")
     db_session.add(inc)
     db_session.commit()
     return inc.id
@@ -66,7 +67,7 @@ class TestRunAgentLowRisk:
     async def test_incident_is_resolved_and_fully_recorded(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.resolved
@@ -74,8 +75,18 @@ class TestRunAgentLowRisk:
         assert inc.proposed_action == "restart_deployment"
         assert inc.risk is Risk.low
         assert inc.decision is None
+        assert inc.deployment_name == "crash-wraith"
         assert inc.report is not None
-        assert "would restart_deployment ghost-app in default" in inc.report
+        assert "would restart_deployment crash-wraith in default" in inc.report
+        assert "**Time to resolution:**" in inc.report
+
+        # Evidence and diagnosis are stored for the dashboard and the audit trail.
+        assert inc.evidence is not None
+        assert inc.diagnosis is not None
+        assert json.loads(inc.evidence)["pod"]["phase"] == "CrashLoopBackOff"
+        diagnosis = json.loads(inc.diagnosis)
+        assert diagnosis["category"] == "crash_loop"
+        assert diagnosis["evidence_refs"]
 
     @pytest.mark.anyio
     async def test_events_are_published_in_order(
@@ -85,7 +96,7 @@ class TestRunAgentLowRisk:
         tmp_settings: Settings,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         events = published_events()
 
         assert _types(events) == [
@@ -109,10 +120,12 @@ class TestRunAgentLowRisk:
     async def test_event_payloads(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         by_type = {event.type: event.payload for event in published_events()}
 
         assert by_type["analysis_complete"]["confidence"] == 1.0
+        assert by_type["analysis_complete"]["category"] == "crash_loop"
+        assert "restarted in a loop" in by_type["analysis_complete"]["root_cause"]
         assert by_type["fix_proposed"] == {
             "proposed_actions": [{"name": "restart_deployment", "risk": "low"}],
             "risk": "low",
@@ -132,7 +145,7 @@ class TestRunAgentNeedsApproval:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.awaiting_approval
@@ -162,7 +175,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         published_events()  # discard the first run's events
 
         await resume_agent(incident_id, "approved", "go ahead", tmp_settings)
@@ -170,7 +183,7 @@ class TestResumeAgent:
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.resolved
         assert inc.report is not None
-        assert "would rollback_deployment ghost-app in default" in inc.report
+        assert "would rollback_deployment crash-wraith in default" in inc.report
         assert "go ahead" in inc.report
 
         events = published_events()
@@ -186,7 +199,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "rejected", "not now", tmp_settings)
@@ -220,7 +233,7 @@ class TestResumeAgent:
     async def test_decision_on_a_finished_run_cannot_reapply_the_fix(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "approved", None, tmp_settings)
@@ -238,7 +251,7 @@ class TestResumeAgent:
         medium_risk_proposal: None,
         published_events: Drain,
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         published_events()
 
         await resume_agent(incident_id, "maybe", None, tmp_settings)
@@ -276,7 +289,7 @@ class TestDatabaseIsUpdatedBeforeEvents:
         tmp_settings: Settings,
         status_at_event: dict[str, IncidentStatus],
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         assert status_at_event["report_written"] is IncidentStatus.resolved
         assert status_at_event["analysis_complete"] is IncidentStatus.investigating
 
@@ -288,7 +301,7 @@ class TestDatabaseIsUpdatedBeforeEvents:
         medium_risk_proposal: None,
         status_at_event: dict[str, IncidentStatus],
     ) -> None:
-        await run_agent(incident_id, "ghost-app-xyz", "default", tmp_settings)
+        await run_agent(incident_id, "crash-wraith", "default", tmp_settings)
         assert status_at_event["awaiting_approval"] is IncidentStatus.awaiting_approval
 
 
@@ -327,7 +340,7 @@ class TestRunAgentFailures:
     ) -> None:
         live = tmp_settings.model_copy(update={"dry_run": False})
 
-        await run_agent(incident_id, "ghost-app-xyz", "default", live)
+        await run_agent(incident_id, "crash-wraith", "default", live)
 
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.failed
@@ -343,4 +356,4 @@ class TestRunAgentFailures:
     async def test_unknown_incident_does_not_raise(
         self, db_engine: Engine, tmp_settings: Settings
     ) -> None:
-        await run_agent("does-not-exist", "ghost-app-xyz", "default", tmp_settings)
+        await run_agent("does-not-exist", "crash-wraith", "default", tmp_settings)

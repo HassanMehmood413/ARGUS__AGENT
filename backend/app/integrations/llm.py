@@ -8,10 +8,10 @@ Defines:
 
 Usage:
     from app.integrations.llm import get_llm_provider
-    from app.config import get_settings
 
-    llm = get_llm_provider(get_settings())
-    result = await llm.analyze("pod ghost-app-xyz is crash-looping")
+    llm = get_llm_provider(settings)
+    diagnosis = await llm.diagnose(context)   # structured; what the agent uses
+    text = await llm.analyze("pod crash-wraith is crash-looping")   # free text
 """
 
 from __future__ import annotations
@@ -19,13 +19,15 @@ from __future__ import annotations
 import logging
 from abc import ABC, abstractmethod
 
+from app.agents.diagnosis import Diagnosis, IncidentContext, parse_confidence, render_prompt
+from app.agents.patterns import diagnose_from_patterns
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# Canned response returned by FakeLLM — deterministic so tests can assert on it.
+# Canned response returned by FakeLLM.analyze — deterministic so tests can assert on it.
 _FAKE_ANALYSIS = (
-    "FAKE ANALYSIS: pod ghost-app-xyz is in CrashLoopBackOff. "
+    "FAKE ANALYSIS: pod crash-wraith is in CrashLoopBackOff. "
     "The container exits immediately with code 1. "
     "Likely cause: application misconfiguration or missing dependency. "
     "Recommended action: restart_deployment to clear transient state. "
@@ -50,17 +52,37 @@ class LLMProvider(ABC):
             parse it structurally.
         """
 
+    async def diagnose(self, context: IncidentContext) -> Diagnosis:
+        """Return a structured Diagnosis for the incident in *context*.
+
+        Default for providers that only produce free text: the category, the
+        cited evidence and the proposed actions come from the rule-based
+        patterns; the provider contributes its reasoning and its confidence.
+        A reply without a usable ``Confidence:`` marker counts as 0.0, which
+        forces human approval.  Providers with structured output override this.
+        """
+        text = await self.analyze(render_prompt(context))
+        base = diagnose_from_patterns(context)
+        return base.model_copy(
+            update={"reasoning": text or base.reasoning, "confidence": parse_confidence(text)}
+        )
+
 
 class FakeLLM(LLMProvider):
-    """Deterministic stub — returns a canned analysis without any network call.
+    """Deterministic stub — no network call, safe for tests and offline demos.
 
-    Use in tests and offline demos.  The response is intentionally fixed so
-    test assertions do not depend on a live service.
+    ``analyze`` returns a fixed string.  ``diagnose`` returns the rule-based
+    diagnosis for the evidence it is given, so each fake scenario (crash loop,
+    OOM, bad release) leads to its own root cause and fix.
     """
 
     async def analyze(self, prompt: str) -> str:  # noqa: ARG002
         logger.debug("FakeLLM.analyze called (returning canned response)")
         return _FAKE_ANALYSIS
+
+    async def diagnose(self, context: IncidentContext) -> Diagnosis:
+        logger.debug("FakeLLM.diagnose called for deployment=%s", context.deployment_name)
+        return diagnose_from_patterns(context)
 
 
 class OpenAIProvider(LLMProvider):

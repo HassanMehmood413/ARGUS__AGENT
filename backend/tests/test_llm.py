@@ -27,10 +27,12 @@ from typing import Any
 
 import pytest
 
+from app.agents.diagnosis import IncidentContext
+from app.agents.evidence import Evidence, PodEvidence
 from app.config import Settings
 from app.integrations.llm import FakeLLM, LLMProvider, OpenAIProvider, get_llm_provider
 
-FAKE_KEY = "sk-test-not-a-real-key"
+FAKE_KEY = "test-key-not-a-real-key"
 
 
 class _StubCompletions:
@@ -62,7 +64,7 @@ class TestFakeLLM:
     @pytest.mark.anyio
     async def test_returns_non_empty_string(self) -> None:
         llm = FakeLLM()
-        result = await llm.analyze("pod ghost-app-xyz is crash-looping")
+        result = await llm.analyze("pod crash-wraith is crash-looping")
         assert isinstance(result, str)
         assert len(result) > 0
 
@@ -82,10 +84,10 @@ class TestFakeLLM:
         assert r1 == r2
 
     @pytest.mark.anyio
-    async def test_response_mentions_ghost_app(self) -> None:
+    async def test_response_mentions_the_victim(self) -> None:
         llm = FakeLLM()
         result = await llm.analyze("anything")
-        assert "ghost-app-xyz" in result
+        assert "crash-wraith" in result
 
     @pytest.mark.anyio
     async def test_response_mentions_recommended_action(self) -> None:
@@ -109,6 +111,53 @@ class TestFakeLLM:
     def test_is_llm_provider_subclass(self) -> None:
         assert issubclass(FakeLLM, LLMProvider)
         assert isinstance(FakeLLM(), LLMProvider)
+
+
+def _context(evidence: Evidence, deployment: str = "web") -> IncidentContext:
+    return IncidentContext(
+        pod_name=deployment, deployment_name=deployment, namespace="default", evidence=evidence
+    )
+
+
+def _oom_evidence() -> Evidence:
+    return Evidence(
+        pod=PodEvidence(
+            name="web-1",
+            namespace="default",
+            phase="CrashLoopBackOff",
+            restart_count=4,
+            image="web:1.0",
+            node="node-1",
+            last_termination_reason="OOMKilled",
+        ),
+        logs="allocating",
+    )
+
+
+class TestFakeLLMDiagnose:
+    @pytest.mark.anyio
+    async def test_diagnosis_follows_the_evidence(self) -> None:
+        """FakeLLM is deterministic, but not blind: each scenario gets its own fix."""
+        diagnosis = await FakeLLM().diagnose(_context(_oom_evidence()))
+
+        assert diagnosis.category == "oom"
+        assert diagnosis.confidence == 1.0
+        assert [fix.type for fix in diagnosis.proposed_actions] == ["set_memory_limit"]
+        assert "last termination reason: OOMKilled" in diagnosis.evidence_refs
+
+    @pytest.mark.anyio
+    async def test_same_evidence_same_diagnosis(self) -> None:
+        llm = FakeLLM()
+        first = await llm.diagnose(_context(_oom_evidence()))
+        second = await llm.diagnose(_context(_oom_evidence()))
+        assert first == second
+
+    @pytest.mark.anyio
+    async def test_unknown_evidence_gets_no_fix_and_zero_confidence(self) -> None:
+        diagnosis = await FakeLLM().diagnose(_context(Evidence()))
+        assert diagnosis.category == "unknown"
+        assert diagnosis.confidence == 0.0
+        assert diagnosis.proposed_actions == []
 
 
 class TestGetLLMProvider:
@@ -193,3 +242,30 @@ class TestOpenAIProvider:
         with caplog.at_level("DEBUG"):
             _openai_provider_with_stub("ok")
         assert FAKE_KEY not in caplog.text
+
+    @pytest.mark.anyio
+    async def test_diagnose_combines_patterns_with_the_llm_reply(self) -> None:
+        """Free-text provider: category and actions from the rules, reasoning and
+        confidence from the model's reply."""
+        provider, stub = _openai_provider_with_stub("It runs out of memory. Confidence: 0.7")
+        diagnosis = await provider.diagnose(_context(_oom_evidence()))
+
+        assert diagnosis.category == "oom"
+        assert [fix.type for fix in diagnosis.proposed_actions] == ["set_memory_limit"]
+        assert diagnosis.reasoning == "It runs out of memory. Confidence: 0.7"
+        assert diagnosis.confidence == pytest.approx(0.7)
+        # The evidence was sent to the model.
+        assert "last termination=OOMKilled" in stub.calls[0]["messages"][1]["content"]
+
+    @pytest.mark.anyio
+    async def test_reply_without_confidence_forces_approval(self) -> None:
+        provider, _ = _openai_provider_with_stub("Probably memory.")
+        diagnosis = await provider.diagnose(_context(_oom_evidence()))
+        assert diagnosis.confidence == 0.0
+
+    @pytest.mark.anyio
+    async def test_empty_reply_keeps_the_rule_based_reasoning(self) -> None:
+        provider, _ = _openai_provider_with_stub(None)
+        diagnosis = await provider.diagnose(_context(_oom_evidence()))
+        assert "OOMKilled" in diagnosis.reasoning
+        assert diagnosis.confidence == 0.0

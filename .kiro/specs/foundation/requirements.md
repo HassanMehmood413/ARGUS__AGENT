@@ -74,8 +74,9 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
 ### R3 — LLM provider interface
 
-- R3.1 `app/integrations/llm.py` defines an abstract `LLMProvider` with one method:
-  `async def analyze(self, prompt: str) -> str`.
+- R3.1 `app/integrations/llm.py` defines an abstract `LLMProvider` with one abstract
+  method, `async def analyze(self, prompt: str) -> str`, and a structured one built on
+  it, `async def diagnose(self, context) -> Diagnosis` (R11.2).
 - R3.2 `FakeLLM` returns a deterministic canned response without any network call.
 - R3.3 `OpenAIProvider` reads `OPENAI_API_KEY` from env and calls the OpenAI chat
   completions API. It must not be instantiated when `LLM_PROVIDER != openai`.
@@ -86,8 +87,9 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 
 - R4.1 `app/integrations/kubernetes.py` defines a `KubernetesClient` with async methods:
   `list_pods`, `get_pod_logs`, `get_events`.
-- R4.2 In this phase all read methods return hardcoded fake data (a crash-looping pod
-  named `ghost-app-xyz`).
+- R4.2 In this phase all read methods return hardcoded fake data: the four demo victims
+  of R9.5, each showing its own failure (R11.4), and a generic crash loop for any
+  workload the fake cluster does not know.
 - R4.3 The namespace guard applies to both reads and writes: any method called with a
   namespace outside `settings.WATCHED_NAMESPACES` raises `NamespaceNotWatchedError`
   immediately, before any API call or action is attempted.
@@ -129,9 +131,9 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
 ### R6 — LangGraph agent skeleton
 
 - R6.1 `app/agents/state.py` defines `AgentState` as a TypedDict with fields:
-  `incident_id`, `pod_name`, `namespace`, `deployment_name`, `logs`, `events`,
-  `analysis`, `confidence`, `proposed_actions`, `decision`, `decision_reason`,
-  `action_results`, `report`, `final_status`.
+  `incident_id`, `pod_name`, `namespace`, `started_at`, `deployment_name`, `evidence`,
+  `analysis`, `confidence`, `diagnosis`, `proposed_actions`, `decision`,
+  `decision_reason`, `action_results`, `report`, `final_status`.
   - `proposed_actions` is a list of `{name, risk, params}`; one investigation may
     propose several fixes.
   - `deployment_name` is resolved by `collect_evidence` and is the target of every fix.
@@ -155,18 +157,23 @@ No real Kubernetes calls, no real LLM calls, no real fixes applied.
   - `state["confidence"] >= settings.CONFIDENCE_THRESHOLD`
   - the action is allowlisted and its registry risk is in
     `settings.AUTO_APPROVE_RISK_LEVELS`
-  If any single proposed action fails either condition, or the list is empty, the graph
-  routes to `await_approval`. No other condition may bypass approval.
+  If any single proposed action fails either condition, the graph routes to
+  `await_approval`. No other condition may bypass approval. When nothing is proposed
+  there is nothing to apply or approve, and the graph goes straight to `summarize`.
 - R6.5 Node stubs log their name and return fake state updates. `collect_evidence`
   reads through `KubernetesClient`, so the namespace guard applies to the graph's reads.
-  `analyze` calls `FakeLLM.analyze()`, which yields `confidence=1.0`.
+  `analyze` calls `FakeLLM.diagnose()`, which yields `confidence=1.0` for every known
+  failure pattern.
 - R6.7 `apply_fix` re-checks approval itself: it raises `ApprovalRequiredError` unless
   `decision == "approved"` or `may_auto_apply` is true. Routing alone is never the only
   thing between a risky action and execution.
 - R6.8 `build_graph(settings, checkpointer)` passes `settings` to every node that
   needs configuration. Nodes do not read the environment.
-- R6.9 `summarize` reports `resolved` only when a fix ran, `rejected` when a human
-  rejected it, and `failed` otherwise.
+- R6.9 `summarize` reports `resolved` when a fix ran or when the evidence shows a
+  healthy workload that needed no fix, `rejected` when a human rejected the fix, and
+  `failed` otherwise. The report states the root cause, the evidence it rests on, the
+  proposed fix with its risk and reason, what was done, who decided, and the time to
+  resolution.
 - R6.6 Checkpointing uses `langgraph-checkpoint-sqlite` pointed at `argus.db`. A paused
   incident survives a server restart; the `/decision` endpoint reloads the checkpoint
   by `thread_id=incident_id` and resumes the graph.
@@ -291,13 +298,19 @@ These complete the fake end-to-end flow and define the API the frontend is built
   target pod (name, namespace, phase, restart count, image, node, last termination
   reason), the log tail, the events, and a list of warnings. It is stored on the
   incident and returned by the API as `evidence`.
-- R11.2 **Diagnosis.** `LLMProvider.diagnose(prompt)` returns a `Diagnosis`:
-  `root_cause`, `category`, `confidence` (0–1), `reasoning` and `proposed_actions`
-  (`type`, `parameters`, `reason`). `FakeLLM` derives it from the evidence with
-  rule-based patterns and no network call. It is stored on the incident and returned by
-  the API as `diagnosis`.
-- R11.3 `propose_fix` turns the diagnosis into proposed actions. Action types that are
-  not in the allowlist are dropped, and each action's risk is copied from the registry.
+- R11.2 **Diagnosis.** `LLMProvider.diagnose(context)` returns a `Diagnosis`:
+  `root_cause`, `category`, `confidence` (0–1), `reasoning`, `evidence_refs` (the
+  observed signals the conclusion rests on) and `proposed_actions` (`type`,
+  `parameters`, `reason`). `FakeLLM` derives it from the evidence with rule-based
+  patterns and no network call. A provider that only returns free text gets its
+  category and actions from the same patterns, and its confidence from the reply (a
+  reply without a usable score counts as 0, which forces approval). The diagnosis is
+  stored on the incident and returned by the API as `diagnosis`.
+- R11.3 `propose_fix` turns the diagnosis into proposed actions and trusts none of it:
+  action types that are not in the allowlist are dropped, each action's risk is copied
+  from the registry, and the target is always the incident's own Deployment and
+  namespace, whatever the diagnosis says. A diagnosis that proposes nothing (a healthy
+  or unknown workload) leads to no fix.
 - R11.4 **Fake cluster.** The fake Kubernetes client serves the four victims of R9.5 in
   whichever watched namespace is asked for. Scenarios:
 

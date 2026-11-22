@@ -116,14 +116,17 @@ class TestListIncidents:
         inc = _make_incident(db_session)
         item = client.get("/api/v1/incidents").json()[0]
         assert set(item.keys()) == {
-            "id", "podName", "namespace", "status", "severity", "proposedAction",
-            "risk", "confidence", "decision", "decisionReason", "report",
-            "createdAt", "updatedAt",
+            "id", "podName", "namespace", "deploymentName", "source", "status", "severity",
+            "proposedAction", "risk", "confidence", "decision", "decisionReason", "report",
+            "evidence", "diagnosis", "createdAt", "updatedAt",
         }
         assert item["id"] == inc.id
         assert item["status"] == "pending"
         assert item["severity"] == "medium"
+        assert item["source"] == "alertmanager"
         assert item["risk"] is None
+        assert item["evidence"] is None
+        assert item["diagnosis"] is None
 
     def test_timestamps_carry_an_explicit_utc_offset(
         self, client: TestClient, db_session: Session
@@ -324,11 +327,53 @@ class TestLowRiskFlow:
         inc = _get_incident(client, data["created"][0])
 
         assert inc["status"] == "resolved"
+        assert inc["deploymentName"] == "ghost-app"
         assert inc["proposedAction"] == "restart_deployment"
         assert inc["risk"] == "low"
         assert inc["confidence"] == 1.0
         assert inc["decision"] is None
         assert "would restart_deployment ghost-app in default" in inc["report"]
+
+    def test_incident_carries_evidence_and_diagnosis_in_camel_case(
+        self, client: TestClient
+    ) -> None:
+        data = _post_alerts(client, _firing_alert(deployment="memory-zombie"))
+        inc = _get_incident(client, data["created"][0])
+
+        pod = inc["evidence"]["pod"]
+        assert pod["name"] == "memory-zombie-6b474476c4-m7xqz"
+        assert pod["restartCount"] == 7
+        assert pod["lastTerminationReason"] == "OOMKilled"
+        assert inc["evidence"]["events"][0]["firstTime"]
+        assert inc["evidence"]["warnings"] == []
+
+        diagnosis = inc["diagnosis"]
+        assert diagnosis["category"] == "oom"
+        assert "memory limit" in diagnosis["rootCause"]
+        assert "last termination reason: OOMKilled" in diagnosis["evidenceRefs"]
+        assert diagnosis["proposedActions"] == [
+            {
+                "type": "set_memory_limit",
+                "parameters": {"container": "app", "memory_limit": "256Mi"},
+                "reason": diagnosis["proposedActions"][0]["reason"],
+            }
+        ]
+
+    def test_oom_alert_waits_for_approval_without_any_test_fixture(
+        self, client: TestClient
+    ) -> None:
+        """The fake OOM victim reaches the approval path through the real pipeline."""
+        data = _post_alerts(client, _firing_alert(deployment="memory-zombie"))
+        incident_id = data["created"][0]
+        inc = _get_incident(client, incident_id)
+        assert inc["status"] == "awaiting_approval"
+        assert inc["proposedAction"] == "set_memory_limit"
+        assert inc["risk"] == "medium"
+
+        client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": True})
+        after = _get_incident(client, incident_id)
+        assert after["status"] == "resolved"
+        assert "would set_memory_limit memory-zombie in default" in after["report"]
 
     def test_run_stays_inside_the_temporary_database(self, client: TestClient) -> None:
         """Neither the incident table nor the checkpoints may leak into argus.db."""
