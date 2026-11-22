@@ -1,0 +1,254 @@
+"""Tests for app.integrations.redaction.
+
+Covers each kind of secret the module recognises, what it must leave alone,
+and two Hypothesis properties:
+
+- For ANY secret value placed in any of the recognised forms, anywhere in a
+  log, the secret is absent from the redacted text.
+- Redaction is idempotent: redacting twice equals redacting once.
+"""
+
+from __future__ import annotations
+
+import pytest
+from hypothesis import assume, given
+from hypothesis import settings as h_settings
+from hypothesis import strategies as st
+
+from app.integrations.redaction import REDACTED, redact_secrets
+
+# ── Examples: what is removed ─────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        # Authorization headers
+        ("Authorization: Bearer abc123def456ghi789", "abc123def456ghi789"),
+        ("authorization: Basic dXNlcjpodW50ZXIy", "dXNlcjpodW50ZXIy"),
+        ('headers={"Authorization": "Token s3cr3tt0k3nvalue"}', "s3cr3tt0k3nvalue"),
+        ("Proxy-Authorization: Basic cHJveHk6cGFzcw==", "cHJveHk6cGFzcw=="),
+        ("Authorization=rawcredential999", "rawcredential999"),
+        # Bearer token outside a header
+        ("sending request with bearer abcDEF123456.ghi-jkl_mno", "abcDEF123456.ghi-jkl_mno"),
+        # Credentials in a URL
+        ("connecting to postgres://admin:hunter2pass@db.internal:5432/app", "hunter2pass"),
+        ("redis://:onlyapassword@cache:6379", "onlyapassword"),
+        # key = value in its many spellings
+        ("password=hunter2", "hunter2"),
+        ("Password: hunter2", "hunter2"),
+        ("DB_PASSWORD=p@ssw0rd!", "p@ssw0rd!"),
+        ('{"password": "hunter2 with spaces"}', "hunter2 with spaces"),
+        ("'api_key': 'k-1234567890'", "k-1234567890"),
+        ("apikey=1234567890abcdef", "1234567890abcdef"),
+        ("x-api-key: 1234567890abcdef", "1234567890abcdef"),
+        ("client_secret => topsecretvalue", "topsecretvalue"),
+        ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK"),
+        ("GET /callback?token=abc123&state=xyz", "abc123"),
+        ("session_id=9f8e7d6c5b4a", "9f8e7d6c5b4a"),
+        ("private_key: MIIEvQIBADANBg", "MIIEvQIBADANBg"),
+        ("passwd=letmein", "letmein"),
+        # Command-line flags
+        ("starting with --password hunter2 --verbose", "hunter2"),
+        ("mysql -u root --password=hunter2", "hunter2"),
+        ("curl --token abcdef123456", "abcdef123456"),
+        # Tokens recognised by shape alone
+        (
+            "using key sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+            "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+        ),
+        ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", "ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
+        ("github_pat_11ABCDEFG0abcdefghijkl_mnopqrstuvwxyz", "github_pat_11ABCDEFG0abcdefghijkl"),
+        ("slack says xoxb-123456789012-abcdefghijkl", "xoxb-123456789012-abcdefghijkl"),
+        ("aws id AKIAIOSFODNN7EXAMPLE in use", "AKIAIOSFODNN7EXAMPLE"),
+        (
+            "maps key AIzaSyA1234567890abcdefghijklmnopqrstuv",
+            "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+        ),
+        (
+            "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+            "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0",
+        ),
+        (
+            "posting to https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX",
+            "T00000000/B00000000",
+        ),
+    ],
+)
+def test_secret_is_removed(line: str, secret: str) -> None:
+    redacted = redact_secrets(line)
+    assert secret not in redacted
+    assert REDACTED in redacted
+
+
+def test_key_name_survives_so_the_line_still_makes_sense() -> None:
+    assert redact_secrets("DB_PASSWORD=hunter2 retrying") == f"DB_PASSWORD={REDACTED} retrying"
+    assert redact_secrets("Authorization: Bearer abc123def") == (
+        f"Authorization: Bearer {REDACTED}"
+    )
+    assert redact_secrets("postgres://admin:hunter2@db:5432/app") == (
+        f"postgres://admin:{REDACTED}@db:5432/app"
+    )
+
+
+def test_private_key_block_is_removed_whole() -> None:
+    log = (
+        "loading key\n"
+        "-----BEGIN RSA PRIVATE KEY-----\n"
+        "MIIEowIBAAKCAQEAxzJ3l5V0\n"
+        "q8fj2nN0vX1YkQ9bT7uJ5rD3\n"
+        "-----END RSA PRIVATE KEY-----\n"
+        "key loaded\n"
+    )
+    redacted = redact_secrets(log)
+    assert "MIIEowIBAAKCAQEAxzJ3l5V0" not in redacted
+    assert "q8fj2nN0vX1YkQ9bT7uJ5rD3" not in redacted
+    assert redacted.startswith("loading key\n")
+    assert redacted.endswith("key loaded\n")
+
+
+def test_private_key_cut_off_at_the_end_is_removed() -> None:
+    """A log tail can end in the middle of a key."""
+    log = "ok\n-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0B\nAQEFAASCBKcwggSj"
+    redacted = redact_secrets(log)
+    assert "MIIEvQIBADANBgkqhkiG9w0B" not in redacted
+    assert "AQEFAASCBKcwggSj" not in redacted
+
+
+def test_private_key_cut_off_at_the_start_is_removed() -> None:
+    """A log tail can begin in the middle of a key."""
+    log = "AQEFAASCBKcwggSjAgEAAoIB\nkQ9bT7uJ5rD3\n-----END PRIVATE KEY-----\nstarted\n"
+    redacted = redact_secrets(log)
+    assert "AQEFAASCBKcwggSjAgEAAoIB" not in redacted
+    assert "kQ9bT7uJ5rD3" not in redacted
+    assert redacted.endswith("started\n")
+
+
+def test_several_secrets_on_one_line() -> None:
+    line = "user=bob password=hunter2 token=abc123 url=https://x:y1234567@host/"
+    redacted = redact_secrets(line)
+    for secret in ("hunter2", "abc123", "y1234567"):
+        assert secret not in redacted
+    assert "user=bob" in redacted
+
+
+# ── Examples: what is left alone ──────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "",
+        "Starting crash-wraith...",
+        "FATAL Unrecoverable startup error - exiting with code 1",
+        "[2026-10-31 00:04:44] INFO  Loading catalogue into memory (127Mi)",
+        "GET /healthz 200 3ms",
+        "authorization failed for user bob",
+        "the password was rejected",
+        'MountVolume.SetUp failed for volume "creds": secret "db-creds" not found',
+        'Back-off pulling image "busybox:2.0-cursed"',
+        "author: Jane Doe",
+        "connected to https://example.com:8443/path",
+        "listening on http://0.0.0.0:8080",
+    ],
+)
+def test_ordinary_log_lines_are_unchanged(line: str) -> None:
+    assert redact_secrets(line) == line
+
+
+# ── Properties ────────────────────────────────────────────────────────────────
+
+# A secret: a single word of characters that occur in real credentials.
+_secret = st.text(
+    alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-.~!@#$%^*",
+    min_size=8,
+    max_size=48,
+).filter(lambda s: s[0].isalnum() and s[-1].isalnum())
+
+# A secret made only of letters and digits: usable inside every form below.
+_plain_secret = st.text(
+    alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+    min_size=12,
+    max_size=48,
+)
+
+_filler = st.text(alphabet="abcdefghijklmnopqrstuvwxyz \n", max_size=60)
+
+_key_names = st.sampled_from(
+    [
+        "password",
+        "PASSWORD",
+        "db_password",
+        "DbPassword",
+        "passwd",
+        "pwd",
+        "secret",
+        "client_secret",
+        "token",
+        "auth_token",
+        "api_key",
+        "apikey",
+        "api-key",
+        "access_key",
+        "private_key",
+        "credential",
+        "session_id",
+    ]
+)
+_separators = st.sampled_from(["=", ": ", " = ", ":", " => ", '": "', "='", '="'])
+
+_forms = st.sampled_from(
+    [
+        "Authorization: Bearer {s}",
+        "authorization: Basic {s}",
+        '"Authorization": "Bearer {s}"',
+        "Authorization: {s}",
+        "bearer {s}",
+        "https://user:{s}@example.com/path",
+        "postgres://app:{s}@db:5432/app",
+        "--password {s}",
+        "--api-key={s}",
+        "sk-{s}{s}",
+        "ghp_{s}{s}",
+    ]
+)
+
+
+@h_settings(max_examples=300, deadline=None)
+@given(before=_filler, after=_filler, key=_key_names, separator=_separators, secret=_secret)
+def test_any_secret_after_a_secret_key_is_removed(
+    before: str, after: str, key: str, separator: str, secret: str
+) -> None:
+    """For ANY value given to a key that names a secret, the value is not in the output."""
+    quote = separator[-1] if separator[-1] in "\"'" else ""
+    assume(quote == "" or quote not in secret)
+    assume(secret not in before + after and secret not in REDACTED)
+    log = f"{before}\n{key}{separator}{secret}{quote}\n{after}"
+
+    assert secret not in redact_secrets(log)
+
+
+@h_settings(max_examples=300, deadline=None)
+@given(before=_filler, after=_filler, form=_forms, secret=_plain_secret)
+def test_any_secret_in_a_known_form_is_removed(
+    before: str, after: str, form: str, secret: str
+) -> None:
+    """For ANY secret in a header, a URL, a flag or a known token shape, it is removed."""
+    assume(secret not in before + after and secret not in REDACTED)
+    log = f"{before} {form.format(s=secret)} {after}"
+
+    assert secret not in redact_secrets(log)
+
+
+@h_settings(max_examples=200, deadline=None)
+@given(
+    text=st.text(alphabet=st.characters(codec="utf-8", exclude_categories=("Cs",)), max_size=300),
+    form=_forms,
+    key=_key_names,
+    secret=_plain_secret,
+)
+def test_redaction_is_idempotent(text: str, form: str, key: str, secret: str) -> None:
+    """Redacting twice gives the same text as redacting once, for any input."""
+    log = f"{text}\n{form.format(s=secret)}\n{key}={secret}\n{text}"
+    once = redact_secrets(log)
+    assert redact_secrets(once) == once
