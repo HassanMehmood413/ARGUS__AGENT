@@ -181,7 +181,13 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
   already has the first version; it drives FakeLLM.)
 - P3-T02 [Claude] OpenAI provider with structured output validated by Pydantic:
   root_cause, category, confidence (0–1), reasoning, evidence references, proposed
-  actions (type, parameters, reason) and an escalate flag.
+  actions (type, parameters, reason) and an escalate flag. The provider works with any
+  OpenAI-compatible endpoint, chosen by `OPENAI_BASE_URL` (empty means OpenAI's own
+  API); the project uses OpenRouter for now (`https://openrouter.ai/api/v1`, model
+  named like `openai/gpt-4o-mini`). The key is sent to that endpoint only: a key and an
+  endpoint that do not belong together (an OpenRouter key without OpenRouter's URL, or
+  the reverse) stop the application at startup, so a key never reaches the wrong
+  provider.
 - P3-T03 [Claude] Guardrails on LLM output: drop action types not in the allowlist;
   risk always comes from the registry, never from the LLM; clamp parameters (memory
   limit at most `MAX_MEMORY_LIMIT`, replicas within `MIN_REPLICAS..MAX_REPLICAS`).
