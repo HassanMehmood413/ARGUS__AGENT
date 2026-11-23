@@ -1,17 +1,20 @@
-"""Tests for notifications (Phase 4, P4-T08).  HTTP is mocked; nothing leaves the machine.
+"""Tests for notifications (Phase 4, P4-T08, P4-T11).  HTTP is mocked; nothing
+leaves the machine.
 
 Covers:
-- The bodies: Slack text and the generic JSON, the link, the root cause cut
-  to 300 characters and redacted, Slack's control characters escaped.
-- Sending: only for the statuses that need a human and only to configured
+- The bodies: the message in Slack mrkdwn (headline and labels in bold, the
+  ask line, the link) and the generic JSON (the R8 fields, the headline and the
+  whole message as text); Slack's control characters escaped.  What a message
+  says is tested in test_messages.py.
+- Sending: for every status a message is sent for, only to configured
   channels; both channels at once; no redirect followed.
 - Failures by kind only (HTTP status, error class, timeout); notify never raises.
 - The notification URLs never reach the logs, also with INFO logging on for the
   HTTP client; other requests are logged as before.
 - Settings: what each URL may be, and errors that never repeat a secret.
-- Through the runner: a run that waits for approval, is escalated or fails
-  sends a message after the incident is stored; a resolved one does not; a
-  failed message is an event and changes nothing else.
+- Through the runner: a run that waits for approval, ends (here a dry run) or
+  fails sends its message after the incident is stored; a failed message is an
+  event and changes nothing else.
 
 Property 6 (Hypothesis): for any incident text and any answer of the endpoint,
 a notification contains nothing redact_secrets would change, is bounded in
@@ -42,10 +45,11 @@ from app.db.models import Incident, IncidentStatus
 from app.integrations import notify as notify_module
 from app.integrations.clients import Clients
 from app.integrations.kubernetes_fake import FakeKubernetesClient
+from app.integrations.messages import Line, Message, compose
 from app.integrations.notify import (
+    ASK,
     HIDDEN_URL,
-    MAX_ROOT_CAUSE,
-    IncidentFacts,
+    NOTIFIED_STATUSES,
     Notifier,
     Outcome,
 )
@@ -68,18 +72,30 @@ def _settings(**overrides: Any) -> Settings:
     return Settings(**values)
 
 
-def _facts(**overrides: Any) -> IncidentFacts:
+CAUSE = "memory-zombie is killed by the kernel for exceeding its memory limit."
+RAISE = "from 64Mi to 128Mi"
+
+
+def _message(**overrides: Any) -> Message:
     values: dict[str, Any] = {
         "incident_id": "inc-1",
         "status": "awaiting_approval",
-        "deployment": "memory-zombie",
+        "app": "memory-zombie",
         "namespace": "crypt",
         "severity": "high",
         "risk": "medium",
-        "root_cause": "memory-zombie is killed by the kernel for exceeding its memory limit.",
+        "root_cause": CAUSE,
+        "kind": "approval",
+        "headline": "🟡 memory-zombie in crypt needs your OK",
+        "lines": (
+            Line("What happened", CAUSE),
+            Line("What I want to do", f"Raise the memory limit of container app {RAISE}."),
+            Line("", "One more sentence."),
+        ),
+        "asks": True,
         **overrides,
     }
-    return IncidentFacts(**values)
+    return Message(**values)
 
 
 class Recorder:
@@ -107,19 +123,22 @@ class Recorder:
 
 class TestBodies:
     def test_slack(self) -> None:
-        body = Notifier(_settings()).slack_body(_facts())
+        body = Notifier(_settings()).slack_body(_message())
         assert body == {
             "text": (
-                "*Argus: Waiting for your approval* — memory-zombie in crypt\n"
-                "Root cause: memory-zombie is killed by the kernel for exceeding its "
-                "memory limit.\n"
-                "Risk of the proposed fix: medium\n"
-                "<https://argus.example.org/incidents/inc-1|Open the incident>"
+                "*🟡 memory-zombie in crypt needs your OK*\n"
+                f"*What happened:* {CAUSE}\n"
+                "*What I want to do:* Raise the memory limit of container app from 64Mi "
+                "to 128Mi.\n"
+                "One more sentence.\n"
+                f"{ASK}\n"
+                "<https://argus.example.org/incidents/inc-1|Open the case file>"
             )
         }
 
     def test_generic_webhook(self) -> None:
-        body = Notifier(_settings()).webhook_body(_facts(status="escalated", risk=None))
+        message = _message(status="escalated", risk=None, asks=False)
+        body = Notifier(_settings()).webhook_body(message)
         assert body == {
             "incident_id": "inc-1",
             "status": "escalated",
@@ -127,26 +146,29 @@ class TestBodies:
             "namespace": "crypt",
             "severity": "high",
             "risk": None,
-            "root_cause": ("memory-zombie is killed by the kernel for exceeding its memory limit."),
+            "root_cause": CAUSE,
             "url": "https://argus.example.org/incidents/inc-1",
+            "headline": "🟡 memory-zombie in crypt needs your OK",
+            "text": message.plain("https://argus.example.org/incidents/inc-1"),
         }
 
-    def test_without_a_risk_slack_leaves_the_line_out(self) -> None:
-        text = Notifier(_settings()).slack_body(_facts(risk=None))["text"]
-        assert "Risk" not in text
+    def test_a_message_that_does_not_ask_has_no_ask_line(self) -> None:
+        text = Notifier(_settings()).slack_body(_message(asks=False))["text"]
+        assert ASK not in text
 
     def test_slack_control_characters_are_escaped(self) -> None:
         cause = "Look at <https://evil.example|this> & tell <!channel>"
-        text = Notifier(_settings()).slack_body(_facts(root_cause=cause))["text"]
+        message = _message(
+            headline="<!here> web-<b>&",
+            lines=(Line("What <happened>", cause), Line("", "<@U123> & more")),
+        )
+        text = Notifier(_settings()).slack_body(message)["text"]
+        assert "*&lt;!here&gt; web-&lt;b&gt;&amp;*" in text
+        assert "*What &lt;happened&gt;:* " in text
         assert "&lt;https://evil.example|this&gt; &amp; tell &lt;!channel&gt;" in text
+        assert "&lt;@U123&gt; &amp; more" in text
         assert "<!channel>" not in text
-
-    def test_the_root_cause_is_cut_and_redacted(self) -> None:
-        cause = "password=hunter2 " + "x" * 1000
-        body = Notifier(_settings()).webhook_body(_facts(root_cause=cause))
-        assert "hunter2" not in body["root_cause"]
-        assert len(body["root_cause"]) <= MAX_ROOT_CAUSE + 20
-        assert body["root_cause"].endswith("…")
+        assert "<!here>" not in text
 
     def test_the_link_uses_the_public_address(self) -> None:
         notifier = Notifier(_settings(public_base_url="http://localhost:5173/"))
@@ -160,29 +182,34 @@ class TestSending:
     @pytest.mark.anyio
     async def test_both_channels_get_their_body(self) -> None:
         recorder = Recorder()
-        outcomes = await Notifier(_settings(), recorder.transport).notify(_facts())
+        outcomes = await Notifier(_settings(), recorder.transport).notify(_message())
 
         assert sorted(outcomes, key=lambda o: o.channel) == [
             Outcome("slack", sent=True),
             Outcome("webhook", sent=True),
         ]
-        assert recorder.body("hooks.slack.com")["text"].startswith("*Argus:")
+        assert recorder.body("hooks.slack.com")["text"].startswith("*🟡 memory-zombie")
         assert recorder.body("localhost")["incident_id"] == "inc-1"
         assert all(r.method == "POST" for r in recorder.requests)
         assert all(r.headers["content-type"] == "application/json" for r in recorder.requests)
 
+    def test_the_statuses_a_message_is_sent_for(self) -> None:
+        expected = {"awaiting_approval", "escalated", "failed", "resolved", "rejected"}
+        assert expected == NOTIFIED_STATUSES
+
     @pytest.mark.anyio
-    @pytest.mark.parametrize("status", ["awaiting_approval", "escalated", "failed"])
-    async def test_every_status_that_needs_a_human(self, status: str) -> None:
+    @pytest.mark.parametrize("status", sorted(NOTIFIED_STATUSES))
+    async def test_every_status_a_message_is_sent_for(self, status: str) -> None:
         recorder = Recorder()
-        await Notifier(_settings(), recorder.transport).notify(_facts(status=status))
+        await Notifier(_settings(), recorder.transport).notify(_message(status=status))
         assert len(recorder.requests) == 2
 
     @pytest.mark.anyio
-    @pytest.mark.parametrize("status", ["resolved", "rejected", "investigating", "fixing"])
-    async def test_nothing_for_other_statuses(self, status: str) -> None:
+    @pytest.mark.parametrize("status", ["pending", "investigating", "fixing", "verifying"])
+    async def test_nothing_while_a_run_is_going(self, status: str) -> None:
         recorder = Recorder()
-        assert await Notifier(_settings(), recorder.transport).notify(_facts(status=status)) == []
+        notifier = Notifier(_settings(), recorder.transport)
+        assert await notifier.notify(_message(status=status)) == []
         assert recorder.requests == []
 
     @pytest.mark.anyio
@@ -190,18 +217,18 @@ class TestSending:
         recorder = Recorder()
         notifier = Notifier(_settings(notify_slack_webhook_url=SecretStr("")), recorder.transport)
         assert notifier.channels == ["webhook"]
-        assert [o.channel for o in await notifier.notify(_facts())] == ["webhook"]
+        assert [o.channel for o in await notifier.notify(_message())] == ["webhook"]
 
         nothing = Notifier(Settings(), recorder.transport)
         assert nothing.channels == []
-        assert await nothing.notify(_facts()) == []
+        assert await nothing.notify(_message()) == []
 
     @pytest.mark.anyio
     async def test_a_redirect_is_not_followed(self) -> None:
         recorder = Recorder(
             lambda request: httpx.Response(302, headers={"location": "https://elsewhere.example"})
         )
-        outcomes = await Notifier(_settings(), recorder.transport).notify(_facts())
+        outcomes = await Notifier(_settings(), recorder.transport).notify(_message())
         assert {o.kind for o in outcomes} == {"HTTP 302"}
         assert len(recorder.requests) == 2
 
@@ -213,7 +240,7 @@ class TestFailures:
     @pytest.mark.anyio
     async def test_an_error_status_is_reported_by_its_code(self) -> None:
         recorder = Recorder(lambda request: httpx.Response(500, text=f"no {request.url}"))
-        outcomes = await Notifier(_settings(), recorder.transport).notify(_facts())
+        outcomes = await Notifier(_settings(), recorder.transport).notify(_message())
         assert {(o.sent, o.kind) for o in outcomes} == {(False, "HTTP 500")}
 
     @pytest.mark.anyio
@@ -221,7 +248,7 @@ class TestFailures:
         def refuse(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError(f"refused: {request.url}")
 
-        outcomes = await Notifier(_settings(), Recorder(refuse).transport).notify(_facts())
+        outcomes = await Notifier(_settings(), Recorder(refuse).transport).notify(_message())
         assert {(o.sent, o.kind) for o in outcomes} == {(False, "ConnectError")}
 
     @pytest.mark.anyio
@@ -235,7 +262,7 @@ class TestFailures:
             return httpx.Response(200)
 
         notifier = Notifier(_settings(), httpx.MockTransport(slow))
-        outcomes = await notifier.notify(_facts())
+        outcomes = await notifier.notify(_message())
         assert {(o.sent, o.kind) for o in outcomes} == {(False, "TimeoutError")}
 
     @pytest.mark.anyio
@@ -243,7 +270,7 @@ class TestFailures:
         def refuse(request: httpx.Request) -> httpx.Response:
             raise httpx.ConnectError(f"refused: {request.url}")
 
-        outcomes = await Notifier(_settings(), Recorder(refuse).transport).notify(_facts())
+        outcomes = await Notifier(_settings(), Recorder(refuse).transport).notify(_message())
         assert "notarealslacktoken" not in repr(outcomes)
 
 
@@ -259,7 +286,7 @@ class TestLogs:
         caplog.set_level(logging.INFO)
         recorder = Recorder(lambda request: httpx.Response(500))
 
-        await Notifier(_settings(), recorder.transport).notify(_facts())
+        await Notifier(_settings(), recorder.transport).notify(_message())
 
         requests = [r.getMessage() for r in caplog.records if r.name == "httpx"]
         assert len(requests) == 2
@@ -362,36 +389,45 @@ class TestThroughTheRunner:
     @pytest.mark.anyio
     async def test_waiting_for_approval_sends_a_message(
         self,
-        incident_id: str,
+        db_session: Session,
         db_engine: Engine,
         tmp_settings: Settings,
-        medium_risk_proposal: None,
         published_events: Callable[[], list[AgentEvent]],
     ) -> None:
-        settings = tmp_settings.model_copy(update=_settings().model_dump(include=_URLS))
+        """memory-zombie of the fake cluster: out of memory, a medium-risk fix."""
+        incident = Incident(pod_name="memory-zombie", namespace="crypt")
+        db_session.add(incident)
+        db_session.commit()
+        settings = tmp_settings.model_copy(
+            update={**_settings().model_dump(include=_URLS), "watched_namespaces": ["crypt"]}
+        )
         recorder = Recorder()
 
         await run_agent(
-            incident_id,
-            "frozen-specter",
-            "default",
+            incident.id,
+            "memory-zombie",
+            "crypt",
             settings,
             clients=self._clients(settings, recorder),
         )
 
-        assert self._status(db_engine, incident_id) is IncidentStatus.awaiting_approval
+        assert self._status(db_engine, incident.id) is IncidentStatus.awaiting_approval
         types = [e.type for e in published_events()]
         assert types[-3:] == ["awaiting_approval", "notification_sent", "notification_sent"]
-        assert recorder.body("localhost")["status"] == "awaiting_approval"
+        body = recorder.body("localhost")
+        assert body["status"] == "awaiting_approval"
+        assert body["headline"] == "🟡 memory-zombie in crypt needs your OK"
+        assert "\nWhy I ask: A memory limit change is medium risk" in body["text"]
 
     @pytest.mark.anyio
-    async def test_a_resolved_incident_sends_nothing(
+    async def test_a_run_that_ends_says_what_was_done(
         self,
         incident_id: str,
         db_engine: Engine,
         tmp_settings: Settings,
         published_events: Callable[[], list[AgentEvent]],
     ) -> None:
+        """The restart is low risk, so it runs by itself: here as a dry run."""
         settings = tmp_settings.model_copy(update=_settings().model_dump(include=_URLS))
         recorder = Recorder()
 
@@ -404,8 +440,12 @@ class TestThroughTheRunner:
         )
 
         assert self._status(db_engine, incident_id) is IncidentStatus.resolved
-        assert recorder.requests == []
-        assert not any(e.type.startswith("notification") for e in published_events())
+        body = recorder.body("localhost")
+        assert body["status"] == "resolved"
+        assert body["headline"] == "🧪 Dry run for frozen-specter in default"
+        assert "\nWhat I would have done: Restart frozen-specter" in body["text"]
+        types = [e.type for e in published_events()]
+        assert types[-2:] == ["notification_sent", "notification_sent"]
 
     @pytest.mark.anyio
     async def test_a_failed_run_sends_a_message_and_a_failed_message_changes_nothing(
@@ -466,28 +506,60 @@ def _answer(kind: str) -> Handler:
     return handler
 
 
+def _incident_with(text: str, deployment: str, status: str) -> Incident:
+    """An incident whose every free text is *text*."""
+    decided = status in {"rejected", "resolved"}
+    return Incident(
+        id="inc-1",
+        pod_name=deployment,
+        namespace="crypt",
+        deployment_name=deployment,
+        status=IncidentStatus(status),
+        diagnosis=json.dumps(
+            {
+                "root_cause": text,
+                "confidence": 0.9,
+                "escalation_reason": text,
+                "proposed_actions": [{"type": "restart_deployment", "parameters": {}}],
+            }
+        ),
+        actions=json.dumps(
+            [{"name": "restart_deployment", "params": {}, "status": "failed", "message": text}]
+        )
+        if status == "failed"
+        else None,
+        decision="rejected" if decided else None,
+        decided_by=text[:80] or None,
+        decision_reason=text if decided else None,
+    )
+
+
 @h_settings(max_examples=150, deadline=None)
 @given(
-    cause=_TEXT,
+    text=_TEXT,
     deployment=st.sampled_from(["memory-zombie", "web-<b>&", "frozen-specter"]),
-    status=st.sampled_from(["awaiting_approval", "escalated", "failed", "resolved"]),
+    status=st.sampled_from([*sorted(NOTIFIED_STATUSES), "investigating"]),
     answer=st.sampled_from(["200", "204", "301", "400", "500", "raise", "boom"]),
 )
 def test_property_6_a_notification_cannot_leak_or_block(
-    cause: str, deployment: str, status: str, answer: str
+    text: str, deployment: str, status: str, answer: str
 ) -> None:
     recorder = Recorder(_answer(answer))
     notifier = Notifier(_settings(), recorder.transport)
-    facts = _facts(root_cause=cause, deployment=deployment, status=status)
+    message = compose(_incident_with(text, deployment, status), _settings())
 
-    outcomes = asyncio.run(notifier.notify(facts))  # must not raise
+    if message is None:
+        assert status == "investigating"
+        return
+    outcomes = asyncio.run(notifier.notify(message))  # must not raise
 
-    assert len(outcomes) == (2 if status != "resolved" else 0)
+    assert len(outcomes) == 2
     for request in recorder.requests:
         sent = request.content.decode("utf-8")
         payload = json.loads(sent)
-        text = payload.get("text") or payload["root_cause"]
-        assert redact_secrets(text) == text
-        assert len(sent) <= 4000
+        for value in (payload.get("text"), payload.get("root_cause"), payload.get("headline")):
+            if value:
+                assert redact_secrets(value) == value
+        assert len(sent) <= 8000
     for outcome in outcomes:
         assert "notarealslacktoken" not in repr(outcome)

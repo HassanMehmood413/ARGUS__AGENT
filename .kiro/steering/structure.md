@@ -20,7 +20,8 @@
 │   │   ├── prompts/        # prompt templates, one file per version (never edited)
 │   │   ├── integrations/   # kubernetes.py (interface), kubernetes_fake.py,
 │   │   │                   # kubernetes_real.py, prometheus.py, redaction.py,
-│   │   │                   # clients.py (chooses fake or real), llm.py, notify.py
+│   │   │                   # clients.py (chooses fake or real), llm.py, notify.py,
+│   │                   # messages.py (an incident in plain words)
 │   │   ├── actions/        # registry (allowlist, execute_action), bounds (against
 │   │   │                   # the live Deployment), records, intents (at most once)
 │   │   └── db/             # models, session

@@ -34,7 +34,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from app.actions.bounds import ActionRefusedError, as_int, check_bounds
 from app.actions.records import ActionRecord, ActionStatus, now_iso
@@ -58,9 +58,11 @@ __all__ = [
     "ACTIONS",
     "ActionDef",
     "ActionNotAllowedError",
+    "ApprovalReason",
     "ApprovalRequiredError",
     "InvalidActionParamsError",
     "NamespaceNotWatchedError",  # re-exported so callers import both errors from here
+    "approval_reasons",
     "effective_risk",
     "execute_action",
     "highest_risk",
@@ -471,6 +473,78 @@ def highest_risk(proposed_actions: Sequence[Mapping[str, Any]]) -> str | None:
     return max(risks, key=_RISK_ORDER.__getitem__) if risks else None
 
 
+ApprovalReasonKind = Literal[
+    "held_back",
+    "fallback",
+    "nothing_proposed",
+    "not_allowlisted",
+    "risk",
+    "risk_not_automatic",
+    "confidence",
+]
+
+
+@dataclass(frozen=True)
+class ApprovalReason:
+    """One reason why a fix waits for a human (see ``approval_reasons``)."""
+
+    kind: ApprovalReasonKind
+    action: str | None = None
+    """The action the reason is about, for ``not_allowlisted``, ``risk`` and
+    ``risk_not_automatic``."""
+    risk: str | None = None
+
+
+def approval_reasons(
+    proposed_actions: Sequence[Mapping[str, Any]],
+    confidence: float,
+    settings: Settings,
+    source: str | None = None,
+    held_back: bool = False,
+) -> list[ApprovalReason]:
+    """Every reason why these actions wait for a human; empty when they may run
+    by themselves.
+
+    This is the routing rule itself: ``may_auto_apply`` is ``not
+    approval_reasons(...)``, so a message that gives these reasons
+    (``app.integrations.messages``) can never give one the router did not use.
+
+    - ``held_back``: held back by the cooldown (the Deployment was fixed within
+      FIX_COOLDOWN_MINUTES) or because no pod of the app could be seen
+    - ``fallback``: the LLM failed and the built-in rules stood in; a human
+      approves, whatever CONFIDENCE_THRESHOLD is
+    - ``nothing_proposed``: the list is empty
+    - ``not_allowlisted``: an action that is not in ``ACTIONS``
+    - ``risk``: an action whose effective risk is above the hard floor
+      (medium, high): always a human
+    - ``risk_not_automatic``: a low-risk action, but AUTO_APPROVE_RISK_LEVELS
+      leaves it out
+    - ``confidence``: below CONFIDENCE_THRESHOLD
+
+    The severity of the incident is not an argument: it never changes the route.
+    """
+    reasons: list[ApprovalReason] = []
+    if held_back:
+        reasons.append(ApprovalReason("held_back"))
+    if source == "fallback":
+        reasons.append(ApprovalReason("fallback"))
+    if not proposed_actions:
+        reasons.append(ApprovalReason("nothing_proposed"))
+    for action in proposed_actions:
+        name = str(action.get("name", ""))
+        risk = effective_risk(name, action.get("risk"))
+        if risk is None:
+            reasons.append(ApprovalReason("not_allowlisted", action=name))
+        elif risk not in AUTO_APPROVABLE_RISK_LEVELS:
+            reasons.append(ApprovalReason("risk", action=name, risk=risk))
+        elif risk not in settings.auto_approve_risk_levels:
+            reasons.append(ApprovalReason("risk_not_automatic", action=name, risk=risk))
+    # Written as in should_auto_approve, so a NaN confidence is never automatic either.
+    if proposed_actions and not confidence >= settings.confidence_threshold:
+        reasons.append(ApprovalReason("confidence"))
+    return reasons
+
+
 def may_auto_apply(
     proposed_actions: Sequence[Mapping[str, Any]],
     confidence: float,
@@ -480,21 +554,8 @@ def may_auto_apply(
 ) -> bool:
     """Return True only when EVERY proposed action may run without a human.
 
-    False when the fix is held back by the cooldown (the Deployment was fixed
-    within FIX_COOLDOWN_MINUTES: a human decides), when the diagnosis is a
-    fallback (the LLM failed and the built-in rules stood in: a human
-    approves, whatever CONFIDENCE_THRESHOLD is), when the list is empty, when
-    any action is not allowlisted, or when any action's effective risk fails
-    ``should_auto_approve``.
-
-    The severity of the incident is not an argument: it never changes the route.
+    False when there is any reason in ``approval_reasons``: the fix is held
+    back, the diagnosis is a fallback, the list is empty, an action is not
+    allowlisted, or an action's effective risk fails ``should_auto_approve``.
     """
-    if held_back or source == "fallback":
-        return False
-    if not proposed_actions:
-        return False
-    for action in proposed_actions:
-        risk = effective_risk(str(action.get("name", "")), action.get("risk"))
-        if risk is None or not should_auto_approve(risk, confidence, settings):
-            return False
-    return True
+    return not approval_reasons(proposed_actions, confidence, settings, source, held_back)

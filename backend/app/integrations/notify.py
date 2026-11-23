@@ -1,22 +1,28 @@
-"""Notifications: tell a human when an incident needs one.
+"""Notifications: tell people what happened, what Argus did, and when it
+needs them.
 
-Argus sends a message when an incident waits for approval, is escalated or
-fails, to a Slack incoming webhook (``NOTIFY_SLACK_WEBHOOK_URL``), to any
-endpoint that takes JSON (``NOTIFY_WEBHOOK_URL``), or to both.
+Argus sends a message when a run stops or pauses: an incident waits for
+approval, is escalated, fails, is resolved or is rejected
+(``NOTIFIED_STATUSES``).  What it says comes from ``app.integrations.messages``
+(the incident in plain words); this module only formats and sends it, to a
+Slack incoming webhook (``NOTIFY_SLACK_WEBHOOK_URL``), to any endpoint that
+takes JSON (``NOTIFY_WEBHOOK_URL``), or to both.
 
 ========  ======================================================================
 Channel   Body
 ========  ======================================================================
-slack     ``{"text": ...}``: the status in words, the app and its namespace,
-          the root cause, the risk, and a link to the incident
+slack     ``{"text": ...}``: the headline in bold, the lines, for a message
+          that asks "Approve or reject it in the case file", and the link
 webhook   ``{"incident_id", "status", "deployment", "namespace", "severity",
-          "risk", "root_cause", "url"}``
+          "risk", "root_cause", "url", "headline", "text"}``; ``text`` is the
+          whole message as plain text
 ========  ======================================================================
 
-What a message may carry is limited on purpose: the root cause, cut to 300
-characters and passed through ``redact_secrets``, and nothing from logs or
-events.  Slack's control characters (``&``, ``<``, ``>``) are escaped, so an
-app name or a root cause cannot turn into a link or a mention.
+What a message may carry is limited on purpose: every text Argus did not
+write itself is redacted and cut to 300 characters (``safe_text``), and
+nothing comes from logs or events.  Slack's control characters (``&``, ``<``,
+``>``) are escaped, so an app name or a root cause cannot turn into a link or
+a mention.
 
 A notification can never stop or slow down an incident: ``notify`` never
 raises, all channels together get at most ``TIMEOUT_SECONDS``, and a failure
@@ -33,18 +39,21 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
 from app.config import Settings
-from app.integrations.redaction import redact_secrets
+
+if TYPE_CHECKING:
+    # Only a type here: app.integrations.messages imports the registry, which
+    # imports the clients, which import this module.
+    from app.integrations.messages import Message
 
 __all__ = [
-    "MAX_ROOT_CAUSE",
+    "ASK",
     "NOTIFIED_STATUSES",
     "TIMEOUT_SECONDS",
-    "IncidentFacts",
     "Notifier",
     "Outcome",
 ]
@@ -54,17 +63,13 @@ logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 5.0
 """The most all channels together may take for one notification."""
 
-MAX_ROOT_CAUSE = 300
-"""Characters of the root cause a message carries, before redaction."""
+NOTIFIED_STATUSES: frozenset[str] = frozenset(
+    {"awaiting_approval", "escalated", "failed", "resolved", "rejected"}
+)
+"""The statuses a message is sent for: where a run stops or pauses."""
 
-NOTIFIED_STATUSES: frozenset[str] = frozenset({"awaiting_approval", "escalated", "failed"})
-"""The statuses that need a human, and so a message."""
-
-_STATUS_WORDS = {
-    "awaiting_approval": "Waiting for your approval",
-    "escalated": "Needs a human",
-    "failed": "Failed",
-}
+ASK = "Approve or reject it in the case file."
+"""The last line of a message that asks, on a channel without buttons."""
 
 Channel = Literal["slack", "webhook"]
 
@@ -99,19 +104,6 @@ logging.getLogger("httpx").addFilter(_url_filter)
 
 
 @dataclass(frozen=True)
-class IncidentFacts:
-    """What a message may say about an incident."""
-
-    incident_id: str
-    status: str
-    deployment: str
-    namespace: str
-    severity: str
-    risk: str | None
-    root_cause: str
-
-
-@dataclass(frozen=True)
 class Outcome:
     """How sending to one channel went."""
 
@@ -123,17 +115,6 @@ class Outcome:
 
 def _slack_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def safe_root_cause(text: str) -> str:
-    """The root cause as a message may carry it: cut, then redacted.
-
-    Redaction is idempotent, so the result has nothing left to redact.
-    """
-    cut = text.strip()
-    if len(cut) > MAX_ROOT_CAUSE:
-        cut = cut[: MAX_ROOT_CAUSE - 1].rstrip() + "…"
-    return redact_secrets(cut)
 
 
 class Notifier:
@@ -160,40 +141,41 @@ class Notifier:
     def link(self, incident_id: str) -> str:
         return f"{self._base_url}/incidents/{incident_id}"
 
-    def slack_body(self, facts: IncidentFacts) -> dict[str, Any]:
-        status = _STATUS_WORDS.get(facts.status, facts.status)
-        lines = [
-            f"*Argus: {_slack_escape(status)}* — "
-            f"{_slack_escape(facts.deployment)} in {_slack_escape(facts.namespace)}",
-            f"Root cause: {_slack_escape(safe_root_cause(facts.root_cause))}",
-        ]
-        if facts.risk:
-            lines.append(f"Risk of the proposed fix: {_slack_escape(facts.risk)}")
-        lines.append(f"<{self.link(facts.incident_id)}|Open the incident>")
+    def slack_body(self, message: Message) -> dict[str, Any]:
+        lines = [f"*{_slack_escape(message.headline)}*"]
+        for line in message.lines:
+            text = _slack_escape(line.text)
+            lines.append(f"*{_slack_escape(line.label)}:* {text}" if line.label else text)
+        if message.asks:
+            lines.append(ASK)
+        lines.append(f"<{self.link(message.incident_id)}|Open the case file>")
         return {"text": "\n".join(lines)}
 
-    def webhook_body(self, facts: IncidentFacts) -> dict[str, Any]:
+    def webhook_body(self, message: Message) -> dict[str, Any]:
+        link = self.link(message.incident_id)
         return {
-            "incident_id": facts.incident_id,
-            "status": facts.status,
-            "deployment": facts.deployment,
-            "namespace": facts.namespace,
-            "severity": facts.severity,
-            "risk": facts.risk,
-            "root_cause": safe_root_cause(facts.root_cause),
-            "url": self.link(facts.incident_id),
+            "incident_id": message.incident_id,
+            "status": message.status,
+            "deployment": message.app,
+            "namespace": message.namespace,
+            "severity": message.severity,
+            "risk": message.risk,
+            "root_cause": message.root_cause,
+            "url": link,
+            "headline": message.headline,
+            "text": message.plain(link),
         }
 
-    async def notify(self, facts: IncidentFacts) -> list[Outcome]:
+    async def notify(self, message: Message) -> list[Outcome]:
         """Send to every configured channel.  Never raises.
 
         Returns one outcome per channel; nothing when no channel is configured
-        or the status needs no human.
+        or no message is sent for the status.
         """
-        if facts.status not in NOTIFIED_STATUSES or not self.channels:
+        if message.status not in NOTIFIED_STATUSES or not self.channels:
             return []
         try:
-            return await asyncio.wait_for(self._send_all(facts), timeout=TIMEOUT_SECONDS)
+            return await asyncio.wait_for(self._send_all(message), timeout=TIMEOUT_SECONDS)
         except TimeoutError:
             return [Outcome(channel, sent=False, kind="TimeoutError") for channel in self.channels]
         except Exception as exc:  # noqa: BLE001 - a notification must never break a run
@@ -201,12 +183,12 @@ class Notifier:
             kind = type(exc).__name__
             return [Outcome(channel, sent=False, kind=kind) for channel in self.channels]
 
-    async def _send_all(self, facts: IncidentFacts) -> list[Outcome]:
+    async def _send_all(self, message: Message) -> list[Outcome]:
         targets: list[tuple[Channel, str, dict[str, Any]]] = []
         if self._slack:
-            targets.append(("slack", self._slack, self.slack_body(facts)))
+            targets.append(("slack", self._slack, self.slack_body(message)))
         if self._webhook:
-            targets.append(("webhook", self._webhook, self.webhook_body(facts)))
+            targets.append(("webhook", self._webhook, self.webhook_body(message)))
         async with httpx.AsyncClient(
             timeout=TIMEOUT_SECONDS, transport=self._transport, follow_redirects=False
         ) as http:

@@ -197,7 +197,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   Needs the hosting decision. Not part of the code of this phase.
 
-- [ ] 11. **P4-T11 — Messages in plain words** *(owner: Claude)*
+- [x] 11. **P4-T11 — Messages in plain words** *(owner: Claude)*
 
   - `app/integrations/messages.py`: `compose(incident, settings)`; the message table of
     the design.

@@ -472,12 +472,18 @@ describe("incident case file", () => {
         type: "notification_failed",
         payload: { channel: "webhook", kind: "HTTP 500" },
       }),
+      makeEvent({
+        id: 3,
+        type: "notification_sent",
+        payload: { channel: "telegram", message_id: 42 },
+      }),
     ]);
 
     await renderApp("/incidents/inc-1");
 
     expect(await screen.findByText("— Notified Slack")).toBeVisible();
     expect(screen.getByText("— Could not notify the webhook (HTTP 500)")).toBeVisible();
+    expect(screen.getByText("— Notified Telegram")).toBeVisible();
   });
 
   it("shows the verification and the steps of a live fix", async () => {

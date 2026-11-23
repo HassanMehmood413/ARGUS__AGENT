@@ -82,7 +82,9 @@ function describeEvent(event: IncidentEvent): string {
 }
 
 function channelName(channel: unknown): string {
-  return channel === "slack" ? "Slack" : "the webhook";
+  if (channel === "slack") return "Slack";
+  if (channel === "telegram") return "Telegram";
+  return "the webhook";
 }
 
 /** The fix_applied event in words, from the status of each action. */

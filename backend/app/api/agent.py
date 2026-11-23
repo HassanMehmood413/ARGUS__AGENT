@@ -70,7 +70,8 @@ from app.db.models import (
     Risk,
 )
 from app.integrations.clients import Clients
-from app.integrations.notify import IncidentFacts, Notifier
+from app.integrations.messages import Message, compose
+from app.integrations.notify import Notifier
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +130,7 @@ async def run_agent(
                 await _stream_run(graph, initial, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
-    await _notify(incident_id, notifier)
+    await _notify(incident_id, notifier, resolved)
 
 
 async def resume_agent(
@@ -190,7 +191,7 @@ async def resume_agent(
             await _stream_run(graph, None, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
-    await _notify(incident_id, notifier)
+    await _notify(incident_id, notifier, resolved)
 
 
 def recover_interrupted_incidents() -> list[str]:
@@ -331,42 +332,32 @@ def _notifier(settings: Settings, clients: Clients | None) -> Notifier:
     return Notifier(settings)
 
 
-def _facts(incident_id: str) -> IncidentFacts | None:
-    """What a notification may say about the incident, as it is stored now."""
+def _message(incident_id: str, settings: Settings) -> Message | None:
+    """The message about the incident as it is stored now (blocking)."""
     with Session(db_session_module.engine) as session:
         incident = session.get(Incident, incident_id)
-        if incident is None:
-            return None
-        diagnosis = json.loads(incident.diagnosis) if incident.diagnosis else {}
-        return IncidentFacts(
-            incident_id=incident.id,
-            status=incident.status.value,
-            deployment=incident.deployment_name or incident.pod_name,
-            namespace=incident.namespace,
-            severity=incident.severity.value,
-            risk=incident.risk.value if incident.risk else None,
-            root_cause=str(diagnosis.get("root_cause") or ""),
-        )
+        return compose(incident, settings) if incident is not None else None
 
 
-async def _notify(incident_id: str, notifier: Notifier) -> None:
-    """Tell a human when the run stopped at a status that needs one.
+async def _notify(incident_id: str, notifier: Notifier, settings: Settings) -> None:
+    """Tell people where the run stopped or paused, in plain words.
 
-    Called when a run ends or pauses, after the incident is stored.  The
-    notifier never raises and takes at most a few seconds; each channel's
-    outcome becomes an event.  Nothing is sent for a resolved or rejected
-    incident, or when no channel is configured.
+    Called when a run ends or pauses, after the incident is stored: a fix
+    applied by itself, a fix that waits for approval, an escalation, a failure,
+    the end of the run that follows a decision.  The notifier never raises and
+    takes at most a few seconds; each channel's outcome becomes an event.
+    Nothing is sent when no channel is configured.
     """
     if not notifier.channels:
         return
     try:
-        facts = await asyncio.to_thread(_facts, incident_id)
+        message = await asyncio.to_thread(_message, incident_id, settings)
     except Exception:  # noqa: BLE001 - a notification must never break a run
         logger.exception("Could not read incident_id=%s to notify", incident_id)
         return
-    if facts is None:
+    if message is None:
         return
-    for outcome in await notifier.notify(facts):
+    for outcome in await notifier.notify(message):
         if outcome.sent:
             await _publish("notification_sent", incident_id, {"channel": outcome.channel})
         else:

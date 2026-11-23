@@ -118,6 +118,45 @@ python scripts/seed_incident.py --deployment memory-zombie
 Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
 five apps (`KUBERNETES_MODE=fake`, the default).
 
+### What Argus tells you
+
+When a run stops or pauses, Argus sends one message in plain words to each configured
+channel (`NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`): what happened, what it did,
+and, before a major fix, what it wants to do and why it asks. A fix it applied by
+itself (from the exit check on the kind cluster):
+
+```text
+✅ frozen-specter in crypt is healthy again
+
+What happened: The application is not responding to readiness probes, causing it to be marked as not ready despite running.
+What I did: I restarted frozen-specter (a rolling restart).
+It is low risk and my confidence was 100%, so I did it without asking.
+Result: healthy and stable 25 s after the fix.
+
+Case file: http://localhost:5173/incidents/<id>
+```
+
+A major fix waits for you:
+
+```text
+🟡 memory-zombie in crypt needs your OK
+
+What happened: The container 'app' was killed due to exceeding its memory limit of 64Mi, resulting in an OOMKilled status.
+What I want to do: Raise the memory limit of container app from 64Mi to 128Mi.
+Why I ask: A memory limit change is medium risk, and medium risk always waits for a human.
+Approve or reject it in the case file.
+
+Case file: http://localhost:5173/incidents/<id>
+```
+
+Once you decide, the next message says who decided and what came of it. A fix waits for
+a human when any of its actions is medium or high risk, when Argus fixed the same app
+less than `FIX_COOLDOWN_MINUTES` ago, when it cannot see a pod of the app, when the
+model could not be reached, or when its confidence is below `CONFIDENCE_THRESHOLD`; the
+message names every reason that applies. Escalations, failures and dry runs get a
+message too, and every text that comes from the model or the cluster is redacted and
+cut before it is sent.
+
 ---
 
 ## All make targets
@@ -166,8 +205,8 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `WEBHOOK_TOKEN` | — | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
 | `ACCESS_CODE` | — | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
 | `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN` |
-| `NOTIFY_SLACK_WEBHOOK_URL` | — | Slack incoming webhook (`https://hooks.slack.com/...`). A message goes out when an incident waits for approval, is escalated or fails. A secret |
-| `NOTIFY_WEBHOOK_URL` | — | Any endpoint that takes a JSON POST, for the same moments (`https://`, or `http://` to localhost only). A secret |
+| `NOTIFY_SLACK_WEBHOOK_URL` | — | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
+| `NOTIFY_WEBHOOK_URL` | — | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |

@@ -18,7 +18,8 @@ Journeys (the Phase 4 exit criteria, on recorded data):
    freezes again, the new incident waits for a human (cooldown).
 5. Each fix shows its snapshots and changes; the timeline shows every step,
    with the approver's name.
-6. A message reaches the configured endpoint with a link to the incident.
+6. A message reaches the configured endpoint with a link to the incident, and
+   says in plain words what happened and what was done (R12).
 7. Without the access code a decision is refused with 401 and changes nothing.
 
 Found in the exit check: an alert about a pod that was replaced meanwhile,
@@ -195,6 +196,11 @@ def test_memory_zombie_is_fixed_after_approval_and_verified(stage: Stage) -> Non
     (message,) = stage.messages
     assert message["status"] == "awaiting_approval"
     assert message["url"] == f"http://localhost:5173/incidents/{incident_id}"
+    assert message["headline"] == "🟡 memory-zombie in crypt needs your OK"
+    assert (
+        "\nWhat I want to do: Raise the memory limit of container app from 64Mi to 128Mi.\n"
+        in message["text"]
+    )
 
     assert stage.decide(incident_id, approved=True).status_code == 200
 
@@ -232,6 +238,15 @@ def test_memory_zombie_is_fixed_after_approval_and_verified(stage: Stage) -> Non
     assert decided["payload"]["approver"] == "Ada"
     assert "Human decision: approved by Ada" in done["report"]
 
+    # R12: the follow-up says who decided and what came of it.
+    assert [m["status"] for m in stage.messages] == ["awaiting_approval", "resolved"]
+    assert stage.messages[1]["text"].startswith(
+        "✅ memory-zombie in crypt is healthy again\n\n"
+        "What I did: I raised the memory limit of container app from 64Mi to 128Mi, "
+        "as approved by Ada.\n"
+        "Result: healthy and stable right after the fix.\n"
+    )
+
 
 # ── 2: cursed-release ─────────────────────────────────────────────────────────
 
@@ -252,6 +267,16 @@ def test_cursed_release_is_rolled_back_after_approval(stage: Stage) -> None:
     (body,) = stage.patches
     assert body[0]["path"] == "/spec/template"
 
+    asked, told = stage.messages
+    assert (
+        "\nWhat I want to do: Roll cursed-release back to revision 1 (the one before): "
+        "image busybox:2.0-cursed → busybox:1.36.\n"
+    ) in asked["text"]
+    assert (
+        "\nWhat I did: I rolled cursed-release back to revision 1: container app image "
+        "busybox:2.0-cursed → busybox:1.36, as approved by Ada.\n"
+    ) in told["text"]
+
 
 # ── 3: crash-wraith ───────────────────────────────────────────────────────────
 
@@ -264,6 +289,10 @@ def test_crash_wraith_is_escalated_and_nothing_is_written(stage: Stage) -> None:
     assert done["actions"] == []
     assert stage.patches == []
     assert [m["status"] for m in stage.messages] == ["escalated"]
+    (message,) = stage.messages
+    assert message["headline"] == "🔴 crash-wraith in crypt needs a human"
+    assert "\nWhy I am not fixing it: " in message["text"]
+    assert "\nI changed nothing.\n" in message["text"]
 
 
 # ── 4: frozen-specter, and the cooldown ───────────────────────────────────────
@@ -278,7 +307,12 @@ def test_frozen_specter_is_restarted_and_a_second_freeze_waits_for_a_human(
     assert done["decision"] is None  # automatic: low risk, certain
     assert done["actions"][0]["name"] == "restart_deployment"
     assert done["verification"]["outcome"] == "healthy"
-    assert stage.messages == []  # a resolved incident needs nobody
+
+    # R12: fixed by itself, and said so.
+    (told,) = stage.messages
+    assert told["headline"] == "✅ frozen-specter in crypt is healthy again"
+    assert "\nWhat I did: I restarted frozen-specter (a rolling restart).\n" in told["text"]
+    assert "so I did it without asking.\n" in told["text"]
 
     # A few minutes later the new pod freezes too.
     frozen = "frozen-specter-healed2-frozen"
@@ -302,6 +336,11 @@ def test_frozen_specter_is_restarted_and_a_second_freeze_waits_for_a_human(
     assert waiting["heldBack"]["incidentId"] == first
     assert waiting["heldBack"]["note"].startswith("Not applied automatically")
     assert len(stage.patches) == 1  # only the first restart
+
+    asked = stage.messages[-1]
+    assert asked["status"] == "awaiting_approval"
+    assert "\nWhy I ask: I already fixed frozen-specter at " in asked["text"]
+    assert "within 30 minutes of a fix, a human decides." in asked["text"]
 
 
 # ── 7: the access code ────────────────────────────────────────────────────────
