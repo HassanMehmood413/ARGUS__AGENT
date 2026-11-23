@@ -31,7 +31,10 @@ steps keep their place while hidden, so nothing below them moves.
 **Visual system.** Dark only, as the app always was (`color-scheme: dark`): a
 near-black night, ghost-white text, Kiroween's spectral purple and pumpkin orange as
 accents, and the green of a healthy app for success. Inter for text, the system
-monospace for code. SVG icons from Lucide. Contrast of every text pair at least 4.5:1.
+monospace for code. SVG icons from Lucide. Argus's mark is an owl, the one awake at 3 AM so
+you do not have to be (`OwlMark`, drawn in Lucide's style, as Lucide has no owl; purple with
+pumpkin-orange eyes where it stands for the brand; also the favicon and 🦉 in text). Contrast
+of every text pair at least 4.5:1.
 
 **Motion.** Each section moves at most one or two things, and only to say something:
 particles drift like dust in the dark, the beams carry an alert to Argus and a fix to

@@ -1,6 +1,7 @@
-import { ArrowRight, Bot, Code } from "lucide-react";
+import { ArrowRight, Code } from "lucide-react";
 
 import { Particles } from "@/components/magicui/particles";
+import { OwlMark } from "@/components/OwlMark";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
 
 const SOURCE = "https://github.com/devtayyabsajjad/Argus-Agent";
@@ -15,7 +16,7 @@ export function FinalCta() {
       />
       <Particles className="absolute inset-0" quantity={50} ease={80} color="#fdba74" />
       <div className="relative mx-auto max-w-3xl px-4 text-center sm:px-6">
-        <Bot aria-hidden="true" className="mx-auto size-12 text-spectral" />
+        <OwlMark eyes="#fb923c" strokeWidth={1.5} className="mx-auto size-14 text-spectral" />
         <h2
           id="cta-title"
           className="mt-6 text-4xl font-extrabold tracking-tight text-balance sm:text-5xl"
@@ -57,7 +58,7 @@ export function LandingFooter() {
     <footer className="border-t border-white/5">
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-sm text-muted-foreground sm:flex-row sm:px-6">
         <p className="flex items-center gap-2">
-          <Bot aria-hidden="true" className="size-4 text-spectral" />
+          <OwlMark className="size-4 text-spectral" />
           Argus Agent · built for Kiroween 2026
         </p>
         <p>

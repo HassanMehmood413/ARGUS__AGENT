@@ -1,5 +1,6 @@
-import { Bot } from "lucide-react";
 import { Link } from "react-router-dom";
+
+import { OwlMark } from "@/components/OwlMark";
 
 const SECTIONS = [
   { href: "#problem", label: "The 3 AM problem" },
@@ -18,7 +19,7 @@ export function LandingNav() {
       >
         <a href="#top" className="flex min-h-11 items-center gap-2.5 font-semibold tracking-tight whitespace-nowrap">
           <span className="grid size-8 place-items-center rounded-lg bg-spectral-deep/25 ring-1 ring-spectral/40">
-            <Bot aria-hidden="true" className="size-5 text-spectral" />
+            <OwlMark eyes="#fb923c" className="size-5 text-spectral" />
           </span>
           Argus Agent
         </a>

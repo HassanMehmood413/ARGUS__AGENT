@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { BellRing, Bot, MoonStar, RotateCcw } from "lucide-react";
+import { BellRing, MoonStar, RotateCcw } from "lucide-react";
 import { motion, useInView } from "motion/react";
 
 import { BorderBeam } from "@/components/magicui/border-beam";
+import { OwlMark } from "@/components/OwlMark";
 import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
@@ -179,7 +180,7 @@ export function ProblemSection() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 id="with-title" className="flex items-center gap-2 text-lg font-semibold">
-                  <Bot aria-hidden="true" className="size-5 text-ecto" />
+                  <OwlMark className="size-5 text-ecto" />
                   With Argus
                 </h3>
                 <p className="mt-1 text-sm text-muted-foreground">One message, one tap.</p>

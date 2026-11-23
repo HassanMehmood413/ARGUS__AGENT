@@ -1,6 +1,7 @@
-import { Bot, ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 
 import { AnimatedList } from "@/components/magicui/animated-list";
+import { OwlMark } from "@/components/OwlMark";
 import { Iphone } from "@/components/magicui/iphone";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +63,7 @@ export function TelegramPhone({ className }: { className?: string }) {
           <div className="flex items-center gap-2 bg-[#17212b] px-3 pt-9 pb-2.5 text-[#e9eef5]">
             <ChevronLeft aria-hidden="true" className="size-4 text-[#7d8fa3]" />
             <span className="grid size-7 place-items-center rounded-full bg-spectral-deep">
-              <Bot aria-hidden="true" className="size-4 text-white" />
+              <OwlMark className="size-4 text-white" />
             </span>
             <span className="leading-tight">
               <span className="block text-[12px] font-semibold">Argus Agent</span>

@@ -1,7 +1,8 @@
 import { useRef, type ReactNode, type RefObject } from "react";
-import { Activity, Bot, Boxes, BrainCircuit, Send } from "lucide-react";
+import { Activity, Boxes, BrainCircuit, Send } from "lucide-react";
 
 import { AnimatedBeam } from "@/components/magicui/animated-beam";
+import { OwlMark } from "@/components/OwlMark";
 import { cn } from "@/lib/utils";
 
 import { PIPELINE } from "./content";
@@ -73,7 +74,7 @@ export function HowItWorks() {
               <BrainCircuit aria-hidden="true" className="size-6 text-[#f0abfc]" />
             </Node>
             <Node nodeRef={argus} label="Argus" big>
-              <Bot aria-hidden="true" className="size-9 text-spectral sm:size-10" />
+              <OwlMark eyes="#fb923c" strokeWidth={1.5} className="size-9 text-spectral sm:size-10" />
             </Node>
           </div>
           <div className="flex flex-col items-center gap-10">
