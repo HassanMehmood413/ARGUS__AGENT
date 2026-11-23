@@ -7,15 +7,21 @@ and these Hypothesis properties:
   log, the secret is absent from the redacted text.
 - Each line is redacted on its own: no rule reaches across a line break.
 - Redaction is idempotent: redacting twice equals redacting once.
+- A secret that is itself the name of a key (``AUTHORIZATION``, a word with
+  ``password`` in it) never survives either; the word after it may be removed
+  as well, which leaks nothing.
 """
 
 from __future__ import annotations
+
+import re
 
 import pytest
 from hypothesis import assume, given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 
+from app.integrations import redaction as redaction_module
 from app.integrations.redaction import REDACTED, redact_secrets
 
 # ── Examples: what is removed ─────────────────────────────────────────────────
@@ -222,6 +228,24 @@ _plain_secret = st.text(
     max_size=48,
 )
 
+# A secret that the rules would read as the NAME of a key when a separator
+# follows it: the header name itself, or any word with a secret word in it.
+_KEY_LIKE = re.compile(rf"(?i)\Aauthorization\Z|{redaction_module._SECRET_WORDS}")
+
+# A plain secret that is not also a key name.
+_ordinary_secret = _plain_secret.filter(lambda s: _KEY_LIKE.search(s) is None)
+
+_ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+# A secret that IS a key name, long enough for every form.
+_key_like_secret = st.sampled_from(["AUTHORIZATION", "Authorization", "authorization"]) | (
+    st.tuples(
+        st.text(alphabet=_ALNUM, max_size=4),
+        st.sampled_from(["password", "PASSWORD", "Token", "secret", "apikey", "pwd", "Credential"]),
+        st.text(alphabet=_ALNUM, min_size=9, max_size=16),
+    ).map("".join)
+)
+
 _filler = st.text(alphabet="abcdefghijklmnopqrstuvwxyz \n", max_size=60)
 
 _key_names = st.sampled_from(
@@ -323,21 +347,48 @@ def test_any_secret_in_a_known_form_is_removed(
     # The separators of real logs.  Two secrets glued together with nothing in
     # between are one word to every rule.
     joint=st.sampled_from([" ", "	", "=", ": ", "&", ", ", "; ", " | "]),
-    secret=_plain_secret,
-    other=_plain_secret,
-    third=_plain_secret,
-    fourth=_plain_secret,
+    secret=_ordinary_secret,
+    other=_ordinary_secret,
+    third=_ordinary_secret,
+    fourth=_ordinary_secret,
 )
 def test_two_secrets_side_by_side_are_both_removed(
     first: str, second: str, joint: str, secret: str, other: str, third: str, fourth: str
 ) -> None:
     """For ANY two known forms written next to each other, the redacted text does
-    not depend on either secret: neither rule hides the other's secret."""
+    not depend on either secret: neither rule hides the other's secret.
+
+    Secrets that are themselves key names are left to the next test: such a
+    secret, followed by a separator, makes the word after it look like its
+    value, so that word is removed too and the text does depend on the secret.
+    (Hypothesis found ``Authorization: Bearer AUTHORIZATION: Authorization: ...``.)
+    """
 
     def log(a: str, b: str) -> str:
         return f"{first.format(s=a)}{joint}{second.format(s=b)}"
 
     assert redact_secrets(log(secret, other)) == redact_secrets(log(third, fourth))
+
+
+@h_settings(max_examples=400, deadline=None)
+@given(
+    first=_forms,
+    second=_forms,
+    joint=st.sampled_from([" ", "	", "=", ": ", "&", ", ", "; ", " | "]),
+    secret=_key_like_secret,
+    other=_key_like_secret | _plain_secret,
+)
+def test_a_secret_that_is_a_key_name_never_survives(
+    first: str, second: str, joint: str, secret: str, other: str
+) -> None:
+    """A secret that reads like a key name is removed like any other.  Too much
+    may go with it (the word after it), never too little: each secret occurs in
+    the result at most as often as the fixed text around the secrets has it."""
+    redacted = redact_secrets(f"{first.format(s=secret)}{joint}{second.format(s=other)}")
+    fixed = f"{first.format(s='')}{joint}{second.format(s='')}"
+
+    for value in (secret, other):
+        assert redacted.count(value) <= fixed.count(value), redacted
 
 
 # Lines that end in the start of a rule, lines with a secret, and random text.
