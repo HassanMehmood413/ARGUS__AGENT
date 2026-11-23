@@ -18,7 +18,7 @@ export function App() {
       <header className="flex flex-col gap-2 border-b border-tomb-stone pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link to="/" className="text-2xl font-bold">
-            Argus Agent <span aria-hidden="true">👁</span>
+            Argus Agent <span aria-hidden="true">🤖</span>
           </Link>
           <p role="status" className="text-sm text-fog">
             Live updates: {connected ? "connected" : "connecting…"}

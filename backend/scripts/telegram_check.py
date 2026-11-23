@@ -36,7 +36,7 @@ WAIT_SECONDS = 60
 """How long to wait for a first message to the bot."""
 
 TEST_MESSAGE = (
-    "<b>👁 Argus is connected to this chat.</b>\n\n"
+    "<b>🤖 Argus is connected to this chat.</b>\n\n"
     "I will write here when I fix something by myself, and ask here before a major fix."
 )
 

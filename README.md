@@ -1,4 +1,4 @@
-# Argus Agent 👁
+# Argus Agent 🤖
 
 An AI on-call agent for Kubernetes. When an app breaks — crash loops, OOM kills,
 bad deployments, CPU overload — Argus collects evidence, finds the root cause with
