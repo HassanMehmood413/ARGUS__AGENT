@@ -43,6 +43,21 @@ first, so that no build of this phase can apply a real fix without it.
       "id": 6,
       "tasks": ["9"],
       "note": "The early hosted deploy, by the owner"
+    },
+    {
+      "id": 7,
+      "tasks": ["11"],
+      "note": "Added after the first exit check: messages in plain words"
+    },
+    {
+      "id": 8,
+      "tasks": ["12"],
+      "note": "Telegram as a channel, with threads"
+    },
+    {
+      "id": 9,
+      "tasks": ["13"],
+      "note": "Approve or reject in Telegram"
     }
   ]
 }
@@ -182,6 +197,41 @@ first, so that no build of this phase can apply a real fix without it.
 
   Needs the hosting decision. Not part of the code of this phase.
 
+- [ ] 11. **P4-T11 — Messages in plain words** *(owner: Claude)*
+
+  - `app/integrations/messages.py`: `compose(incident, settings)`; the message table of
+    the design.
+  - `approval_reasons` in the registry; `may_auto_apply` uses it.
+  - The runner also notifies on `resolved` and `rejected`; Slack and the generic webhook
+    carry the new text.
+  - Plain UI: the timeline names Telegram.
+
+  Tests: `tests/test_messages.py`, `tests/test_notify.py`, `tests/test_actions.py`.
+  Property 8.
+
+  *Covers: R8.1, R12.1–12.5*
+
+- [ ] 12. **P4-T12 — Telegram** *(owner: Claude)*
+
+  - Settings `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_APPROVER_IDS`.
+  - `app/integrations/telegram.py`; Telegram in the notifier, with buttons and threads.
+  - The token kept out of every log line.
+  - `make telegram-check`; README and `.env.example`.
+
+  Tests: `tests/test_telegram.py`.
+
+  *Covers: R12.6, R12.9, R12.10, R10.7*
+
+- [ ] 13. **P4-T13 — Approve in Telegram** *(owner: Claude)*
+
+  - `claim_decision` shared with `POST /decision`.
+  - `TelegramApprovals`, started with the application; answers, buttons removed,
+    replies in the thread.
+
+  Tests: `tests/test_telegram_approvals.py`. Property 9.
+
+  *Covers: R12.7, R12.8, R12.10*
+
 ## Notes
 
 - Tests changed on purpose: those that expect `execute_action` to return
@@ -207,5 +257,9 @@ through OpenRouter:
 8. With `DRY_RUN=true` (the default) nothing is written, as before.
 9. `make backend-check`, `make frontend-check`, `make secret-scan` and `make rbac-check`
    pass; CI is green.
+10. In Telegram: frozen-specter's automatic fix arrives as one message that says what
+    happened and what was done; memory-zombie's request arrives with Approve and Reject;
+    the owner's press approves it, and the reply in the same thread says it is healthy;
+    a second press changes nothing.
 
 Tag: `phase-4-executor`

@@ -224,7 +224,8 @@ Two changes:
 | `fix_applied` | `results` (as before) | `apply_fix` ends |
 | `verification_started` | `timeout_seconds` | `verify` starts and something was applied |
 | `verification_finished` | `outcome`, `seconds`, `detail` | `verify` ends |
-| `notification_sent` / `notification_failed` | `channel` (`slack`, `webhook`), `kind` on failure | after each notification |
+| `notification_sent` / `notification_failed` | `channel` (`slack`, `webhook`, `telegram`), `kind` on failure, `message_id` for Telegram | after each notification |
+| `decision_recorded` | as above, the approver being "<name> (Telegram)" | a press in Telegram was accepted |
 
 `POST /decision` requires `approver` (1 to 80 printable characters, trimmed). The
 incident stores `decided_by` and `decided_at`.
@@ -247,6 +248,91 @@ control characters `&`, `<` and `>` are escaped. Failures are recorded by class 
 (`HTTP 500`, `ConnectError`, `TimeoutError`), never with the URL, which is a secret. A
 redirect is not followed: it counts as a failure. The runner notifies after a run ends
 or pauses, so the message always describes the incident as it is stored.
+
+With R12 the runner also notifies on `resolved` and `rejected`, and every channel
+carries the same message in plain words (next section).
+
+### A conversation in the chat
+
+Added after the first exit check, at the owner's request (R12).
+
+**The message.** `app/integrations/messages.py` turns a stored incident into a
+`Message`: a headline, a few short lines, whether it asks for a decision, and whether
+it follows up an earlier message. It reads only the incident row (diagnosis, evidence,
+action records, verification, `held_back`, decision); it never reads logs or event
+messages, and every text taken from the model goes through `safe_root_cause` (cut,
+redacted). Each channel only formats it.
+
+| Incident | Headline | Lines |
+|---|---|---|
+| resolved, applied by itself | ✅ frozen-specter is healthy again | What happened; What I did (each change, before → after); Result: healthy and stable N s after the fix |
+| awaiting approval | 🟡 memory-zombie needs your OK | What happened; What I want to do (current → new value); Why I ask (every reason) |
+| resolved after an approval | ✅ memory-zombie is healthy again | What I did, "as approved by Ada"; Result (a follow-up) |
+| rejected | 👍 Left memory-zombie as it is | Ada rejected the fix (and the reason); nothing was changed (a follow-up) |
+| escalated, nothing done | 🔴 crash-wraith needs a human | What happened; Why I am not fixing it; I changed nothing |
+| escalated after a fix | 🔴 memory-zombie did not recover | What happened; What I did or tried; Result; nothing more changes without a human |
+| failed | ⚠️ The fix for memory-zombie failed | What happened; What I tried and what the cluster answered, or that the run stopped with an error |
+| resolved, healthy | ✅ healthy-ghost looks healthy | What I found; nothing needed fixing |
+| resolved, dry run | 🧪 Dry run for frozen-specter | What happened; What I would have done; nothing was changed (DRY_RUN=true) |
+
+**Why it asks.** `approval_reasons(...)` in `app/actions/registry.py` returns every
+reason a fix waits for a human (held back, fallback diagnosis, an action that is not
+allowlisted, a risk that is not automatic, a confidence below the threshold), in words.
+`may_auto_apply` is now `not approval_reasons(...)`, so the message can never give a
+reason the router did not use. A cooldown or unseen-pod hold is told with its own note.
+
+**Channels.**
+
+| Channel | Format |
+|---|---|
+| Telegram | `sendMessage` with `parse_mode=HTML`: the headline in bold, every text escaped (`&`, `<`, `>`); the link as plain text; buttons as an inline keyboard whose `callback_data` is `approve:<id>` or `reject:<id>` |
+| Slack | `{"text": ...}`: the headline in bold (`*...*`), the lines, and "Approve or reject it in the case file" with the link; Slack buttons need a public HTTPS endpoint, so they wait for the hosted deploy |
+| Generic | the fields of R8 plus `headline` and `text` (the message as plain text) |
+
+**Threads.** A Telegram message's `message_id` is stored in its `notification_sent`
+event. A later message about the same incident is sent as a reply to the first one
+(`reply_parameters`, with `allow_sending_without_reply`, so a deleted message never
+loses the reply).
+
+**Presses.** `app/api/telegram.py` runs while the application runs, when the token and
+the chat are set: it asks Telegram for presses with long polling (`getUpdates`,
+`allowed_updates=["callback_query"]`, 25 s), so no public address is needed. For each
+press it checks, in this order: the chat is `TELEGRAM_CHAT_ID`; the person is a
+Telegram approver; the data is `approve:` or `reject:` and a UUID. Then it records the
+decision with `claim_decision` (`app/api/decisions.py`), the same atomic claim
+`POST /decision` uses, and resumes the run with `resume_agent`. It answers every press
+(Telegram shows the answer as a toast), removes the buttons once the incident is
+decided, and replies in the thread: "Approved by Ada. Applying it now; I will report
+back here." The approver is recorded as "<first name or @username> (Telegram)".
+
+| Press | Answer | Change |
+|---|---|---|
+| By an approver, incident awaiting approval | "Approved" / "Rejected" | decision recorded, run resumed, buttons removed, reply |
+| By an approver, already decided | "Already approved by Ada at 09:31 UTC" | buttons removed |
+| By anyone else | "Only an approver can decide this" | none |
+| Another chat, or data that is not ours | "Not for this chat" | none |
+
+Why Telegram decisions do not use the access code: the code guards the HTTP API,
+which anyone can reach. A press reaches Argus only through the bot's own
+`getUpdates`, authenticated by the token, and carries the Telegram user who pressed;
+only listed approvers count. Human approval for every major fix is unchanged.
+
+**The token.** It is part of every API address
+(`https://api.telegram.org/bot<token>/<method>`), so the log filter of the notifier
+hides every address under that prefix, failures are reported by kind only, and the
+token is never part of an exception message Argus writes. Telegram's own error text
+(`description`) is not logged either; only the status code is.
+
+**Errors.** A network error or a 5xx waits 1, 2, 4 ... up to 60 s and tries again.
+401 or 404 (the token is wrong) stops the wait for presses with one warning; messages
+are still attempted and fail by kind. 409 (another process reads the bot's updates, or
+a webhook is set) is logged once and retried after 30 s. One application process per
+bot: SQLite and the in-process runs already require it.
+
+**Setup.** `make telegram-check` (`backend/scripts/telegram_check.py`) reads the token
+in-process, says which bot it is, lists the chats that wrote to it (id and name, so the
+owner can set `TELEGRAM_CHAT_ID`), and with a chat set sends a test message. It never
+prints the token. It is run while Argus is stopped, because one reader per bot.
 
 ### Access code
 
@@ -292,7 +378,11 @@ P6-T03 folds the manifest into `install.yaml`.
 | `propose_fix` | `app/agents/nodes/propose_fix.py` | Adds `held_back` |
 | `may_auto_apply` | `app/actions/registry.py` | Gains `held_back` |
 | `summarize` | `app/agents/nodes/summarize.py` | Final status from the fix and the verification; report sections |
-| `Notifier` | `app/integrations/notify.py` | Slack and generic webhook |
+| `Notifier` | `app/integrations/notify.py` | Slack, generic webhook and Telegram |
+| `compose`, `Message` | `app/integrations/messages.py` | An incident in plain words |
+| `approval_reasons` | `app/actions/registry.py` | Why a fix waits for a human; `may_auto_apply` uses it |
+| `TelegramBot` | `app/integrations/telegram.py` | The Bot API calls Argus makes |
+| `TelegramApprovals`, `claim_decision` | `app/api/telegram.py`, `app/api/decisions.py` | Presses in Telegram; the decision claim shared with `POST /decision` |
 | `require_access_code`, `validate_safety_settings` | `app/api/deps.py`, `app/config.py` | Access code; startup checks |
 | Runner | `app/api/agent.py` | `fixing`, `verifying`, new events, notifications |
 | RBAC | `deploy/argus-rbac.yaml`, `cluster/rbac/` | Permissions in a cluster |
@@ -369,6 +459,9 @@ P4-T04): an old database file is refused at startup with the message to run
 | `NOTIFY_SLACK_WEBHOOK_URL` | secret | empty | `https://hooks.slack.com/...` |
 | `NOTIFY_WEBHOOK_URL` | secret | empty | `https://...`, or `http://` to localhost |
 | `PUBLIC_BASE_URL` | str | `http://localhost:5173` | `http://` or `https://` |
+| `TELEGRAM_BOT_TOKEN` | secret | empty | the token @BotFather gives; empty: no Telegram |
+| `TELEGRAM_CHAT_ID` | str | empty | a whole number (negative for a group); required with the token |
+| `TELEGRAM_APPROVER_IDS` | list of whole numbers | empty | empty: only the owner of a private chat |
 
 ## Correctness Properties
 
@@ -426,6 +519,21 @@ investigation is accepted only when the header equals `ACCESS_CODE`.
 
 **Validates: Requirements 9.2**
 
+### Property 8: A message gives the reasons the router used
+
+For any proposed fix, confidence, source, hold and settings, `approval_reasons` is empty
+exactly when `may_auto_apply` is true, and a message that asks lists them.
+
+**Validates: Requirements 12.2**
+
+### Property 9: Only an approver decides in Telegram
+
+For any press (any chat, any person, any data, any incident status), a decision is
+recorded only when the chat is `TELEGRAM_CHAT_ID`, the person is a Telegram approver,
+the data names an incident awaiting approval, and no decision was recorded before.
+
+**Validates: Requirements 12.7, 12.8**
+
 ## Error Handling
 
 | Situation | Handling |
@@ -441,6 +549,10 @@ investigation is accepted only when the header equals `ACCESS_CODE`.
 | Argus stops during a fix | At startup: `failed`, naming the applied actions from the intents |
 | A notification fails or is slow | Event `notification_failed` with the kind; the incident is unaffected |
 | Missing or wrong access code | 401, same body for both |
+| Telegram unreachable, or 5xx | Messages fail by kind; the wait for presses retries after 1 to 60 s |
+| Telegram rejects the token (401, 404) | The wait for presses stops with one warning |
+| Another reader of the bot (409) | One warning; retried after 30 s |
+| A press by someone else, or a stale press | Answered; nothing recorded |
 | Unsafe settings | The application does not start (`validate_safety_settings`) |
 
 ## Testing Strategy
@@ -453,6 +565,9 @@ investigation is accepted only when the header equals `ACCESS_CODE`.
 | `tests/test_verify.py` | Healthy, not recovered, stability window, read errors, timeout; Property 5 (time is simulated) |
 | `tests/test_cooldown.py` | Held back within the window, not after it, not for dry runs; Property 4 |
 | `tests/test_notify.py` | Slack and generic bodies, escaping, redaction, timeouts, errors; Property 6 |
+| `tests/test_messages.py` | Every row of the message table, from stored incidents; Property 8 |
+| `tests/test_telegram.py` | Bodies, buttons, threads, escaping, the token never logged, errors |
+| `tests/test_telegram_approvals.py` | Presses through the whole application against a mocked Bot API; Property 9 |
 | `tests/test_access_code.py` | Startup checks, 401s, health; Property 7 |
 | `tests/test_phase4_integration.py` | The four victims with `DRY_RUN=false` through the whole application on the recorded cluster, whose fake API applies the patches and then reports the healed state; Property 1 |
 

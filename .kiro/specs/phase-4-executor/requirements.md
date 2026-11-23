@@ -17,6 +17,11 @@ trail, and people are notified when an incident needs them.
 registry's risk, the namespace guard, the guardrails, human approval for medium and high
 risk, and the fallback that is never applied by itself.
 
+After the first exit check the owner asked for one more thing before any UI work: a
+conversation in Telegram or Slack. Argus fixes what is safe by itself and then says, in
+plain words, what happened and what it changed; before a major fix it says what it
+wants to do and asks, and in Telegram the answer is a button in the same chat (R12).
+
 ## Glossary
 
 - **Fix**: the allowlisted actions of one incident, after the guardrails, once approved
@@ -37,6 +42,12 @@ risk, and the fallback that is never applied by itself.
   which no new fix for the same Deployment is applied without a human.
 - **Approver**: the name a person types when deciding. The app has no user accounts;
   the name is a record, not an authentication.
+- **Major fix**: a fix that waits for a human: any action of medium or high risk, or a
+  fix held back (cooldown, a pod Argus cannot see), or one from the fallback diagnosis,
+  or one below `CONFIDENCE_THRESHOLD`. Every other fix is applied by itself.
+- **Telegram approver**: a Telegram user allowed to press Approve or Reject: one listed
+  in `TELEGRAM_APPROVER_IDS`, or, when that list is empty, the owner of the private chat
+  `TELEGRAM_CHAT_ID`. Telegram vouches for who pressed.
 - **Access code**: a shared secret that every request able to change the cluster or to
   approve a change must carry when fixes are live or the app is a public demo.
 - **Live mode**: `DRY_RUN=false`.
@@ -188,14 +199,16 @@ that I do not have to watch the dashboard.
 
 #### Acceptance Criteria
 
-1. WHEN an incident starts to wait for approval, is escalated or fails, THE System SHALL
-   send a message to `NOTIFY_SLACK_WEBHOOK_URL` (a Slack incoming webhook) and to
-   `NOTIFY_WEBHOOK_URL` (generic JSON), for each that is set.
+1. WHEN an incident starts to wait for approval, is escalated, fails, is resolved or is
+   rejected, THE System SHALL send a message to `NOTIFY_SLACK_WEBHOOK_URL` (a Slack
+   incoming webhook), to `NOTIFY_WEBHOOK_URL` (generic JSON) and to Telegram (R12), for
+   each that is set. (Until R12, only the first three statuses were sent.)
 2. THE message SHALL contain the app, the namespace, the status, the root cause, the
    risk and a link to the incident page under `PUBLIC_BASE_URL`; it SHALL contain no
    log, no event message and nothing `redact_secrets` would change.
 3. A notification that fails or is slow SHALL never delay, block or fail the incident.
-4. THE webhook addresses SHALL be secrets: never logged, shown or stored.
+4. THE webhook addresses and the Telegram bot token SHALL be secrets: never logged,
+   shown or stored.
 5. Tests SHALL use mocked HTTP only.
 
 ### R9 — Access code
@@ -233,6 +246,8 @@ safe default, so that the app runs unchanged without configuration.
    only, the Slack one on `hooks.slack.com`), `PUBLIC_BASE_URL` (default
    `http://localhost:5173`).
 6. EVERY new setting SHALL be listed in `backend/.env.example` and in the README.
+7. `TELEGRAM_BOT_TOKEN` (secret), `TELEGRAM_CHAT_ID` and `TELEGRAM_APPROVER_IDS`, empty
+   by default. The chat id is required with the token; ids are whole numbers.
 
 ### R11 — What a human sees
 
@@ -247,3 +262,39 @@ happens and what it changed.
 3. THE approval dialog SHALL ask for the approver's name, and for the access code when it
    is required and not yet entered.
 4. THE haunted versions of these states are Kiro's, in Phase 5.
+
+### R12 — A conversation in Telegram or Slack
+
+**User Story:** As the owner of the cluster, I want Argus to tell me in Telegram or
+Slack, in plain words, what happened and what it did, and to ask me there before a
+major fix, so that I can look after the cluster from my phone.
+
+#### Acceptance Criteria
+
+1. WHEN Argus applied a fix by itself and saw the app healthy afterwards, THE message
+   SHALL say what happened, what Argus changed (each changed value, before and after)
+   and for how long the app was seen healthy.
+2. WHEN a fix waits for approval, THE message SHALL say what happened, what Argus wants
+   to change (with the current and the new value where the evidence has them), and
+   every reason why it asks instead of acting.
+3. WHEN an incident is escalated or fails, THE message SHALL say what happened, what
+   Argus did or tried, and why it stops, and that nothing more changes without a human.
+4. WHEN a human rejected a fix, or the run that follows an approval ends, THE message
+   SHALL say who decided and what came of it; in Telegram it SHALL be a reply to the
+   first message about the incident.
+5. A dry run SHALL say what would have been changed and that nothing was.
+6. WHEN `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, THE System SHALL send every
+   message to that chat; a message that waits for approval SHALL carry the buttons
+   Approve and Reject whenever a Telegram approver can exist for that chat.
+7. A press SHALL be accepted only from a Telegram approver, in the chat
+   `TELEGRAM_CHAT_ID`. Any other press SHALL change nothing and be answered so.
+8. A decision made in Telegram SHALL be recorded exactly as one made with
+   `POST /decision`: only an incident in `awaiting_approval` accepts it, at most once,
+   with the approver's Telegram name. A later press SHALL change nothing and be
+   answered with the decision already recorded.
+9. THE Telegram API addresses contain the bot token, so they SHALL never appear in a
+   log line or an error message.
+10. Messages and the wait for presses SHALL never delay, block or fail an incident; the
+    wait for presses SHALL retry after network errors, and stop when Telegram rejects
+    the token.
+11. Tests SHALL use mocked HTTP only.
