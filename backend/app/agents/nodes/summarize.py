@@ -119,7 +119,7 @@ def _fix_lines(state: AgentState, diagnosis: dict[str, Any]) -> list[str]:
         name = action["name"]
         risk = effective_risk(name, action.get("risk")) or "high"
         reason = reasons.get(name, "")
-        lines.append(f"`{name}` ({risk} risk)" + (f" — {reason}" if reason else ""))
+        lines.append(f"`{name}` ({risk} risk)" + (f": {reason}" if reason else ""))
     return lines
 
 

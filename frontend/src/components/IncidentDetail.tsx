@@ -118,7 +118,7 @@ function ActionResult({ record }: { record: ActionRecord }) {
   return (
     <li className="flex flex-col gap-1">
       <p>
-        <span className="font-semibold">{label}</span> — {ACTION_STATUS_LABEL[record.status]}
+        <span className="font-semibold">{label}</span>: {ACTION_STATUS_LABEL[record.status]}
       </p>
       <p className="text-sm">{record.message}</p>
       {record.changes.length > 0 && (
@@ -138,8 +138,8 @@ function ActionResult({ record }: { record: ActionRecord }) {
             {record.changes.map((change) => (
               <tr key={change.field}>
                 <td className="pr-4">{change.field}</td>
-                <td className="pr-4">{change.before ?? "—"}</td>
-                <td>{change.after ?? "—"}</td>
+                <td className="pr-4">{change.before ?? "none"}</td>
+                <td>{change.after ?? "none"}</td>
               </tr>
             ))}
           </tbody>
@@ -363,19 +363,19 @@ export function IncidentDetail() {
                 <dt className="font-semibold">Pod</dt>
                 <dd>{evidence.pod.name}</dd>
                 <dt className="font-semibold">Container</dt>
-                <dd>{evidence.pod.container || "—"}</dd>
+                <dd>{evidence.pod.container || "unknown"}</dd>
                 <dt className="font-semibold">Image</dt>
                 <dd>{evidence.pod.image}</dd>
                 <dt className="font-semibold">Restarts</dt>
                 <dd>{evidence.pod.restartCount}</dd>
                 <dt className="font-semibold">Last termination</dt>
                 <dd>
-                  {evidence.pod.lastTerminationReason ?? "—"}
+                  {evidence.pod.lastTerminationReason ?? "none"}
                   {typeof evidence.pod.lastExitCode === "number" &&
                     ` (exit code ${evidence.pod.lastExitCode})`}
                 </dd>
                 <dt className="font-semibold">Node</dt>
-                <dd>{evidence.pod.node || "—"}</dd>
+                <dd>{evidence.pod.node || "unknown"}</dd>
               </dl>
             )}
             {evidence.deployment && (
@@ -392,7 +392,7 @@ export function IncidentDetail() {
                   <dd>
                     {evidence.deployment.containers
                       .map((container) => `${container.name}: ${container.memoryLimit ?? "none"}`)
-                      .join(", ") || "—"}
+                      .join(", ") || "none"}
                   </dd>
                 </dl>
                 {evidence.deployment.revisions.length > 0 && (
@@ -401,7 +401,7 @@ export function IncidentDetail() {
                       <li key={revision.replicaSet}>
                         Revision {revision.revision}
                         {revision.revision === evidence.deployment?.revision && " (current)"}:{" "}
-                        {revision.images.join(", ") || "unknown image"} — {revision.readyReplicas}{" "}
+                        {revision.images.join(", ") || "unknown image"}, {revision.readyReplicas}{" "}
                         of {revision.replicas} ready
                       </li>
                     ))}
@@ -454,7 +454,7 @@ export function IncidentDetail() {
                       <span className="font-semibold">
                         {event.type}: {event.reason}
                       </span>{" "}
-                      ×{event.count} — {event.message}
+                      ×{event.count}: {event.message}
                     </li>
                   ))}
                 </ul>
@@ -473,10 +473,10 @@ export function IncidentDetail() {
           <ol className="flex flex-col gap-1 text-sm">
             {events.map((event) => (
               <li key={event.id}>
-                <time dateTime={event.createdAt} className="text-fog">
+                <time dateTime={event.createdAt} className="mr-2 text-fog">
                   {formatTime(event.createdAt)}
-                </time>{" "}
-                — {describeEvent(event)}
+                </time>
+                {describeEvent(event)}
               </li>
             ))}
           </ol>

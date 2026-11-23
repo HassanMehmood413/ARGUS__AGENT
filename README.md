@@ -1,8 +1,8 @@
 # Argus Agent 🦉
 
-An AI on-call agent for Kubernetes. When an app breaks — crash loops, OOM kills,
-bad deployments, CPU overload — Argus collects evidence, finds the root cause with
-an LLM, proposes a fix, asks a human to approve risky changes, applies the fix, and
+An AI on-call agent for Kubernetes. When an app breaks (crash loops, OOM kills, bad
+deployments, CPU overload), Argus collects evidence, finds the root cause with an
+LLM, proposes a fix, asks a human to approve risky changes, applies the fix, and
 writes an incident report.
 
 The UI is a **haunted graveyard dashboard**: each app is a grave, broken pods appear
@@ -49,7 +49,7 @@ Then open the dashboard at **http://localhost:5173/dashboard** and click
 - Vite frontend on **http://localhost:5173** (HMR): the landing page at `/`, the
   dashboard at `/dashboard`
 
-Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default — no
+Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default: no
 API key or cluster needed to see the dashboard in action.
 
 ---
@@ -241,26 +241,26 @@ reader at a time.
 | `DRY_RUN` | `true` | When true, no Kubernetes writes are executed |
 | `WATCHED_NAMESPACES` | `default` | Comma-separated list of namespaces Argus may read and act on |
 | `LLM_PROVIDER` | `fake` | `fake` or `openai` |
-| `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai`. The backend refuses to start without it |
+| `OPENAI_API_KEY` | empty | Required only when `LLM_PROVIDER=openai`. The backend refuses to start without it |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model name. With OpenRouter it carries the vendor: `openai/gpt-4o-mini` |
-| `OPENAI_BASE_URL` | — | Where the key is sent. Empty means OpenAI's own API; for OpenRouter `https://openrouter.ai/api/v1`. Must be `https`. The key goes there and nowhere else: the backend refuses to start if the key and the address do not belong together |
+| `OPENAI_BASE_URL` | empty | Where the key is sent. Empty means OpenAI's own API; for OpenRouter `https://openrouter.ai/api/v1`. Must be `https`. The key goes there and nowhere else: the backend refuses to start if the key and the address do not belong together |
 | `LLM_TIMEOUT_SECONDS` | `30` | Longest one LLM call may take, in seconds (1–120) |
 | `LLM_MAX_OUTPUT_TOKENS` | `1200` | Most tokens one LLM answer may have (100–4000); enough for a structured diagnosis, small enough to bound the cost |
 | `MAX_LLM_CALLS_PER_INCIDENT` | `2` | Most LLM calls for one incident, retries included (1–5). Only a timeout, a connection error, a rate limit or a server error is retried, and only once. When no call gives a usable answer, the built-in rules diagnose the incident, and any fix they propose waits for approval |
 | `KUBERNETES_MODE` | `fake` | Where cluster data comes from: `fake` (built-in demo apps, no cluster needed) or `real` (read the cluster and Prometheus) |
-| `KUBERNETES_CONTEXT` | — | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
+| `KUBERNETES_CONTEXT` | empty | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
 | `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |
 | `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance (`http://` or `https://`) |
 | `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
-| `WEBHOOK_TOKEN` | — | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
-| `ACCESS_CODE` | — | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
+| `WEBHOOK_TOKEN` | empty | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
+| `ACCESS_CODE` | empty | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
 | `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN` |
-| `NOTIFY_SLACK_WEBHOOK_URL` | — | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
-| `NOTIFY_WEBHOOK_URL` | — | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
+| `NOTIFY_SLACK_WEBHOOK_URL` | empty | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
+| `NOTIFY_WEBHOOK_URL` | empty | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
-| `TELEGRAM_BOT_TOKEN` | — | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](#telegram)). A secret |
-| `TELEGRAM_CHAT_ID` | — | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
-| `TELEGRAM_APPROVER_IDS` | — | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
+| `TELEGRAM_BOT_TOKEN` | empty | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](#telegram)). A secret |
+| `TELEGRAM_CHAT_ID` | empty | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
+| `TELEGRAM_APPROVER_IDS` | empty | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |

@@ -111,32 +111,32 @@ describe("labels and formatting", () => {
   it("formats confidence as a percentage", () => {
     expect(formatConfidence(1)).toBe("100%");
     expect(formatConfidence(0.826)).toBe("83%");
-    expect(formatConfidence(null)).toBe("—");
+    expect(formatConfidence(null)).toBe("unknown");
   });
 
   it("formats durations in seconds, then minutes", () => {
     expect(formatDuration("2026-11-22T08:00:00Z", "2026-11-22T08:00:04.2Z")).toBe("4.2 s");
     expect(formatDuration("2026-11-22T08:00:00Z", "2026-11-22T08:03:30Z")).toBe("3.5 min");
-    expect(formatDuration("2026-11-22T08:00:05Z", "2026-11-22T08:00:00Z")).toBe("—");
+    expect(formatDuration("2026-11-22T08:00:05Z", "2026-11-22T08:00:00Z")).toBe("unknown");
   });
 
   it("formats memory against its limit", () => {
     const mib = 1024 * 1024;
     expect(formatBytes(64 * mib)).toBe("64 Mi");
     expect(formatBytes(0.5 * mib)).toBe("0.5 Mi");
-    expect(formatBytes(null)).toBe("—");
+    expect(formatBytes(null)).toBe("unknown");
     expect(formatMemoryUse(61 * mib, 64 * mib)).toBe("61 Mi of 64 Mi (95%)");
     expect(formatMemoryUse(null, 64 * mib)).toBe("no usage data, limit 64 Mi");
     expect(formatMemoryUse(20 * mib, null)).toBe("20 Mi (no limit)");
-    expect(formatMemoryUse(null, null)).toBe("—");
+    expect(formatMemoryUse(null, null)).toBe("unknown");
   });
 
   it("formats CPU and restart rate", () => {
     expect(formatMillicores(38)).toBe("38 m");
     expect(formatMillicores(0.15)).toBe("0.1 m");
-    expect(formatMillicores(null)).toBe("—");
+    expect(formatMillicores(null)).toBe("unknown");
     expect(formatRestartRate(0.22)).toBe("0.2 per minute");
-    expect(formatRestartRate(null)).toBe("—");
+    expect(formatRestartRate(null)).toBe("unknown");
   });
 
   it("knows which statuses are still open", () => {

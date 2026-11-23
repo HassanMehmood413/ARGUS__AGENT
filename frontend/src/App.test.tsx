@@ -253,7 +253,7 @@ describe("incident case file", () => {
     expect(screen.getByText("0 of 1 replicas")).toBeVisible();
     expect(screen.getByText("app: 64Mi")).toBeVisible();
     expect(screen.getByRole("list", { name: "Revision history" })).toHaveTextContent(
-      "Revision 1 (current): memory-zombie:1.0 — 0 of 1 ready",
+      "Revision 1 (current): memory-zombie:1.0, 0 of 1 ready",
     );
     expect(screen.getByText("61 Mi of 64 Mi (95%)")).toBeVisible();
     expect(screen.getByText("0.2 per minute")).toBeVisible();
@@ -338,7 +338,7 @@ describe("incident case file", () => {
     expect(section.parentElement).toHaveTextContent(reason);
     expect(section.parentElement).toHaveTextContent("Nothing was changed.");
     expect(screen.getAllByText("Needs a human")[0]).toBeVisible();
-    expect(await screen.findByText(`— Handed to a human: ${reason}`)).toBeVisible();
+    expect(await screen.findByText(`Handed to a human: ${reason}`)).toBeVisible();
     expect(screen.queryByRole("button", { name: /review fix/i })).toBeNull();
   });
 
@@ -367,12 +367,12 @@ describe("incident case file", () => {
     await renderApp("/incidents/inc-1");
 
     const heading = await screen.findByRole("heading", { name: "What Argus changed" });
-    expect(heading.parentElement).toHaveTextContent("Set memory limit — Applied");
+    expect(heading.parentElement).toHaveTextContent("Set memory limit: Applied");
     expect(heading.parentElement).toHaveTextContent(record.message);
     const changes = screen.getByRole("table", { name: "Changes made by Set memory limit" });
     const rows = within(changes).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("container app memory limit64Mi128Mi");
-    expect(await screen.findByText("— The fix was applied")).toBeVisible();
+    expect(await screen.findByText("The fix was applied")).toBeVisible();
   });
 
   it("says a dry run changed nothing", async () => {
@@ -393,11 +393,11 @@ describe("incident case file", () => {
     await renderApp("/incidents/inc-1");
 
     const heading = await screen.findByRole("heading", { name: "What Argus changed" });
-    expect(heading.parentElement).toHaveTextContent("Set memory limit — Dry run");
+    expect(heading.parentElement).toHaveTextContent("Set memory limit: Dry run");
     expect(heading.parentElement).toHaveTextContent("Dry run: nothing was changed in the cluster.");
     expect(screen.queryByRole("table")).toBeNull();
     expect(
-      await screen.findByText("— Dry run: the fix was recorded, nothing was changed"),
+      await screen.findByText("Dry run: the fix was recorded, nothing was changed"),
     ).toBeVisible();
   });
 
@@ -423,8 +423,8 @@ describe("incident case file", () => {
     expect(why.parentElement).toHaveTextContent("A change may or may not have been made");
     expect(why.parentElement).not.toHaveTextContent("Nothing was changed.");
     const changed = screen.getByRole("heading", { name: "What Argus changed" });
-    expect(changed.parentElement).toHaveTextContent("Set memory limit — Outcome unknown");
-    expect(await screen.findByText("— The fix stopped: Outcome unknown")).toBeVisible();
+    expect(changed.parentElement).toHaveTextContent("Set memory limit: Outcome unknown");
+    expect(await screen.findByText("The fix stopped: Outcome unknown")).toBeVisible();
   });
 
   it("shows who decided, and the decision and each action in the timeline", async () => {
@@ -457,8 +457,8 @@ describe("incident case file", () => {
     expect(await screen.findByText(/Approved by/, { selector: "p" })).toHaveTextContent(
       /Approved by Ada on .+: 128Mi is fine/,
     );
-    expect(await screen.findByText("— Approved by Ada: 128Mi is fine")).toBeVisible();
-    expect(screen.getByText(`— Set memory limit: Applied. ${record.message}`)).toBeVisible();
+    expect(await screen.findByText("Approved by Ada: 128Mi is fine")).toBeVisible();
+    expect(screen.getByText(`Set memory limit: Applied. ${record.message}`)).toBeVisible();
   });
 
   it("shows the notifications in the timeline", async () => {
@@ -481,9 +481,9 @@ describe("incident case file", () => {
 
     await renderApp("/incidents/inc-1");
 
-    expect(await screen.findByText("— Notified Slack")).toBeVisible();
-    expect(screen.getByText("— Could not notify the webhook (HTTP 500)")).toBeVisible();
-    expect(screen.getByText("— Notified Telegram")).toBeVisible();
+    expect(await screen.findByText("Notified Slack")).toBeVisible();
+    expect(screen.getByText("Could not notify the webhook (HTTP 500)")).toBeVisible();
+    expect(screen.getByText("Notified Telegram")).toBeVisible();
   });
 
   it("shows the verification and the steps of a live fix", async () => {
@@ -516,9 +516,9 @@ describe("incident case file", () => {
       "The app recovered: healthy and stable 25 s after the fix.",
     );
     expect(heading.parentElement).toHaveTextContent("Last look: 1 of 1 replicas updated");
-    expect(await screen.findByText("— Applying the fix: set_memory_limit")).toBeVisible();
-    expect(screen.getByText("— Watching the app recover (up to 120 s)")).toBeVisible();
-    expect(screen.getByText("— The app is healthy again (checked for 25 s)")).toBeVisible();
+    expect(await screen.findByText("Applying the fix: set_memory_limit")).toBeVisible();
+    expect(screen.getByText("Watching the app recover (up to 120 s)")).toBeVisible();
+    expect(screen.getByText("The app is healthy again (checked for 25 s)")).toBeVisible();
   });
 
   it("says when the app did not recover after the fix", async () => {
@@ -545,7 +545,7 @@ describe("incident case file", () => {
     );
     const why = screen.getByRole("heading", { name: "Why Argus did not act" });
     expect(why.parentElement).toHaveTextContent("Argus changed the Deployment");
-    expect(await screen.findByText("— The app did not recover within 120 s")).toBeVisible();
+    expect(await screen.findByText("The app did not recover within 120 s")).toBeVisible();
   });
 
   it.each([
@@ -587,7 +587,7 @@ describe("incident case file", () => {
     await renderApp("/incidents/inc-1");
 
     expect(await screen.findByText("Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.")).toBeVisible();
-    expect(await screen.findByText("— A fix was proposed. Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.")).toBeVisible();
+    expect(await screen.findByText("A fix was proposed. Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.")).toBeVisible();
   });
 
   it("does not show what Argus changed before a fix ran", async () => {

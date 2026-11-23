@@ -124,7 +124,7 @@ export function podStatus(incident: Incident): PodStatus {
 /** `67108864` → `64 Mi`. */
 export function formatBytes(bytes: number | null): string {
   if (bytes === null) {
-    return "—";
+    return "unknown";
   }
   const mebibytes = bytes / (1024 * 1024);
   return `${mebibytes >= 10 ? Math.round(mebibytes) : mebibytes.toFixed(1)} Mi`;
@@ -133,7 +133,7 @@ export function formatBytes(bytes: number | null): string {
 /** Memory use against its limit: `61 Mi of 64 Mi (95%)`. */
 export function formatMemoryUse(usage: number | null, limit: number | null): string {
   if (usage === null && limit === null) {
-    return "—";
+    return "unknown";
   }
   if (usage === null) {
     return `no usage data, limit ${formatBytes(limit)}`;
@@ -147,14 +147,14 @@ export function formatMemoryUse(usage: number | null, limit: number | null): str
 /** `12.5` → `13 m` (thousandths of a CPU core). */
 export function formatMillicores(value: number | null): string {
   if (value === null) {
-    return "—";
+    return "unknown";
   }
   return `${value >= 10 ? Math.round(value) : value.toFixed(1)} m`;
 }
 
 /** Restarts per minute: `0.22` → `0.2 per minute`. */
 export function formatRestartRate(value: number | null): string {
-  return value === null ? "—" : `${value.toFixed(1)} per minute`;
+  return value === null ? "unknown" : `${value.toFixed(1)} per minute`;
 }
 
 /** Who produced a diagnosis, in words. */
@@ -181,7 +181,7 @@ export function actionLabel(action: string): string {
 }
 
 export function formatConfidence(confidence: number | null): string {
-  return confidence === null ? "—" : `${Math.round(confidence * 100)}%`;
+  return confidence === null ? "unknown" : `${Math.round(confidence * 100)}%`;
 }
 
 export function formatTime(iso: string): string {
@@ -193,7 +193,7 @@ export function formatTime(iso: string): string {
 export function formatDuration(fromIso: string, toIso: string): string {
   const seconds = (new Date(toIso).getTime() - new Date(fromIso).getTime()) / 1000;
   if (Number.isNaN(seconds) || seconds < 0) {
-    return "—";
+    return "unknown";
   }
   return seconds < 90 ? `${seconds.toFixed(1)} s` : `${(seconds / 60).toFixed(1)} min`;
 }

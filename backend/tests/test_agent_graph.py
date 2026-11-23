@@ -541,7 +541,7 @@ class TestSummarize:
         assert "killed for exceeding its memory limit" in report
         assert "- last termination reason: OOMKilled" in report
         assert "- event OOMKilling x7" in report
-        assert "`set_memory_limit` (medium risk) — Raises the limit to 256Mi." in report
+        assert "`set_memory_limit` (medium risk): Raises the limit to 256Mi." in report
         assert "would set_memory_limit memory-zombie in crypt" in report
         assert "Human decision: approved" in report
         assert "**Time to resolution:** 4." in report
