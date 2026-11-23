@@ -41,6 +41,7 @@ from app.config import (
     Settings,
 )
 from app.integrations.kubernetes import (
+    deployment_name_for,
     format_memory_quantity,
     parse_cpu_quantity,
     parse_memory_quantity,
@@ -586,6 +587,59 @@ def _previous_revision(evidence: Evidence) -> tuple[bool, str | None]:
     return True, (
         f"previous revision {previous.revision}: image {images}, "
         f"{previous.ready_replicas} ready replica(s)"
+    )
+
+
+def alert_already_over(context: IncidentContext) -> Diagnosis | None:
+    """A healthy diagnosis for an alert whose cause is already gone, or None.
+
+    Alertmanager can deliver an alert after its cause is over.  Found in the
+    Phase 4 exit check: an alert about the memory-zombie pod that the fix had
+    just replaced arrived a minute after the fix; the model called the app
+    healthy and still proposed a fix, and the incident went to a human for an
+    app that was fine.
+
+    Over means all of this, from the evidence alone: the alert names a pod
+    that no longer exists (the evidence is about a current pod of the same
+    Deployment); that pod is running and ready, has never restarted and has
+    no warning events; and the Deployment's rollout is complete with every
+    replica ready.  Then nothing is wrong now, and the model is not asked.  If
+    the problem comes back, its next alert names the current pod and is
+    diagnosed as usual.
+    """
+    evidence = context.evidence
+    pod, deployment = evidence.pod, evidence.deployment
+    target = context.pod_name
+    if pod is None or deployment is None:
+        return None
+    if pod.name == target or deployment_name_for(target) == target:
+        return None  # The alert's own pod, or an alert about the Deployment.
+    if not (pod_status(pod) == "Running" and pod.ready and pod.restart_count == 0):
+        return None
+    if _event_reasons(evidence):
+        return None
+    replicas = deployment.replicas
+    if replicas < 1 or not (deployment.ready_replicas == deployment.updated_replicas == replicas):
+        return None
+    return Diagnosis(
+        root_cause=(
+            f"The alert is about pod {target}, which no longer exists. The current pod "
+            f"{pod.name} is running and ready and has not restarted, and every replica "
+            f"of {deployment.name} is ready: what the alert describes is already over."
+        ),
+        category="healthy",
+        confidence=1.0,
+        reasoning=(
+            "Alertmanager can deliver an alert after its cause is gone. If the problem "
+            "comes back, a new alert names the current pod."
+        ),
+        evidence_refs=[
+            f"pod {target}: no longer exists",
+            f"pod {pod.name}: Running and ready, 0 restarts, no warning events",
+            f"Deployment {deployment.name}: {deployment.ready_replicas} of {replicas} "
+            "replicas ready, rollout complete",
+        ],
+        source="rules",
     )
 
 

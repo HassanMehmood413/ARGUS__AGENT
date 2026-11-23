@@ -214,6 +214,23 @@ Two changes:
   about ..., a current pod of the same Deployment. The alert may describe a state that
   is already over." The model and the case file both see it.
 
+### An alert that is already over
+
+Found in the live run with Telegram: a minute after memory-zombie's approved fix,
+Alertmanager delivered an alert about the pod the fix had replaced. The model called
+the app healthy and still proposed a fix; the guardrails dropped it as contradictory
+and the incident went to a human ("needs a human") for an app that was fine.
+
+`alert_already_over` (`app/agents/patterns.py`), called by `analyze` before the model,
+closes such an alert from the evidence alone when all of this holds: the alert names a
+pod, and that pod no longer exists; the current pod is running and ready, has never
+restarted and has no warning events; the Deployment's rollout is complete with every
+replica ready. The diagnosis is then `healthy` (`source: rules`), the model is not
+asked, and the incident is `resolved` with "Nothing needed fixing". If the problem
+comes back, its next alert names the current pod and is diagnosed as usual, so the
+rule can delay a fix by one alert at most, never hide one. An alert about the current
+pod itself is unaffected: a ready pod is still never restarted (the section above).
+
 ### Audit trail
 
 | Event | Payload | When |

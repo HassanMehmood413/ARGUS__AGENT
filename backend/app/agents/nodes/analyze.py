@@ -7,7 +7,7 @@ import logging
 from app.agents.diagnosis import Diagnosis, IncidentContext
 from app.agents.evidence import Evidence
 from app.agents.guardrails import apply_guardrails
-from app.agents.patterns import diagnose_from_patterns
+from app.agents.patterns import alert_already_over, diagnose_from_patterns
 from app.agents.state import AgentState
 from app.config import Settings
 from app.integrations.clients import Clients, build_clients
@@ -42,6 +42,8 @@ async def analyze(
 ) -> AgentState:
     """Diagnose the incident from its evidence.
 
+    0. An alert whose cause is already gone (``alert_already_over``) is
+       healthy, and the model is not asked.
     1. The pattern rules give a hint (no network).
     2. The application's LLM provider (``clients.llm``) diagnoses the incident,
        with the hint as a head start it may overrule.  ``FakeLLM`` returns the
@@ -63,18 +65,28 @@ async def analyze(
         evidence=Evidence.model_validate(state.get("evidence") or {}),
     )
 
-    llm = (clients or build_clients(settings)).llm
-    hint = diagnose_from_patterns(context, settings)
     calls: list[LLMCall] = []
-    try:
-        proposed = await llm.diagnose(context, hint, calls)
-    except LLMUnavailableError as failure:
-        logger.warning(
-            "analyze: incident_id=%s LLM unavailable (%s); the rules stand in",
+    over = alert_already_over(context)
+    if over is not None:
+        # Nothing is wrong now: the model is not asked (and cannot invent a fix).
+        logger.info(
+            "analyze: incident_id=%s the alert is already over: %s",
             state.get("incident_id"),
-            failure.kind,
+            over.root_cause,
         )
-        proposed = fallback(hint, failure)
+        proposed = over
+    else:
+        llm = (clients or build_clients(settings)).llm
+        hint = diagnose_from_patterns(context, settings)
+        try:
+            proposed = await llm.diagnose(context, hint, calls)
+        except LLMUnavailableError as failure:
+            logger.warning(
+                "analyze: incident_id=%s LLM unavailable (%s); the rules stand in",
+                state.get("incident_id"),
+                failure.kind,
+            )
+            proposed = fallback(hint, failure)
     diagnosis = apply_guardrails(proposed, context, settings)
     logger.info(
         "analyze: source=%s category=%s confidence=%.2f actions=%s escalate=%s",

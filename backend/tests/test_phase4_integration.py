@@ -23,8 +23,10 @@ Journeys (the Phase 4 exit criteria, on recorded data):
 7. Without the access code a decision is refused with 401 and changes nothing.
 
 Found in the exit check: an alert about a pod that was replaced meanwhile,
-with a model that calls the healthy current pod "not responding", restarts
-nothing and goes to a human, also outside any cooldown.
+while every current pod is healthy, is already over: resolved without asking
+the model, nothing written.  An alert about a pod that is running and ready,
+with a model that calls it "not responding", restarts nothing and goes to a
+human, also outside any cooldown.
 
 Property 1 (Hypothesis): with DRY_RUN=true, for any victim and any decision,
 no write reaches the cluster.
@@ -370,9 +372,13 @@ class _SeesAHungApp(LLMProvider):
 
     model = "openai/gpt-4o-mini"
 
+    def __init__(self) -> None:
+        self.asked = 0
+
     async def diagnose(
         self, context: IncidentContext, hint: Diagnosis, calls: list[LLMCall] | None = None
     ) -> Diagnosis:
+        self.asked += 1
         return Diagnosis.model_validate(
             {
                 "root_cause": (
@@ -403,21 +409,47 @@ def misled_stage(
         yield stage
 
 
-def test_an_alert_about_a_replaced_pod_restarts_nothing(misled_stage: Stage) -> None:
+def test_an_alert_about_a_replaced_pod_is_already_over(misled_stage: Stage) -> None:
     """The alert names a pod that no longer exists; healthy-ghost's current pod
-    stands in.  It is ready, so the model's restart is dropped and a human is
-    told why, although no cooldown applies."""
+    is running and ready, never restarted, and every replica is ready.  The
+    alert is over: resolved, without asking the model, and said calmly."""
     gone = "healthy-ghost-775fb9784d-zzzzz"
 
     incident_id = misled_stage.alert("ArgusContainerNotResponding", gone)
 
     incident = misled_stage.incident(incident_id)
     assert incident["evidence"]["pod"]["name"] == kf.GHOST_POD
-    assert incident["evidence"]["pod"]["ready"] is True
     assert any(
         warning.startswith(f"The pod in the alert ({gone}) no longer exists")
         for warning in incident["evidence"]["warnings"]
     )
+    assert incident["status"] == "resolved"
+    assert (incident["diagnosis"]["category"], incident["diagnosis"]["source"]) == (
+        "healthy",
+        "rules",
+    )
+    assert incident["diagnosis"]["rootCause"].startswith(
+        f"The alert is about pod {gone}, which no longer exists."
+    )
+    llm = misled_stage.llm
+    assert isinstance(llm, _SeesAHungApp)
+    assert llm.asked == 0
+    assert misled_stage.patches == []
+    (told,) = misled_stage.messages
+    assert told["headline"] == "✅ healthy-ghost in crypt looks healthy"
+    assert "\nNothing needed fixing, so I changed nothing.\n" in told["text"]
+
+
+def test_a_pod_that_is_ready_is_never_restarted_whatever_the_model_says(
+    misled_stage: Stage,
+) -> None:
+    """The alert names healthy-ghost's pod itself, which is running and ready.
+    The model's restart is dropped and a human is told why, although no
+    cooldown applies."""
+    incident_id = misled_stage.alert("ArgusContainerNotResponding", kf.GHOST_POD)
+
+    incident = misled_stage.incident(incident_id)
+    assert incident["evidence"]["pod"]["ready"] is True
     assert incident["status"] == "escalated"
     assert incident["heldBack"] is None
     assert incident["diagnosis"]["escalationReason"].startswith(

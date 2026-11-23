@@ -151,11 +151,15 @@ first, so that no build of this phase can apply a real fix without it.
   - Found in the exit check: the model proposed restarting a pod that was running and
     ready. The guardrails now drop a restart of a ready pod, and the evidence warns
     when the alert's pod was replaced.
+  - Found in the live run with Telegram: an alert about a pod the fix had replaced,
+    delivered after the fix, went to a human although the app was healthy. Such an
+    alert is now closed as already over, without the model (`alert_already_over`).
 
   Tests: `tests/test_cooldown.py`, `tests/test_unseen_pod.py`,
   `tests/test_guardrails.py` (a ready pod is never restarted; Property 1 checks it for
-  every kept restart), `tests/test_phase4_integration.py` (an alert about a replaced
-  pod restarts nothing). Property 4.
+  every kept restart), `tests/test_already_over.py`, `tests/test_phase4_integration.py`
+  (an alert about a replaced pod is already over; an alert about a ready pod restarts
+  nothing). Property 4.
 
   *Covers: R4*
 
