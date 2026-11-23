@@ -181,7 +181,10 @@ Rate limits: once per app every 90 seconds, and ten times in total every 10 minu
 
 No new tables. `PodInfo` gains `started_at`, the time its container last started,
 read from the container status: a pod that is running but not ready for more than 30
-seconds is "Not responding"; before that it is "Starting". It also gains
+seconds is "Not responding"; before that it is "Starting". A pod that has crashed
+before and is not ready stays a "Crash loop" between two crashes (Kubernetes says
+`CrashLoopBackOff` only while it waits to restart the container), unless it has
+run unready past the 30 seconds. It also gains
 `terminating` (its deletion has begun): the graveyard leaves such pods out, because
 after a restart or a rollback the old pods linger for up to 30 seconds and say nothing
 about the app as it is now.

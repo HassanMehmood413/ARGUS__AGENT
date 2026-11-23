@@ -136,6 +136,19 @@ def _first_sentence(text: str) -> str:
     return line[: end.start() + 1] if end is not None else line
 
 
+def _between_crashes(pod: PodInfo, now: datetime) -> bool:
+    """A crash loop between two crashes: Kubernetes says CrashLoopBackOff only
+    while it waits to restart the container, and then runs it again for a
+    moment.  A container that crashed before and has just been started again
+    (or is being started, or has just stopped) and is not ready is still in the
+    loop; one that has run unready past the grace is not responding instead."""
+    if pod.restart_count == 0 or pod.last_termination_reason is None or pod.ready:
+        return False
+    if pod.state != "running" or pod.started_at is None:
+        return True
+    return now - _utc(pod.started_at) < NOT_READY_GRACE
+
+
 def pod_trouble(pod: PodInfo, now: datetime) -> GraveState | None:
     """What is wrong with one pod, or None when nothing is (or it is still starting)."""
     if pod.waiting_reason in IMAGE_REASONS:
@@ -150,6 +163,8 @@ def pod_trouble(pod: PodInfo, now: datetime) -> GraveState | None:
         return GraveState.unhealthy
     if pod.phase in {"Failed", "Unknown"}:
         return GraveState.unhealthy
+    if _between_crashes(pod, now):
+        return GraveState.crash_loop
     running_unready = pod.phase == "Running" and pod.state == "running" and not pod.ready
     if running_unready and (
         pod.started_at is None or now - _utc(pod.started_at) >= NOT_READY_GRACE

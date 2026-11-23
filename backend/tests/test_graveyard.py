@@ -208,6 +208,52 @@ class TestPodTroubles:
         assert grave_state([crashed_and_leaving, HEALTHY], None, NOW).state is (GraveState.healthy)
 
 
+class TestBetweenCrashes:
+    """Kubernetes says CrashLoopBackOff only while it waits; then it runs the
+    container again for a moment. The grave must not flicker to "Starting"."""
+
+    def test_just_started_again_after_a_crash_is_still_a_crash_loop(self) -> None:
+        again = _pod(
+            ready=False,
+            restarts=57,
+            last_termination="Error",
+            last_exit_code=1,
+            started=timedelta(seconds=3),
+        )
+        grave = grave_state([again], None, NOW)
+        assert (grave.state, grave.detail) == (
+            GraveState.crash_loop,
+            "Crashes on start: 57 restarts, exit code 1",
+        )
+
+    @pytest.mark.parametrize(
+        "pod",
+        [
+            _waiting("ContainerCreating", restarts=5, last_termination="Error", last_exit_code=1),
+            _pod(
+                state="terminated", ready=False, restarts=5, last_termination="Error", started=None
+            ),
+            _pod(ready=False, restarts=5, last_termination="Completed", started=None),
+        ],
+    )
+    def test_being_restarted_or_just_stopped_is_a_crash_loop(self, pod: PodInfo) -> None:
+        assert pod_trouble(pod, NOW) is GraveState.crash_loop
+
+    def test_running_unready_past_the_grace_is_not_responding(self) -> None:
+        stuck = _pod(
+            ready=False, restarts=2, last_termination="Error", started=timedelta(minutes=5)
+        )
+        assert pod_trouble(stuck, NOW) is GraveState.not_responding
+
+    def test_a_pod_that_recovered_from_its_crashes_is_healthy(self) -> None:
+        recovered = _pod(restarts=3, last_termination="Error", last_exit_code=1)
+        assert grave_state([recovered], None, NOW).state is GraveState.healthy
+
+    def test_a_first_start_is_still_starting(self) -> None:
+        first = _pod(ready=False, started=timedelta(seconds=3))
+        assert grave_state([first], None, NOW).state is GraveState.starting
+
+
 class TestReplicas:
     def test_starting_until_every_replica_is_ready(self) -> None:
         grave = grave_state([HEALTHY, CREATING], None, NOW, replicas=2, ready_replicas=1)
@@ -437,8 +483,16 @@ _BROKEN_REASONS = frozenset(
 
 def _clearly_broken(pod: PodInfo) -> bool:
     """Broken by any reading, decided here without the code under test."""
+    crashed_and_down = (
+        pod.restart_count > 0
+        and pod.last_termination_reason is not None
+        and not pod.ready
+        and pod.state != "running"
+    )
     return not pod.terminating and (
-        pod.waiting_reason in _BROKEN_REASONS or pod.phase in {"Failed", "Unknown"}
+        pod.waiting_reason in _BROKEN_REASONS
+        or pod.phase in {"Failed", "Unknown"}
+        or crashed_and_down
     )
 
 
