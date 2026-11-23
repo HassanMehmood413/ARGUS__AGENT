@@ -1,0 +1,43 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "{\"root_cause\":\"The deployment is failing because the specified image 'busybox:2.0-cursed' cannot be found in the container registry.\",\"category\":\"bad_release\",\"confidence\":1.0,\"reasoning\":\"The evidence shows multiple failed attempts to pull the image 'busybox:2.0-cursed', resulting in an ImagePullBackOff status. The error indicates that the image does not exist in the registry, which aligns with the rule-based analysis suggesting a bad release.\",\"evidence_refs\":[\"pod status: ImagePullBackOff (image busybox:2.0-cursed)\",\"Failed to pull image \\\"busybox:2.0-cursed\\\": rpc error: code = NotFound\",\"Error: ErrImagePull\",\"Error: ImagePullBackOff\"],\"proposed_actions\":[{\"type\":\"rollback_deployment\",\"reason\":\"The current image is not found; rolling back to the previous revision with a valid image.\",\"container\":null,\"memory_limit\":null,\"replicas\":null,\"revision\":1}],\"escalate\":false,\"escalation_reason\":\"\"}",
+        "reasoning": null,
+        "refusal": null,
+        "role": "assistant"
+      },
+      "native_finish_reason": "stop"
+    }
+  ],
+  "created": 0,
+  "id": "gen-recorded",
+  "model": "openai/gpt-4o-mini",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 222,
+    "completion_tokens_details": {
+      "audio_tokens": 0,
+      "image_tokens": 0,
+      "reasoning_tokens": 0
+    },
+    "cost": 0.00040335,
+    "cost_details": {
+      "upstream_inference_completions_cost": 0.0001332,
+      "upstream_inference_cost": 0.00040335,
+      "upstream_inference_prompt_cost": 0.00027015
+    },
+    "is_byok": false,
+    "prompt_tokens": 1801,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "video_tokens": 0
+    },
+    "total_tokens": 2023
+  }
+}

@@ -207,6 +207,23 @@ a log line. And whatever the model answers, the guardrails decide what may be do
 answer can never add an action outside the allowlist, change the target, raise a limit
 beyond its bound, or lower the risk of an action.
 
+### The tests never call the LLM
+
+The test suite needs no key and opens no connection: a guard in
+`backend/tests/conftest.py` fails any test that tries to reach another machine. The
+tests replay answers recorded from the real model (`backend/tests/fixtures/llm/`). To
+record them again, for example after a change of the prompt, run by hand:
+
+```bash
+cd backend
+uv run python scripts/record_llm_fixtures.py --env-file .env
+```
+
+It reads `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` from that file (or from
+the environment), sends one request per broken demo app, and prints only the names of
+the files it writes. The stored answers keep no response id and nothing that looks
+like a key.
+
 ---
 
 ## Project layout

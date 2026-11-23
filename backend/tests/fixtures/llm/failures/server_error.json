@@ -1,0 +1,9 @@
+{
+  "body": {
+    "error": {
+      "code": 500,
+      "message": "Internal Server Error: PROVIDER-TEXT-MUST-NOT-LEAK"
+    }
+  },
+  "status": 500
+}

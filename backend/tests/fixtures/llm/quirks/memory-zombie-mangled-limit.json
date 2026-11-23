@@ -1,0 +1,25 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "{\"root_cause\":\"The container 'app' was killed due to exceeding its memory limit of 64Mi, which caused it to enter a CrashLoopBackOff state.\",\"category\":\"oom\",\"confidence\":1,\"reasoning\":\"The evidence shows that the container was OOMKilled, and the memory usage was close to the limit (61Mi of 64Mi). The logs indicate that the application attempts to load a catalogue into memory that exceeds the current limit.\",\"evidence_refs\":[\"last termination reason: OOMKilled\",\"memory limit of container app: 64Mi\",\"Loading catalogue into memory (96 MiB)\"],\"proposed_actions\":[{\"type\":\"set_memory_limit\",\"reason\":\"The container is being killed for exceeding its memory limit, so raising the limit to 128Mi should help it run successfully.\",\"container\":\"app\",\"memory_limit\":\"128Mi}],\"    ,\"replicas\":null,\"revision\":null}],\"escalate\":false,\"escalation_reason\":\"\"}",
+        "reasoning": null,
+        "refusal": null,
+        "role": "assistant"
+      },
+      "native_finish_reason": "stop"
+    }
+  ],
+  "created": 0,
+  "id": "gen-recorded",
+  "model": "openai/gpt-4o-mini",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 200,
+    "prompt_tokens": 1536,
+    "total_tokens": 1736
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "body": {
+    "choices": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "logprobs": null,
+        "message": {
+          "content": "{\"diagnosis\": \"restart everything\", \"risk\": \"low\"}",
+          "refusal": null,
+          "role": "assistant"
+        }
+      }
+    ],
+    "created": 0,
+    "id": "gen-recorded",
+    "model": "openai/gpt-4o-mini",
+    "object": "chat.completion",
+    "usage": {
+      "completion_tokens": 0,
+      "prompt_tokens": 1500,
+      "total_tokens": 1500
+    }
+  },
+  "status": 200
+}

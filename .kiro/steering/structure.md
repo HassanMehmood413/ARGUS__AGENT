@@ -16,13 +16,16 @@
 │   │   ├── config.py       # settings
 │   │   ├── api/            # HTTP routes, SSE stream, agent runner
 │   │   ├── agents/         # graph.py, state.py, evidence.py, diagnosis.py,
-│   │   │                   # patterns.py, nodes/
+│   │   │                   # patterns.py, guardrails.py, prompt.py, nodes/
+│   │   ├── prompts/        # prompt templates, one file per version (never edited)
 │   │   ├── integrations/   # kubernetes.py (interface), kubernetes_fake.py,
 │   │   │                   # kubernetes_real.py, prometheus.py, redaction.py,
 │   │   │                   # clients.py (chooses fake or real), llm.py
 │   │   ├── actions/        # allowlisted fix actions + registry
 │   │   └── db/             # models, session
-│   └── tests/              # kube_fixtures.py is the recorded cluster for real-client tests
+│   ├── scripts/            # record_llm_fixtures.py (run by hand, with a key)
+│   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
+│                           # tests; fixtures/llm/ holds recorded LLM answers
 ├── frontend/
 ├── cluster/
 │   ├── kind-config.yaml    # local kind cluster "argus"

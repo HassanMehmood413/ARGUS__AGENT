@@ -29,6 +29,7 @@ import asyncio
 import dataclasses
 from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,6 +55,63 @@ def _isolated_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     `backend/argus.db`.
     """
     monkeypatch.chdir(tmp_path)
+
+
+# ── No network ────────────────────────────────────────────────────────────────
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
+
+
+def _is_loopback(host: object) -> bool:
+    text = host.decode() if isinstance(host, bytes) else str(host)
+    return text in _LOOPBACK_HOSTS or text.startswith("127.")
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch: pytest.MonkeyPatch) -> Generator[list[str], None, None]:
+    """Fail every test that tries to reach another machine.
+
+    Connections and name lookups for anything but loopback are refused (asyncio
+    on Windows connects a local socket pair to itself, so loopback must work).
+    Code under test may catch the refusal (the Prometheus client turns any error
+    into a warning), so every attempt is also recorded and the test fails at
+    teardown.  A forgotten mock can therefore never reach the internet, and the
+    suite passes with no API key and no cluster.
+
+    Yields the list of attempts; a test that tries on purpose clears it.
+    """
+    import socket
+
+    attempts: list[str] = []
+    real_connect = socket.socket.connect
+    real_connect_ex = socket.socket.connect_ex
+    real_getaddrinfo = socket.getaddrinfo
+
+    def _refuse(what: str) -> None:
+        attempts.append(what)
+        raise OSError(f"tests may not use the network: {what}")
+
+    def connect(self: socket.socket, address: Any) -> None:
+        if isinstance(address, tuple) and not _is_loopback(address[0]):
+            _refuse(f"connect to {address[0]}")
+        return real_connect(self, address)
+
+    def connect_ex(self: socket.socket, address: Any) -> int:
+        if isinstance(address, tuple) and not _is_loopback(address[0]):
+            _refuse(f"connect to {address[0]}")
+        return real_connect_ex(self, address)
+
+    def getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
+        if host is not None and not _is_loopback(host):
+            _refuse(f"look up {host}")
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield attempts
+    if attempts:
+        pytest.fail(f"the test tried to use the network: {sorted(set(attempts))}")
 
 
 # ── Async backend ─────────────────────────────────────────────────────────────

@@ -1,0 +1,43 @@
+{
+  "choices": [
+    {
+      "finish_reason": "stop",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": "{\"root_cause\":\"The application crashed due to an unrecoverable startup error, exiting with code 1.\",\"category\":\"crash_loop\",\"confidence\":1.0,\"reasoning\":\"The logs indicate that the application encountered a fatal error during startup, leading to a crash and subsequent restarts. The exit code 1 confirms that the application did not terminate successfully, and the CrashLoopBackOff status indicates repeated failures to start.\",\"evidence_refs\":[\"pod status: CrashLoopBackOff (13 restarts)\",\"last exit code: 1\",\"ERROR Lost connection to the spirit realm\",\"FATAL Unrecoverable startup error - exiting with code 1\"],\"proposed_actions\":[],\"escalate\":true,\"escalation_reason\":\"The application exits by itself with an error (exit code 1), indicating a problem in its code or configuration that requires human intervention.\"}",
+        "reasoning": null,
+        "refusal": null,
+        "role": "assistant"
+      },
+      "native_finish_reason": "stop"
+    }
+  ],
+  "created": 0,
+  "id": "gen-recorded",
+  "model": "openai/gpt-4o-mini",
+  "object": "chat.completion",
+  "usage": {
+    "completion_tokens": 178,
+    "completion_tokens_details": {
+      "audio_tokens": 0,
+      "image_tokens": 0,
+      "reasoning_tokens": 0
+    },
+    "cost": 0.00036165,
+    "cost_details": {
+      "upstream_inference_completions_cost": 0.0001068,
+      "upstream_inference_cost": 0.00036165,
+      "upstream_inference_prompt_cost": 0.00025485
+    },
+    "is_byok": false,
+    "prompt_tokens": 1699,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "cache_write_tokens": 0,
+      "cached_tokens": 0,
+      "video_tokens": 0
+    },
+    "total_tokens": 1877
+  }
+}

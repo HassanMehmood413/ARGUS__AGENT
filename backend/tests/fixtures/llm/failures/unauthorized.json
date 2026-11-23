@@ -1,0 +1,9 @@
+{
+  "body": {
+    "error": {
+      "code": 401,
+      "message": "Incorrect API key provided: PROVIDER-TEXT-MUST-NOT-LEAK"
+    }
+  },
+  "status": 401
+}
