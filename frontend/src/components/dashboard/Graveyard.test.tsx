@@ -47,6 +47,7 @@ beforeEach(() => {
     watchedNamespaces: ["crypt", "payments"],
     accessCodeRequired: false,
     demoMode: false,
+    confidenceThreshold: 0.8,
   });
   vi.mocked(client.openEventStream).mockReturnValue(() => {});
 });

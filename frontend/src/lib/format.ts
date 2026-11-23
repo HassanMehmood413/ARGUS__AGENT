@@ -5,6 +5,7 @@
  * state is ever shown by an emoji or a colour alone.
  */
 
+import type { GraveState } from "../types/apps";
 import type {
   ActionStatus,
   Diagnosis,
@@ -72,41 +73,43 @@ export const SCENARIOS: { value: Scenario; label: string; hint: string }[] = [
 ];
 
 export interface PodStatus {
-  icon: string;
+  /** The grave state whose icon fits the pod; null when nothing is known of it. */
+  state: GraveState | null;
+  /** The Kubernetes term, as `kubectl get pods` says it. */
   label: string;
 }
 
-/** The pod's state as an icon plus the Kubernetes term (spec R8.4). */
+/** The pod's state as a grave's icon plus the Kubernetes term (spec R8.4). */
 export function podStatus(incident: Incident): PodStatus {
   const pod = incident.evidence?.pod;
   if (!pod) {
     return incident.evidence
-      ? { icon: "❔", label: "Pod not found" }
-      : { icon: "⏳", label: "Not inspected yet" };
+      ? { state: null, label: "Pod not found" }
+      : { state: null, label: "Not inspected yet" };
   }
   if (pod.lastTerminationReason === "OOMKilled") {
-    return { icon: "🧟", label: "OOMKilled" };
+    return { state: "out_of_memory", label: "OOMKilled" };
   }
   // A crash-looping pod has phase "Running"; `status` is what tells them apart.
   // Incidents stored before `status` existed carry it in `phase`.
   const status = pod.status || pod.phase;
   switch (status) {
     case "CrashLoopBackOff":
-      return { icon: "💀", label: "CrashLoopBackOff" };
+      return { state: "crash_loop", label: "CrashLoopBackOff" };
     case "Pending":
-      return { icon: "🪦", label: "Pending" };
+      return { state: "starting", label: "Pending" };
     case "Running":
       // A process that hangs is still "Running"; only readiness shows it.
       // (`pod.status` is empty on incidents stored before readiness was recorded.)
       return pod.status && !pod.ready
-        ? { icon: "❄️", label: "Running, not ready" }
-        : { icon: "✅", label: "Running" };
+        ? { state: "not_responding", label: "Running, not ready" }
+        : { state: "healthy", label: "Running" };
     case "ImagePullBackOff":
     case "ErrImagePull":
     case "InvalidImageName":
-      return { icon: "🕸️", label: status };
+      return { state: "bad_release", label: status };
     default:
-      return { icon: "❔", label: status };
+      return { state: "unhealthy", label: status };
   }
 }
 
@@ -158,6 +161,15 @@ export function diagnosisSource(diagnosis: Diagnosis): string {
   }
 }
 
+/**
+ * Prose the model wrote, in the dashboard's style: an em dash becomes the comma
+ * it stands for, an en dash a hyphen. Only for words; logs and Kubernetes
+ * events are shown exactly as they are.
+ */
+export function withoutDashes(text: string): string {
+  return text.replace(/\s*—\s*/g, ", ").replace(/–/g, "-");
+}
+
 /** The app an incident is about. */
 export function targetName(incident: Incident): string {
   return incident.deploymentName ?? incident.podName;
@@ -176,6 +188,14 @@ export function formatConfidence(confidence: number | null): string {
 export function formatTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
+}
+
+/** The time of day to the second, for a timeline: `08:00:04`. */
+export function formatClock(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 /** Seconds between two ISO timestamps, as "4.2 s" or "3.5 min". */

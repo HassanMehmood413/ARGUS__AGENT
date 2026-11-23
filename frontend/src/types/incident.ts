@@ -283,4 +283,6 @@ export interface Health {
   accessCodeRequired: boolean;
   /** True on the public demo. */
   demoMode: boolean;
+  /** Below this confidence (0 to 1) Argus never fixes anything by itself. */
+  confidenceThreshold: number;
 }

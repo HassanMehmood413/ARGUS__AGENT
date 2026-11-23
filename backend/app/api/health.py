@@ -32,4 +32,5 @@ def health(settings: SettingsDep) -> HealthResponse:
         watched_namespaces=list(settings.watched_namespaces),
         access_code_required=access_code_required(settings),
         demo_mode=settings.demo_mode,
+        confidence_threshold=settings.confidence_threshold,
     )

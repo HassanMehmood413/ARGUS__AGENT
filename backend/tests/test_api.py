@@ -808,6 +808,7 @@ class TestHealthEndpoint:
             "watchedNamespaces": ["default"],
             "accessCodeRequired": False,
             "demoMode": False,
+            "confidenceThreshold": 0.8,
         }
 
     def test_reflects_the_settings_the_app_was_created_with(

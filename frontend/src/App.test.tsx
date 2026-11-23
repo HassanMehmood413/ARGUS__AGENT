@@ -94,6 +94,7 @@ beforeEach(() => {
     watchedNamespaces: ["crypt"],
     accessCodeRequired: false,
     demoMode: false,
+    confidenceThreshold: 0.8,
   });
   getIncidentEvents.mockResolvedValue([]);
   openEventStream.mockImplementation((handlers) => {
@@ -208,7 +209,7 @@ describe("approval flow", () => {
 
     await emit(agentEvent("awaiting_approval"));
 
-    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Review the fix" })).toBeVisible();
   });
 
   it("sends the approval and closes the dialog", async () => {
@@ -256,7 +257,7 @@ describe("approval flow", () => {
 
     await emit(agentEvent("awaiting_approval", "inc-old"));
 
-    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Review the fix" })).toBeVisible();
     expect(getIncident).toHaveBeenCalledWith("inc-old");
   });
 
@@ -271,7 +272,7 @@ describe("approval flow", () => {
     );
     fireEvent.click(within(strip).getByRole("button", { name: "Review fix for memory-zombie" }));
 
-    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
+    expect(await screen.findByRole("dialog", { name: "Review the fix" })).toBeVisible();
   });
 });
 
@@ -373,6 +374,7 @@ describe("incident case file", () => {
       watchedNamespaces: ["crypt"],
       accessCodeRequired: false,
       demoMode: false,
+      confidenceThreshold: 0.8,
     });
     await renderApp();
     expect(
@@ -431,6 +433,39 @@ describe("incident case file", () => {
     await renderApp("/incidents/inc-1");
 
     expect(await screen.findByRole("list", { name: "Guardrail notes" })).toHaveTextContent(note);
+  });
+
+  it("measures the confidence against the line under which Argus never acts alone", async () => {
+    getHealth.mockResolvedValue({ ...(await getHealth()), confidenceThreshold: 0.9 });
+    const incident = makeIncident({ confidence: 0.85 });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+
+    const found = await screen.findByRole("region", { name: "What Argus found" });
+    await waitFor(() =>
+      expect(within(found).getByRole("meter", { name: "Confidence" })).toHaveAttribute(
+        "aria-valuetext",
+        "85%, below the 90% line",
+      ),
+    );
+    expect(within(found).getByText("Below 90%, Argus never fixes anything by itself.")).toBeVisible();
+    expect(within(found).getByText(/built-in rules/)).toBeVisible();
+  });
+
+  it("asks for the decision at the top of the case file", async () => {
+    const incident = makeIncident();
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+
+    const ask = await screen.findByRole("region", { name: "Waiting for your approval" });
+    expect(ask).toHaveTextContent("Argus wants to set memory limit.");
+    expect(within(ask).getByText("Medium risk")).toBeVisible();
+    fireEvent.click(within(ask).getByRole("button", { name: "Review fix" }));
+    expect(await screen.findByRole("dialog", { name: "Review the fix" })).toBeVisible();
   });
 
   it("shows what Argus changed, field by field", async () => {
@@ -532,9 +567,12 @@ describe("incident case file", () => {
 
     await renderApp("/incidents/inc-1");
 
-    expect(await screen.findByText(/Approved by/, { selector: "p" })).toHaveTextContent(
-      /Approved by Ada on .+: 128Mi is fine/,
+    const decided = await screen.findByText(
+      (_, element) =>
+        element?.tagName === "P" &&
+        /^Approved by Ada on .+: 128Mi is fine$/.test(element.textContent ?? ""),
     );
+    expect(decided).toBeVisible();
     expect(await screen.findByText("Approved by Ada: 128Mi is fine")).toBeVisible();
     expect(screen.getByText(`Set memory limit: Applied. ${record.message}`)).toBeVisible();
   });
@@ -713,7 +751,7 @@ describe("incident case file", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This incident does not exist.");
     // The incident list is at /dashboard since the landing page took / (phase-5-landing R1).
-    expect(screen.getByRole("link", { name: /back to all incidents/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /back to the graveyard/i })).toHaveAttribute(
       "href",
       "/dashboard",
     );

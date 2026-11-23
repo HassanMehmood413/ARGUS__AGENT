@@ -130,6 +130,11 @@ becomes a comma.
 Newest first, `limit` from 1 to 500, default 100. The dashboard asks for 50; the case
 files page asks for 200.
 
+### `GET /api/v1/health`
+
+Gains `confidenceThreshold` (`CONFIDENCE_THRESHOLD`, 0 to 1): the line the case file's
+confidence meter draws, under which Argus never fixes anything by itself.
+
 ### `GET /api/v1/health/components`
 
 ```json
@@ -173,8 +178,12 @@ Rate limits: once per app every 90 seconds, and ten times in total every 10 minu
 - `Graveyard`: summary, the approval strip, the graves, the legend, the latest case
   files, the chaos panel.
 - `CaseFile`: header, the decision, what Argus found, the fix, the timeline, the
-  evidence, the report.
-- `RitualDialog`: the approval dialog, "Seal the ritual" and "Banish".
+  evidence, the report. The report's Markdown is drawn as text (headings, lists,
+  bold, code), never as HTML. Prose the model wrote is shown without em dashes (a
+  comma reads the same); logs and Kubernetes events are shown exactly as they are.
+- `RitualDialog`: "Review the fix", with "Seal the ritual" and "Banish" and the plain
+  meaning of each; the keyboard stays inside while it is open and returns to where it
+  was when it closes.
 - `SummoningCircle`: the checks, the mode, namespaces and apps, the snippet, and
   "Test Argus" (the former "Summon test incident").
 

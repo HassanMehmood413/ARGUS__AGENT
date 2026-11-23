@@ -31,7 +31,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R1, R5*
 
-- [ ] 3. **P5-T03: The case file and the ritual** *(owner: Claude)*
+- [x] 3. **P5-T03: The case file and the ritual** *(owner: Claude)*
 
   - Root cause, confidence meter, who diagnosed, actions with risk, the fix as it ran
     (before and after), the check, the timeline, the evidence, the report.

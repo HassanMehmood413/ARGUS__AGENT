@@ -37,8 +37,6 @@ export interface IncidentsContextValue {
   error: string | null;
   /** Whether the live event stream is connected. */
   connected: boolean;
-  /** Incident Argus is working on right now, if any. */
-  investigatingId: string | null;
   /** Incident whose approval dialog is open, if any. */
   approvalId: string | null;
   /** Most recent event, for views that react to events of one incident. */
@@ -64,7 +62,6 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
-  const [investigatingId, setInvestigatingId] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [lastEvent, setLastEvent] = useState<AgentEvent | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -116,24 +113,13 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
 
   const handleEvent = useCallback(
     (event: AgentEvent) => {
+      // The grave says what Argus is doing; the dashboard only opens and closes
+      // the approval dialog of the incident the event is about.
       const id = event.incident_id;
-      switch (event.type) {
-        case "node_entered":
-        case "fix_started":
-        case "verification_started":
-          setInvestigatingId(id);
-          break;
-        case "awaiting_approval":
-          setInvestigatingId((current) => (current === id ? null : current));
-          setApprovalId(id);
-          break;
-        case "report_written":
-        case "error":
-          setInvestigatingId((current) => (current === id ? null : current));
-          setApprovalId((current) => (current === id ? null : current));
-          break;
-        default:
-          break;
+      if (event.type === "awaiting_approval") {
+        setApprovalId(id);
+      } else if (event.type === "report_written" || event.type === "error") {
+        setApprovalId((current) => (current === id ? null : current));
       }
       setLastEvent(event);
       scheduleRefresh();
@@ -191,7 +177,6 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
       loading,
       error,
       connected,
-      investigatingId,
       approvalId,
       lastEvent,
       health,
@@ -204,7 +189,6 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
       loading,
       error,
       connected,
-      investigatingId,
       approvalId,
       lastEvent,
       health,

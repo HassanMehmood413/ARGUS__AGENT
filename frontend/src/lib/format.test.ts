@@ -15,6 +15,7 @@ import {
   podStatus,
   targetName,
   timeAgo,
+  withoutDashes,
 } from "./format";
 
 function withPod(
@@ -31,16 +32,16 @@ function withPod(
 
 describe("podStatus", () => {
   it.each([
-    ["CrashLoopBackOff", null, "💀", "CrashLoopBackOff"],
-    ["CrashLoopBackOff", "OOMKilled", "🧟", "OOMKilled"],
-    ["Pending", null, "🪦", "Pending"],
-    ["Running", null, "✅", "Running"],
-    ["ImagePullBackOff", null, "🕸️", "ImagePullBackOff"],
-    ["ErrImagePull", null, "🕸️", "ErrImagePull"],
-    ["SomethingNew", null, "❔", "SomethingNew"],
-  ])("maps status %s (last termination %s) to %s %s", (status, termination, icon, label) => {
+    ["CrashLoopBackOff", null, "crash_loop", "CrashLoopBackOff"],
+    ["CrashLoopBackOff", "OOMKilled", "out_of_memory", "OOMKilled"],
+    ["Pending", null, "starting", "Pending"],
+    ["Running", null, "healthy", "Running"],
+    ["ImagePullBackOff", null, "bad_release", "ImagePullBackOff"],
+    ["ErrImagePull", null, "bad_release", "ErrImagePull"],
+    ["SomethingNew", null, "unhealthy", "SomethingNew"],
+  ])("maps status %s (last termination %s) to %s %s", (status, termination, state, label) => {
     const incident = makeIncident({ evidence: withPod(status, termination) });
-    expect(podStatus(incident)).toEqual({ icon, label });
+    expect(podStatus(incident)).toEqual({ state, label });
   });
 
   it("does not call a crash-looping pod healthy because its phase is Running", () => {
@@ -50,17 +51,17 @@ describe("podStatus", () => {
 
   it("does not call a pod that runs but is not ready healthy", () => {
     const incident = makeIncident({ evidence: withPod("Running", null, "Running", false) });
-    expect(podStatus(incident)).toEqual({ icon: "❄️", label: "Running, not ready" });
+    expect(podStatus(incident)).toEqual({ state: "not_responding", label: "Running, not ready" });
   });
 
   it("shows a running pod of an older incident, stored without readiness, as running", () => {
     const incident = makeIncident({ evidence: withPod("", null, "Running", false) });
-    expect(podStatus(incident)).toEqual({ icon: "✅", label: "Running" });
+    expect(podStatus(incident)).toEqual({ state: "healthy", label: "Running" });
   });
 
   it("falls back to the phase for incidents stored before the status field existed", () => {
     const incident = makeIncident({ evidence: withPod("", null, "ImagePullBackOff") });
-    expect(podStatus(incident)).toEqual({ icon: "🕸️", label: "ImagePullBackOff" });
+    expect(podStatus(incident)).toEqual({ state: "bad_release", label: "ImagePullBackOff" });
   });
 
   it("says so when the incident has not been inspected yet", () => {
@@ -147,6 +148,13 @@ describe("labels and formatting", () => {
     expect(isOpen("rejected")).toBe(false);
     expect(isOpen("escalated")).toBe(false);
     expect(isOpen("failed")).toBe(false);
+  });
+
+  it("writes the model's prose without em dashes", () => {
+    expect(withoutDashes("The limit is too low — the app needs 96–128Mi")).toBe(
+      "The limit is too low, the app needs 96-128Mi",
+    );
+    expect(withoutDashes("plain words stay")).toBe("plain words stay");
   });
 
   it("says how long ago something happened", () => {

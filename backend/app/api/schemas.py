@@ -221,3 +221,6 @@ class HealthResponse(CamelModel):
     access_code_required: bool
     """True when decisions and manual investigations need the access code."""
     demo_mode: bool
+    confidence_threshold: float
+    """Below this confidence Argus never fixes anything by itself (the case
+    file's meter shows it)."""

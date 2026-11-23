@@ -72,7 +72,7 @@ describe("The routes (spec phase-5-landing R1)", () => {
   it("keeps /incidents/:id, which every notification links to", async () => {
     renderAt("/incidents/inc-1");
     await waitFor(() => expect(getIncident).toHaveBeenCalledWith("inc-1"));
-    expect(await screen.findByRole("link", { name: /back to all incidents/i })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: /back to the graveyard/i })).toHaveAttribute(
       "href",
       "/dashboard",
     );

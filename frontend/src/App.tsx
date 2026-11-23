@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 
 import { getIncident } from "./api/client";
-import { ApprovalModal } from "./components/ApprovalModal";
 import { AppShell } from "./components/dashboard/AppShell";
+import { CaseFile } from "./components/dashboard/CaseFile";
 import { CaseFilesPage } from "./components/dashboard/CaseFilesPage";
 import { Graveyard } from "./components/dashboard/Graveyard";
-import { IncidentDetail } from "./components/IncidentDetail";
+import { RitualDialog } from "./components/dashboard/RitualDialog";
 import { usePageTitle } from "./lib/usePageTitle";
 import { useIncidents } from "./state/IncidentsProvider";
 import type { Incident } from "./types/incident";
@@ -60,7 +60,7 @@ function useApprovalIncident(approvalId: string | null, incidents: Incident[]): 
 
 /** The dashboard: its frame, the current page, and the approval dialog. */
 export function App() {
-  const { incidents, approvalId, closeApproval, refresh } = useIncidents();
+  const { incidents, approvalId, closeApproval, refresh, health } = useIncidents();
   const approvalIncident = useApprovalIncident(approvalId, incidents);
 
   return (
@@ -68,13 +68,14 @@ export function App() {
       <Routes>
         <Route path="/dashboard" element={<Graveyard />} />
         <Route path="/incidents" element={<CaseFilesPage />} />
-        <Route path="/incidents/:id" element={<IncidentDetail />} />
+        <Route path="/incidents/:id" element={<CaseFile />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
 
       {approvalIncident && (
-        <ApprovalModal
+        <RitualDialog
           incident={approvalIncident}
+          threshold={health?.confidenceThreshold ?? 0.8}
           onClose={closeApproval}
           onDecided={() => {
             closeApproval();

@@ -1,22 +1,25 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import * as client from "../api/client";
-import { makeIncident } from "../test/fixtures";
-import { ApprovalModal } from "./ApprovalModal";
+import * as client from "../../api/client";
+import { makeIncident } from "../../test/fixtures";
+import type { Incident } from "../../types/incident";
+import { RitualDialog } from "./RitualDialog";
 
-vi.mock("../api/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../api/client")>();
+vi.mock("../../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../api/client")>();
   return { ...actual, postDecision: vi.fn() };
 });
 
 const postDecision = vi.mocked(client.postDecision);
 
-function renderModal() {
+function renderModal(incident: Incident = makeIncident()) {
   const onClose = vi.fn();
   const onDecided = vi.fn();
-  render(<ApprovalModal incident={makeIncident()} onClose={onClose} onDecided={onDecided} />);
-  return { onClose, onDecided };
+  const view = render(
+    <RitualDialog incident={incident} threshold={0.8} onClose={onClose} onDecided={onDecided} />,
+  );
+  return { onClose, onDecided, view };
 }
 
 beforeEach(() => {
@@ -28,18 +31,51 @@ function typeName(name = "Ada") {
   fireEvent.change(screen.getByLabelText("Your name"), { target: { value: name } });
 }
 
-describe("ApprovalModal", () => {
+describe("RitualDialog", () => {
   it("puts everything needed to decide on one screen", () => {
     renderModal();
 
-    const dialog = screen.getByRole("dialog", { name: "Seal the Ritual" });
+    const dialog = screen.getByRole("dialog", { name: "Review the fix" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog).toHaveAccessibleDescription("For memory-zombie in namespace crypt.");
     expect(screen.getByText(/killed by the kernel for exceeding its memory limit/)).toBeVisible();
     expect(screen.getByText("last termination reason: OOMKilled")).toBeVisible();
     expect(screen.getByText("Set memory limit")).toBeVisible();
     expect(screen.getByText("Medium risk")).toBeVisible();
     expect(screen.getByText(/Raises the memory limit from 64Mi to 128Mi/)).toBeVisible();
-    expect(screen.getByText("Confidence: 100%")).toBeVisible();
+    expect(screen.getByRole("meter", { name: "Confidence" })).toHaveAttribute(
+      "aria-valuetext",
+      "100%, at or above the 80% line",
+    );
+  });
+
+  it("shows a confidence under the line as under it", () => {
+    renderModal(makeIncident({ confidence: 0.55 }));
+    expect(screen.getByRole("meter", { name: "Confidence" })).toHaveAttribute(
+      "aria-valuetext",
+      "55%, below the 80% line",
+    );
+    expect(screen.getByText("Below 80%, Argus never fixes anything by itself.")).toBeVisible();
+  });
+
+  it("keeps the keyboard inside, and gives it back when it closes", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const { view } = renderModal();
+
+    const dialog = screen.getByRole("dialog");
+    const buttons = dialog.querySelectorAll<HTMLElement>("button");
+    const last = buttons[buttons.length - 1];
+    last?.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(last).toHaveFocus();
+
+    view.unmount();
+    expect(opener).toHaveFocus();
+    opener.remove();
   });
 
   it("says why a fix that could run by itself waits for a human", () => {
@@ -56,7 +92,7 @@ describe("ApprovalModal", () => {
       note: "Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.",
     },
     });
-    render(<ApprovalModal incident={incident} onClose={vi.fn()} onDecided={vi.fn()} />);
+    renderModal(incident);
 
     expect(screen.getByText(/Not applied automatically: frozen-specter was fixed/)).toBeVisible();
   });
@@ -75,7 +111,7 @@ describe("ApprovalModal", () => {
         minutes: null,
       },
     });
-    render(<ApprovalModal incident={incident} onClose={vi.fn()} onDecided={vi.fn()} />);
+    renderModal(incident);
 
     expect(screen.getByText(/no pod of memory-zombie could be seen/)).toBeVisible();
   });
