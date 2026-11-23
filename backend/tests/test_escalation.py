@@ -31,7 +31,12 @@ from app.agents.state import AgentState
 from app.api.stream import AgentEvent
 from app.integrations.llm import LLMCall, LLMProvider
 
-REASON = "crash-wraith exits by itself with code 1; a restart cannot help."
+# What the guardrails write for crash-wraith, whose crash loop is app-caused
+# (any reason a diagnosis gives for it is replaced by this one).
+REASON = (
+    "crash-wraith exits by itself with code 1; a restart cannot help. The cause is in "
+    "the application or its configuration, so a human has to fix it."
+)
 
 
 def _diagnosis(**overrides: Any) -> dict[str, Any]:

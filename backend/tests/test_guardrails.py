@@ -282,13 +282,25 @@ class TestRestart:
             f"Dropped set_memory_limit, scale_deployment, rollback_deployment: {APP_CAUSED}"
         ]
 
-    def test_an_own_escalation_reason_is_kept(self) -> None:
+    def test_the_reason_of_an_app_caused_crash_loop_comes_from_the_evidence(self) -> None:
+        """gpt-4o-mini wrote "The application exits by itself with an error (exit
+        code 1) ..." for crash-wraith: true, but silent on why a restart cannot
+        help.  The words of the evidence-based reason do not depend on a model."""
         context = _context(pod=_crash_looping(exit_code=1), events=[BACK_OFF])
         guarded = _guard(
             _diagnosis(
                 escalate=True, escalation_reason="It needs a config fix.", category="crash_loop"
             ),
             context,
+        )
+        assert guarded.escalation_reason == APP_CAUSED
+
+    def test_an_own_escalation_reason_is_kept_otherwise(self) -> None:
+        guarded = _guard(
+            _diagnosis(
+                escalate=True, escalation_reason="It needs a config fix.", category="unknown"
+            ),
+            _context(),
         )
         assert guarded.escalation_reason == "It needs a config fix."
 

@@ -41,7 +41,7 @@ from app.agents.evidence import EventEvidence, Evidence
 from app.integrations.kubernetes import is_valid_object_name
 from app.integrations.redaction import redact_secrets
 
-PROMPT_VERSION = "diagnosis.v1"
+PROMPT_VERSION = "diagnosis.v2"
 """The template in use; stored on every diagnosis as ``prompt_version``."""
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"

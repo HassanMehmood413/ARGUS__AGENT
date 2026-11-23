@@ -87,8 +87,11 @@ returns False before anything else is looked at. This holds for any
 
 ### Prompt
 
-`app/prompts/diagnosis.v1.md` holds the system message and the layout of the user
-message. `render_prompt(context, hint, marker)` fills it. The file name carries the
+`app/prompts/diagnosis.v2.md` holds the system message and the layout of the user
+message. (v1 told the model to propose nothing "whenever the evidence does not show the
+cause clearly"; with gpt-4o-mini that escalated frozen-specter, whose hang has no visible
+cause. v2 says a restart is the fix for a hang whatever caused it. v1 stays on disk:
+an incident names the version it was asked with.) `render_prompt(context, hint, marker)` fills it. The file name carries the
 version; a change of wording is a new file, and the version is stored on the Diagnosis
 (`prompt_version`).
 
@@ -178,6 +181,9 @@ completion = await client.chat.completions.parse(
    all actions dropped too, and escalated with "<deployment> exits by itself with code
    N; a restart cannot help. The cause is in the application or its configuration, so
    a human has to fix it." (R6.3: always escalated with no fix, whatever was proposed.)
+   This reason replaces one the diagnosis gave: it is a fact of the evidence, and its
+   words must not depend on a model (gpt-4o-mini's own reason for crash-wraith left out
+   why a restart cannot help).
 3. For each action:
    - type not in `ACTIONS`: dropped;
    - a second action of the same type: dropped (the first one counts), so one
@@ -335,7 +341,7 @@ the scenario `not_responding` of the manual trigger.
 | `LLMProvider`, `FakeLLM`, `OpenAIProvider`, `LLMUnavailableError` | `app/integrations/llm.py` | Produce a Diagnosis; structured output; timeout, retry, call budget |
 | `LLMDiagnosis`, `LLMAction` | `app/agents/diagnosis.py` | The schema the LLM must answer in |
 | `render_prompt`, `fence` | `app/agents/prompt.py` | Build the prompt; fence untrusted text |
-| Prompt template | `app/prompts/diagnosis.v1.md` | System message and layout, versioned by file name |
+| Prompt template | `app/prompts/diagnosis.v2.md` (v1 kept) | System message and layout, versioned by file name |
 | `apply_guardrails` | `app/agents/guardrails.py` | Bound, drop, escalate; record what changed |
 | `detect`, `diagnose_from_patterns`, `suggest_memory_limit`, `is_app_caused_crash_loop` | `app/agents/patterns.py` | Hint, `FakeLLM`, fallback |
 | `analyze` | `app/agents/nodes/analyze.py` | Hint, LLM call, fallback, guardrails |

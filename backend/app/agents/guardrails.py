@@ -11,9 +11,10 @@ Order (design, "Guardrails"):
 
 1. A confidence outside 0..1 counts as 0; so does one without any cited
    evidence.
-2. A diagnosis that asks for a human (``escalate``) keeps no action, and
-   neither does an app-caused crash loop (R6.3): the app exits by itself, and
-   no restart, memory or replica change can fix that.
+2. An app-caused crash loop keeps no action (R6.3): the app exits by
+   itself, and no restart, memory or replica change can fix that.  Its
+   escalation reason is always the one the evidence gives.  A diagnosis that
+   asks for a human (``escalate``) keeps no action either, with its own reason.
 3. Each action on its own: not allowlisted, a second action of the same type,
    a restart of a crash loop, a memory or replica change outside its bounds, a
    rollback with nowhere to go.  Parameters an action does not use are removed.
@@ -332,16 +333,18 @@ def apply_guardrails(
     names = ", ".join(fix.type for fix in diagnosis.proposed_actions)
     app_caused = app_caused_reason(context)
 
-    # 2. Escalation wins, and an app-caused crash loop gets no fix at all.
-    if escalate:
+    # 2. An app-caused crash loop gets no fix at all, and the reason is the one
+    #    the evidence gives, whatever words the diagnosis used.  Otherwise a
+    #    diagnosis that asks for a human keeps no action, and its own reason.
+    if app_caused is not None:
+        if diagnosis.proposed_actions:
+            review.notes.append(f"Dropped {names}: {app_caused}")
+        escalate, reason = True, app_caused
+    elif escalate:
         if diagnosis.proposed_actions:
             review.notes.append(
                 f"Dropped {names}: the diagnosis asks for a human, so nothing is done."
             )
-    elif app_caused is not None:
-        if diagnosis.proposed_actions:
-            review.notes.append(f"Dropped {names}: {app_caused}")
-        escalate, reason = True, app_caused
     else:
         # 3. Each action on its own.
         seen: set[str] = set()
