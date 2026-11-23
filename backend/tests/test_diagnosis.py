@@ -7,7 +7,6 @@ Covers:
   (OOM and failed image pulls are checked before the generic crash loop).
 - diagnose_from_patterns: root cause, cited evidence and the proposed action for
   each category; nothing proposed for a healthy or unknown workload.
-- parse_confidence for free-text providers.
 - The Evidence and Diagnosis models serialise to camelCase and accept both
   camelCase and snake_case.
 
@@ -28,7 +27,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from app.actions.registry import ACTIONS
-from app.agents.diagnosis import Diagnosis, IncidentContext, parse_confidence, render_prompt
+from app.agents.diagnosis import Diagnosis, IncidentContext
 from app.agents.evidence import (
     MAX_LOG_LINES,
     EventEvidence,
@@ -302,54 +301,14 @@ class TestVictimDiagnoses:
             "escalate",
             "escalationReason",
             "guardrailNotes",
+            "source",
+            "model",
+            "promptVersion",
         }
         # Action parameters are passed through untouched (snake_case).
         assert as_json["proposedActions"][0]["parameters"]["memory_limit"] == "256Mi"
         assert as_json["escalate"] is False
         assert Diagnosis.model_validate(as_json).category == "oom"
-
-
-# ── Free-text helpers ─────────────────────────────────────────────────────────
-
-
-class TestParseConfidence:
-    @pytest.mark.parametrize(
-        ("text", "expected"),
-        [
-            ("Root cause found. Confidence: 0.85", 0.85),
-            ("confidence: 1.0", 1.0),
-            ("Confidence: 0", 0.0),
-            ("Confidence: .5", 0.5),
-            ("Confidence: 0.2 at first. Later: Confidence: 0.9", 0.9),
-        ],
-    )
-    def test_reads_the_last_valid_score(self, text: str, expected: float) -> None:
-        assert parse_confidence(text) == pytest.approx(expected)
-
-    @pytest.mark.parametrize(
-        "text",
-        ["", "no score here", "Confidence: high", "Confidence: 95", "Confidence: 1.5"],
-    )
-    def test_missing_or_out_of_range_is_zero(self, text: str) -> None:
-        """0.0 always forces human approval; a bad score is never rounded up."""
-        assert parse_confidence(text) == 0.0
-
-
-class TestRenderPrompt:
-    @pytest.mark.anyio
-    async def test_prompt_contains_the_evidence(self) -> None:
-        prompt = render_prompt(await _victim_context("memory-zombie"))
-
-        assert "Deployment: memory-zombie in namespace default" in prompt
-        assert "last termination=OOMKilled" in prompt
-        assert "OOMKilling x7" in prompt
-        assert "Loading catalogue into memory" in prompt
-
-    def test_prompt_says_when_pod_state_is_unknown(self) -> None:
-        context = IncidentContext(
-            pod_name="web", deployment_name="web", namespace="default", evidence=Evidence()
-        )
-        assert "Pod state: unknown" in render_prompt(context)
 
 
 # ── Hypothesis: a rule-based diagnosis is always safe to hand on ──────────────

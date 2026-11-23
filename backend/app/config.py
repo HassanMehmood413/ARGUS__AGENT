@@ -94,6 +94,13 @@ class Settings(BaseSettings):
     other, and only over https.
     """
 
+    llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
+    """Longest a single LLM call may take."""
+
+    llm_max_output_tokens: int = Field(default=1200, ge=100, le=4000)
+    """Most tokens the LLM may write in one answer: enough for a structured
+    diagnosis, small enough to bound the cost of a call."""
+
     # ── Agent routing ─────────────────────────────────────────────────────────
 
     confidence_threshold: float = 0.8

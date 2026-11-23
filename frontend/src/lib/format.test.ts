@@ -4,6 +4,7 @@ import { makeIncident, oomEvidence } from "../test/fixtures";
 import type { Evidence } from "../types/incident";
 import {
   actionLabel,
+  diagnosisSource,
   formatBytes,
   formatConfidence,
   formatDuration,
@@ -69,6 +70,30 @@ describe("podStatus", () => {
   it("says so when no pod matched the alert", () => {
     const incident = makeIncident({ evidence: { ...oomEvidence, pod: null } });
     expect(podStatus(incident).label).toBe("Pod not found");
+  });
+});
+
+describe("diagnosisSource", () => {
+  const base = makeIncident().diagnosis!;
+
+  it("names the model and the prompt of an LLM diagnosis", () => {
+    const diagnosis = {
+      ...base,
+      source: "llm" as const,
+      model: "openai/gpt-4o-mini",
+      promptVersion: "diagnosis.v1",
+    };
+    expect(diagnosisSource(diagnosis)).toBe("openai/gpt-4o-mini (prompt diagnosis.v1)");
+  });
+
+  it("says when the rules stood in for the LLM", () => {
+    expect(diagnosisSource({ ...base, source: "fallback" })).toMatch(
+      /because the LLM was unavailable; any fix waits for approval/,
+    );
+  });
+
+  it("names the built-in rules", () => {
+    expect(diagnosisSource(base)).toBe("the built-in rules");
   });
 });
 

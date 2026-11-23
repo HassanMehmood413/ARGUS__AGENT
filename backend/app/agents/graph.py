@@ -183,8 +183,8 @@ def build_graph(
                       ``open_checkpointer``).  The caller is responsible for
                       keeping it alive for the duration of all graph
                       invocations.
-        clients:      The application's Kubernetes and metrics clients.  Built
-                      from *settings* when omitted.
+        clients:      The application's Kubernetes, metrics and LLM clients.
+                      Built from *settings* when omitted.
 
     Returns:
         A compiled LangGraph that accepts ``AgentState`` as input.
@@ -196,7 +196,7 @@ def build_graph(
         "collect_evidence",
         partial(collect_evidence, settings=settings, clients=resolved_clients),
     )
-    builder.add_node("analyze", partial(analyze, settings=settings))
+    builder.add_node("analyze", partial(analyze, settings=settings, clients=resolved_clients))
     builder.add_node("propose_fix", propose_fix)
     builder.add_node(APPROVAL_NODE, await_approval)
     builder.add_node(

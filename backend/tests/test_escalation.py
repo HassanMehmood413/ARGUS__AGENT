@@ -185,26 +185,18 @@ async def test_escalated_exactly_when_argus_did_nothing_and_nothing_is_healthy(
 class _EscalatingLLM(LLMProvider):
     """Diagnoses every incident as one Argus must not touch."""
 
-    async def analyze(self, prompt: str) -> str:  # pragma: no cover - never called
-        return ""
-
-    async def diagnose(self, context: IncidentContext) -> Diagnosis:
+    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
         return Diagnosis.model_validate(_diagnosis(escalate=True, escalation_reason=REASON))
 
 
 class _BrokenLLM(LLMProvider):
-    async def analyze(self, prompt: str) -> str:  # pragma: no cover - never called
-        return ""
-
-    async def diagnose(self, context: IncidentContext) -> Diagnosis:
+    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
         raise RuntimeError("the provider broke")
 
 
 @pytest.fixture()
-def escalating_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "app.agents.nodes.analyze.get_llm_provider", lambda settings: _EscalatingLLM()
-    )
+def escalating_llm(use_llm: Callable[[LLMProvider], None]) -> None:
+    use_llm(_EscalatingLLM())
 
 
 def _summon(client: TestClient) -> dict[str, Any]:
@@ -289,7 +281,7 @@ class TestThroughTheApplication:
         assert len(client.get("/api/v1/incidents").json()) == 1
 
     def test_a_wrong_answer_that_restarts_crash_wraith_is_overruled(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, use_llm: Callable[[LLMProvider], None]
     ) -> None:
         """The LLM proposes a restart and a memory change, with full confidence.
         The evidence shows an app that exits by itself: the guardrails drop both,
@@ -304,11 +296,11 @@ class TestThroughTheApplication:
             )
         )
 
-        class _WrongLLM(_EscalatingLLM):
-            async def diagnose(self, context: IncidentContext) -> Diagnosis:
+        class _WrongLLM(LLMProvider):
+            async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
                 return wrong
 
-        monkeypatch.setattr("app.agents.nodes.analyze.get_llm_provider", lambda s: _WrongLLM())
+        use_llm(_WrongLLM())
         incident = _summon(client)
 
         assert incident["status"] == "escalated"
@@ -324,11 +316,9 @@ class TestThroughTheApplication:
         assert "would restart_deployment" not in incident["report"]
 
     def test_a_run_that_breaks_is_still_failed(
-        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+        self, client: TestClient, use_llm: Callable[[LLMProvider], None]
     ) -> None:
-        monkeypatch.setattr(
-            "app.agents.nodes.analyze.get_llm_provider", lambda settings: _BrokenLLM()
-        )
+        use_llm(_BrokenLLM())
         incident = _summon(client)
         events = client.get(f"/api/v1/incidents/{incident['id']}/events").json()
 

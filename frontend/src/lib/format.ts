@@ -5,7 +5,14 @@
  * state is ever shown by an emoji or a colour alone.
  */
 
-import type { Incident, IncidentStatus, Risk, Scenario, Severity } from "../types/incident";
+import type {
+  Diagnosis,
+  Incident,
+  IncidentStatus,
+  Risk,
+  Scenario,
+  Severity,
+} from "../types/incident";
 
 export const STATUS_LABEL: Record<IncidentStatus, string> = {
   pending: "Waiting to start",
@@ -137,6 +144,18 @@ export function formatMillicores(value: number | null): string {
 /** Restarts per minute: `0.22` → `0.2 per minute`. */
 export function formatRestartRate(value: number | null): string {
   return value === null ? "—" : `${value.toFixed(1)} per minute`;
+}
+
+/** Who produced a diagnosis, in words. */
+export function diagnosisSource(diagnosis: Diagnosis): string {
+  switch (diagnosis.source) {
+    case "llm":
+      return `${diagnosis.model ?? "the LLM"} (prompt ${diagnosis.promptVersion ?? "unknown"})`;
+    case "fallback":
+      return "the built-in rules, because the LLM was unavailable; any fix waits for approval";
+    default:
+      return "the built-in rules";
+  }
 }
 
 /** The app an incident is about. */

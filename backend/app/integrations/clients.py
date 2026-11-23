@@ -1,10 +1,14 @@
-"""Builds the clients Argus uses to look at a cluster.
+"""Builds the clients Argus uses: the cluster, its metrics, and the LLM.
 
-``KUBERNETES_MODE`` decides both at once:
+``KUBERNETES_MODE`` decides the first two at once:
 
 - ``fake`` (default): ``FakeKubernetesClient`` and ``FakeMetricsClient``.
   Built-in demo data, no network, no cluster.
 - ``real``: ``RealKubernetesClient`` and ``PrometheusClient``.
+
+``LLM_PROVIDER`` decides the third: ``FakeLLM`` (default, the pattern rules,
+no network) or ``OpenAIProvider``.  Building it checks the key against the
+endpoint, so a bad key stops the application at startup.
 
 The application builds one ``Clients`` object at startup and hands it to every
 agent run, next to the ``Settings`` object it was built from.  Code below the
@@ -13,20 +17,24 @@ entry points uses the clients it is given and never builds its own.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.config import Settings
 from app.integrations.kubernetes import KubernetesClient
 from app.integrations.kubernetes_fake import FakeKubernetesClient
+from app.integrations.llm import FakeLLM, LLMProvider, get_llm_provider
 from app.integrations.prometheus import FakeMetricsClient, MetricsClient, PrometheusClient
 
 
 @dataclass(frozen=True)
 class Clients:
-    """The cluster-facing clients of one application instance."""
+    """The clients of one application instance."""
 
     kubernetes: KubernetesClient
     metrics: MetricsClient
+    llm: LLMProvider = field(default_factory=FakeLLM)
+    """``build_clients`` always sets it from the settings; the default keeps a
+    hand-built ``Clients`` (in tests) offline."""
 
 
 def get_kubernetes_client(settings: Settings) -> KubernetesClient:
@@ -51,8 +59,9 @@ def get_metrics_client(settings: Settings) -> MetricsClient:
 
 
 def build_clients(settings: Settings) -> Clients:
-    """Build both clients for *settings*."""
+    """Build every client for *settings*."""
     return Clients(
         kubernetes=get_kubernetes_client(settings),
         metrics=get_metrics_client(settings),
+        llm=get_llm_provider(settings),
     )

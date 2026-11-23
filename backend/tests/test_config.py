@@ -241,6 +241,33 @@ class TestOpenAIBaseUrl:
         assert Settings(openai_base_url="   ").openai_base_url == ""
 
 
+class TestLLMCallLimits:
+    """LLM_TIMEOUT_SECONDS and LLM_MAX_OUTPUT_TOKENS (Phase 3)."""
+
+    def test_defaults(self) -> None:
+        s = Settings()
+        assert (s.llm_timeout_seconds, s.llm_max_output_tokens) == (30, 1200)
+
+    def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "45")
+        monkeypatch.setenv("LLM_MAX_OUTPUT_TOKENS", "2000")
+        s = Settings()
+        assert (s.llm_timeout_seconds, s.llm_max_output_tokens) == (45, 2000)
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"llm_timeout_seconds": 0},
+            {"llm_timeout_seconds": 121},
+            {"llm_max_output_tokens": 99},
+            {"llm_max_output_tokens": 4001},
+        ],
+    )
+    def test_out_of_range_is_rejected(self, values: dict[str, int]) -> None:
+        with pytest.raises(ValueError):
+            Settings(**values)
+
+
 class TestFixBounds:
     """MAX_MEMORY_LIMIT, MIN_REPLICAS, MAX_REPLICAS: what one fix may set (Phase 3)."""
 

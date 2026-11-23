@@ -26,6 +26,7 @@ temporary file that is deleted after each test.  The module-level
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Callable, Generator
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from app.actions.registry import ACTIONS
 from app.agents.state import AgentState, ProposedAction
 from app.api.stream import AgentEvent, broadcaster
 from app.config import Settings
+from app.integrations.llm import LLMProvider
 
 # ── Working-directory isolation ───────────────────────────────────────────────
 
@@ -205,6 +207,21 @@ def medium_risk_proposal(monkeypatch: pytest.MonkeyPatch) -> None:
 
     # build_graph() looks the node up in its own module at call time.
     monkeypatch.setattr("app.agents.graph.propose_fix", _propose_rollback)
+
+
+@pytest.fixture()
+def use_llm(client: TestClient) -> Callable[[LLMProvider], None]:
+    """Make the running application diagnose with the given provider.
+
+    The application builds its clients once at startup; this swaps the LLM in
+    them, exactly where a real provider would sit.
+    """
+
+    def _use(provider: LLMProvider) -> None:
+        state = client.app.state  # type: ignore[attr-defined]
+        state.clients = dataclasses.replace(state.clients, llm=provider)
+
+    return _use
 
 
 @pytest.fixture()

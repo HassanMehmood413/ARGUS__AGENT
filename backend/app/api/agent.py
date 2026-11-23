@@ -339,6 +339,7 @@ async def _on_node_finished(
                 "category": diagnosis.get("category", "unknown"),
                 "root_cause": diagnosis.get("root_cause", ""),
                 "escalate": bool(diagnosis.get("escalate", False)),
+                "source": diagnosis.get("source", "rules"),
             },
         )
 

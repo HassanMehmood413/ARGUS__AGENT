@@ -133,6 +133,12 @@ export interface Diagnosis {
   escalationReason: string;
   /** What the guardrails dropped or changed in the diagnosis, and why. */
   guardrailNotes: string[];
+  /** Who diagnosed: the LLM, the built-in rules, or the rules because the LLM failed. */
+  source: "llm" | "rules" | "fallback";
+  /** The LLM model that answered; null for the rules. */
+  model: string | null;
+  /** The prompt template the LLM was asked with; null for the rules. */
+  promptVersion: string | null;
 }
 
 export interface Incident {

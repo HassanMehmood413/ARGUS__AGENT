@@ -35,6 +35,7 @@ No real LLM or Kubernetes calls are made.
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -48,6 +49,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
 from app.actions.registry import ACTIONS, ApprovalRequiredError
+from app.agents.diagnosis import Diagnosis, IncidentContext
 from app.agents.graph import (
     build_graph,
     open_checkpointer,
@@ -60,6 +62,7 @@ from app.agents.nodes.summarize import summarize
 from app.agents.state import AgentState, ProposedAction
 from app.config import Settings
 from app.db.models import Severity
+from app.integrations.clients import build_clients
 from app.integrations.kubernetes import NamespaceNotWatchedError
 from app.integrations.llm import LLMProvider
 
@@ -810,19 +813,19 @@ class TestApprovalPath:
 
     @pytest.mark.anyio
     async def test_low_confidence_pauses_even_for_a_low_risk_fix(
-        self, tmp_settings: Settings, monkeypatch: pytest.MonkeyPatch
+        self, tmp_settings: Settings
     ) -> None:
         class _UnsureLLM(LLMProvider):
-            async def analyze(self, prompt: str) -> str:
-                return "Could be a config problem. Confidence: 0.4"
+            """Agrees with the rules, but is not sure."""
 
-        monkeypatch.setattr(
-            "app.agents.nodes.analyze.get_llm_provider", lambda settings: _UnsureLLM()
-        )
+            async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+                return hint.model_copy(update={"confidence": 0.4, "source": "llm"})
+
+        clients = dataclasses.replace(build_clients(tmp_settings), llm=_UnsureLLM())
         incident_id = str(uuid.uuid4())
         config = _config(incident_id)
         async with open_checkpointer(tmp_settings) as cp:
-            graph = build_graph(tmp_settings, cp)
+            graph = build_graph(tmp_settings, cp, clients)
             visited = await _run(graph, _initial_state(incident_id), config)
             snapshot = await graph.aget_state(config)
 

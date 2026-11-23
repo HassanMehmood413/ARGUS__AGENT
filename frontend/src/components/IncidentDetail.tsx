@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { ApiError, getIncident, getIncidentEvents } from "../api/client";
 import {
   actionLabel,
+  diagnosisSource,
   formatConfidence,
   formatDuration,
   formatMemoryUse,
@@ -172,7 +173,8 @@ export function IncidentDetail() {
             {diagnosis.reasoning && <p>{diagnosis.reasoning}</p>}
             <p className="text-sm text-fog">
               Category: {diagnosis.category} · Confidence:{" "}
-              {formatConfidence(diagnosis.confidence)}
+              {formatConfidence(diagnosis.confidence)} · Diagnosed by{" "}
+              {diagnosisSource(diagnosis)}
             </p>
             {diagnosis.evidenceRefs.length > 0 && (
               <div>

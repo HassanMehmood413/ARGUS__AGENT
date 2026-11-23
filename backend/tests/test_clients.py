@@ -1,4 +1,5 @@
-"""Tests for app.integrations.clients: which clients KUBERNETES_MODE selects."""
+"""Tests for app.integrations.clients: which clients KUBERNETES_MODE and
+LLM_PROVIDER select."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from app.integrations.clients import (
 )
 from app.integrations.kubernetes_fake import FakeKubernetesClient
 from app.integrations.kubernetes_real import RealKubernetesClient
+from app.integrations.llm import FakeLLM, OpenAIProvider
 from app.integrations.prometheus import FakeMetricsClient, PrometheusClient
 
 
@@ -23,6 +25,27 @@ def test_default_clients_are_both_fake() -> None:
     assert isinstance(clients, Clients)
     assert isinstance(clients.kubernetes, FakeKubernetesClient)
     assert isinstance(clients.metrics, FakeMetricsClient)
+    assert isinstance(clients.llm, FakeLLM)
+
+
+def test_the_llm_is_built_once_with_the_other_clients() -> None:
+    settings = Settings(llm_provider="openai", openai_api_key="test-key-not-a-real-key")  # type: ignore[arg-type]
+    clients = build_clients(settings)
+    assert isinstance(clients.llm, OpenAIProvider)
+    assert clients.llm.model == settings.openai_model
+
+
+def test_a_bad_key_stops_the_clients_from_being_built() -> None:
+    settings = Settings(llm_provider="openai", openai_api_key="sk-or-not-a-real-key")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="holds an OpenRouter key"):
+        build_clients(settings)
+
+
+def test_a_hand_built_clients_object_stays_offline() -> None:
+    clients = Clients(
+        kubernetes=FakeKubernetesClient(Settings()), metrics=FakeMetricsClient(Settings())
+    )
+    assert isinstance(clients.llm, FakeLLM)
 
 
 def test_real_mode_selects_both_real_clients(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -153,6 +153,8 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `OPENAI_API_KEY` | — | Required only when `LLM_PROVIDER=openai`. The backend refuses to start without it |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model name. With OpenRouter it carries the vendor: `openai/gpt-4o-mini` |
 | `OPENAI_BASE_URL` | — | Where the key is sent. Empty means OpenAI's own API; for OpenRouter `https://openrouter.ai/api/v1`. Must be `https`. The key goes there and nowhere else: the backend refuses to start if the key and the address do not belong together |
+| `LLM_TIMEOUT_SECONDS` | `30` | Longest one LLM call may take, in seconds (1–120) |
+| `LLM_MAX_OUTPUT_TOKENS` | `1200` | Most tokens one LLM answer may have (100–4000); enough for a structured diagnosis, small enough to bound the cost |
 | `KUBERNETES_MODE` | `fake` | Where cluster data comes from: `fake` (built-in demo apps, no cluster needed) or `real` (read the cluster and Prometheus) |
 | `KUBERNETES_CONTEXT` | — | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
 | `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |

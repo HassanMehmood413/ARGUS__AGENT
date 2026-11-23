@@ -1,40 +1,50 @@
-"""Tests for app.integrations.llm.
+"""Tests for app.integrations.llm (Phase 3: structured output).
 
 Covers:
-- FakeLLM.analyze() returns a non-empty string.
-- FakeLLM.analyze() is deterministic (same input → same output).
-- FakeLLM.analyze() makes no network call (confirmed by no httpx/openai import side-effects).
-- FakeLLM never raises.
-- get_llm_provider(settings) returns FakeLLM when llm_provider='fake'.
-- get_llm_provider(settings) raises ValueError when llm_provider='openai'
-  and OPENAI_API_KEY is not set.
-- OpenAIProvider raises ValueError at construction time (not at analyze()) when
-  the API key is missing.
-- get_llm_provider raises ValueError for an unknown provider name (defensive).
-- get_llm_provider(settings) returns OpenAIProvider when a key is configured.
-- OpenAIProvider.analyze() sends the prompt and configured model to the chat
-  completions API and returns the reply text (API client replaced by a stub).
+- FakeLLM returns the hint of the pattern rules and needs no key.
+- get_llm_provider picks the provider the settings name.
+- OpenAIProvider through the real OpenAI SDK, on a mock transport of the HTTP
+  library the SDK is built on (httpx2).  Nothing reaches the network.
+  - The request: the configured endpoint; the key only as the bearer
+    credential; the model; temperature 0; the output limit; a strict JSON
+    schema with no risk and no target field; the two messages of the prompt
+    template, with the cluster's text fenced; no header naming the project.
+  - A valid answer becomes a Diagnosis with source "llm", the model and the
+    prompt version.
+  - Every failure becomes an LLMUnavailableError with a kind and the HTTP
+    status, never the provider's text (which can quote the key), and the SDK
+    makes exactly one request (its retries are off).
+- from_llm: only the parameters the LLM filled in; a confidence outside 0..1
+  counts as 0.
+- The key is checked against the endpoint before any client exists, and a bad
+  configuration stops the application.
 
-No test uses a real API key or makes a network call: constructing the OpenAI
-client is offline, and the client is swapped for a stub before analyze() runs.
-These tests do not touch the database.
+No test uses a real API key or opens a connection.  These tests do not touch
+the database, except the startup tests.
 """
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import json
+import math
+from collections.abc import Callable
 from typing import Any
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
-from app.agents.diagnosis import IncidentContext
+from app.agents.diagnosis import IncidentContext, LLMAction, LLMDiagnosis, from_llm
 from app.agents.evidence import ContainerEvidence, DeploymentEvidence, Evidence, PodEvidence
+from app.agents.patterns import diagnose_from_patterns
+from app.agents.prompt import DATA_OPEN, PROMPT_VERSION
 from app.config import Settings
 from app.integrations.llm import (
+    LLM_FAILURE_KINDS,
     FakeLLM,
     LLMProvider,
+    LLMUnavailableError,
     OpenAIProvider,
     get_llm_provider,
     validate_llm_settings,
@@ -42,259 +52,10 @@ from app.integrations.llm import (
 from app.main import create_app
 
 FAKE_KEY = "test-key-not-a-real-key"
-
-
-class _StubCompletions:
-    """Stands in for `client.chat.completions`; records calls, returns canned text."""
-
-    def __init__(self, content: str | None) -> None:
-        self._content = content
-        self.calls: list[dict[str, Any]] = []
-
-    async def create(self, **kwargs: Any) -> SimpleNamespace:
-        self.calls.append(kwargs)
-        message = SimpleNamespace(content=self._content)
-        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
-
-
-def _openai_provider_with_stub(content: str | None) -> tuple[OpenAIProvider, _StubCompletions]:
-    settings = Settings(
-        llm_provider="openai",
-        openai_api_key=FAKE_KEY,  # type: ignore[arg-type]
-        openai_model="test-model",
-    )
-    provider = OpenAIProvider(settings)
-    stub = _StubCompletions(content)
-    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=stub))  # type: ignore[assignment]
-    return provider, stub
-
-
-class TestFakeLLM:
-    @pytest.mark.anyio
-    async def test_returns_non_empty_string(self) -> None:
-        llm = FakeLLM()
-        result = await llm.analyze("pod crash-wraith is crash-looping")
-        assert isinstance(result, str)
-        assert len(result) > 0
-
-    @pytest.mark.anyio
-    async def test_is_deterministic(self) -> None:
-        llm = FakeLLM()
-        r1 = await llm.analyze("some prompt")
-        r2 = await llm.analyze("some prompt")
-        assert r1 == r2
-
-    @pytest.mark.anyio
-    async def test_different_inputs_same_output(self) -> None:
-        """FakeLLM ignores the prompt — always returns the canned response."""
-        llm = FakeLLM()
-        r1 = await llm.analyze("prompt A")
-        r2 = await llm.analyze("prompt B")
-        assert r1 == r2
-
-    @pytest.mark.anyio
-    async def test_response_mentions_the_victim(self) -> None:
-        llm = FakeLLM()
-        result = await llm.analyze("anything")
-        assert "crash-wraith" in result
-
-    @pytest.mark.anyio
-    async def test_response_mentions_recommended_action(self) -> None:
-        llm = FakeLLM()
-        result = await llm.analyze("anything")
-        assert "restart_deployment" in result
-
-    @pytest.mark.anyio
-    async def test_response_mentions_confidence(self) -> None:
-        llm = FakeLLM()
-        result = await llm.analyze("anything")
-        assert "Confidence" in result
-
-    @pytest.mark.anyio
-    async def test_never_raises(self) -> None:
-        llm = FakeLLM()
-        # Empty prompt, very long prompt — neither should raise.
-        await llm.analyze("")
-        await llm.analyze("x" * 10_000)
-
-    def test_is_llm_provider_subclass(self) -> None:
-        assert issubclass(FakeLLM, LLMProvider)
-        assert isinstance(FakeLLM(), LLMProvider)
-
-
-def _context(evidence: Evidence, deployment: str = "web") -> IncidentContext:
-    return IncidentContext(
-        pod_name=deployment, deployment_name=deployment, namespace="default", evidence=evidence
-    )
-
-
-def _oom_evidence() -> Evidence:
-    return Evidence(
-        pod=PodEvidence(
-            name="web-1",
-            namespace="default",
-            phase="CrashLoopBackOff",
-            restart_count=4,
-            image="web:1.0",
-            node="node-1",
-            last_termination_reason="OOMKilled",
-            container="app",
-        ),
-        # Without the Deployment's current limit there would be no safe memory fix.
-        deployment=DeploymentEvidence(
-            name="web",
-            revision=1,
-            replicas=1,
-            ready_replicas=0,
-            updated_replicas=1,
-            containers=[ContainerEvidence(name="app", image="web:1.0", memory_limit="64Mi")],
-        ),
-        logs="allocating",
-    )
-
-
-class TestFakeLLMDiagnose:
-    @pytest.mark.anyio
-    async def test_diagnosis_follows_the_evidence(self) -> None:
-        """FakeLLM is deterministic, but not blind: each scenario gets its own fix."""
-        diagnosis = await FakeLLM().diagnose(_context(_oom_evidence()))
-
-        assert diagnosis.category == "oom"
-        assert diagnosis.confidence == 1.0
-        assert [fix.type for fix in diagnosis.proposed_actions] == ["set_memory_limit"]
-        assert "last termination reason: OOMKilled" in diagnosis.evidence_refs
-
-    @pytest.mark.anyio
-    async def test_same_evidence_same_diagnosis(self) -> None:
-        llm = FakeLLM()
-        first = await llm.diagnose(_context(_oom_evidence()))
-        second = await llm.diagnose(_context(_oom_evidence()))
-        assert first == second
-
-    @pytest.mark.anyio
-    async def test_unknown_evidence_gets_no_fix_and_zero_confidence(self) -> None:
-        diagnosis = await FakeLLM().diagnose(_context(Evidence()))
-        assert diagnosis.category == "unknown"
-        assert diagnosis.confidence == 0.0
-        assert diagnosis.proposed_actions == []
-
-
-class TestGetLLMProvider:
-    def test_fake_provider_returned_for_fake(self) -> None:
-        s = Settings(llm_provider="fake")
-        provider = get_llm_provider(s)
-        assert isinstance(provider, FakeLLM)
-
-    def test_openai_provider_raises_without_api_key(self) -> None:
-        s = Settings(llm_provider="openai", openai_api_key="")
-        with pytest.raises(ValueError, match="OPENAI_API_KEY"):
-            get_llm_provider(s)
-
-    def test_openai_provider_construction_raises_without_key(self) -> None:
-        """OpenAIProvider raises at __init__ time, not at analyze() time."""
-        s = Settings(llm_provider="openai", openai_api_key="")
-        with pytest.raises(ValueError, match="OPENAI_API_KEY"):
-            OpenAIProvider(s)
-
-    def test_unknown_provider_raises(self) -> None:
-        # Bypass the settings validator by patching the field directly.
-        s = Settings(llm_provider="fake")  # valid to construct
-        object.__setattr__(s, "llm_provider", "anthropic")  # force unknown value
-        with pytest.raises(ValueError, match="Unknown llm_provider"):
-            get_llm_provider(s)
-
-    def test_openai_provider_returned_when_key_is_set(self) -> None:
-        s = Settings(llm_provider="openai", openai_api_key=FAKE_KEY)  # type: ignore[arg-type]
-        provider = get_llm_provider(s)
-        assert isinstance(provider, OpenAIProvider)
-
-    def test_fake_provider_ignores_a_configured_key(self) -> None:
-        """LLM_PROVIDER=fake never builds the OpenAI provider, even with a key set."""
-        s = Settings(llm_provider="fake", openai_api_key=FAKE_KEY)  # type: ignore[arg-type]
-        assert isinstance(get_llm_provider(s), FakeLLM)
-
-
-class TestOpenAIProvider:
-    def test_is_llm_provider_subclass(self) -> None:
-        assert issubclass(OpenAIProvider, LLMProvider)
-
-    @pytest.mark.anyio
-    async def test_analyze_returns_reply_text(self) -> None:
-        provider, _ = _openai_provider_with_stub("root cause: missing env var")
-        assert await provider.analyze("pod logs here") == "root cause: missing env var"
-
-    @pytest.mark.anyio
-    async def test_analyze_sends_prompt_and_configured_model(self) -> None:
-        provider, stub = _openai_provider_with_stub("ok")
-        await provider.analyze("pod ghost-app-xyz is crash-looping")
-
-        assert len(stub.calls) == 1
-        call = stub.calls[0]
-        assert call["model"] == "test-model"
-        roles = [m["role"] for m in call["messages"]]
-        assert roles == ["system", "user"]
-        assert call["messages"][1]["content"] == "pod ghost-app-xyz is crash-looping"
-
-    @pytest.mark.anyio
-    async def test_system_prompt_lists_only_allowlisted_actions(self) -> None:
-        provider, stub = _openai_provider_with_stub("ok")
-        await provider.analyze("anything")
-
-        system_prompt = stub.calls[0]["messages"][0]["content"]
-        for action in (
-            "restart_deployment",
-            "rollback_deployment",
-            "scale_deployment",
-            "set_memory_limit",
-        ):
-            assert action in system_prompt
-        assert "delete" not in system_prompt.lower()
-
-    @pytest.mark.anyio
-    async def test_analyze_handles_empty_reply(self) -> None:
-        provider, _ = _openai_provider_with_stub(None)
-        assert await provider.analyze("anything") == ""
-
-    def test_api_key_never_logged_at_construction(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        with caplog.at_level("DEBUG"):
-            _openai_provider_with_stub("ok")
-        assert FAKE_KEY not in caplog.text
-
-    @pytest.mark.anyio
-    async def test_diagnose_combines_patterns_with_the_llm_reply(self) -> None:
-        """Free-text provider: category and actions from the rules, reasoning and
-        confidence from the model's reply."""
-        provider, stub = _openai_provider_with_stub("It runs out of memory. Confidence: 0.7")
-        diagnosis = await provider.diagnose(_context(_oom_evidence()))
-
-        assert diagnosis.category == "oom"
-        assert [fix.type for fix in diagnosis.proposed_actions] == ["set_memory_limit"]
-        assert diagnosis.reasoning == "It runs out of memory. Confidence: 0.7"
-        assert diagnosis.confidence == pytest.approx(0.7)
-        # The evidence was sent to the model.
-        assert "last termination=OOMKilled" in stub.calls[0]["messages"][1]["content"]
-
-    @pytest.mark.anyio
-    async def test_reply_without_confidence_forces_approval(self) -> None:
-        provider, _ = _openai_provider_with_stub("Probably memory.")
-        diagnosis = await provider.diagnose(_context(_oom_evidence()))
-        assert diagnosis.confidence == 0.0
-
-    @pytest.mark.anyio
-    async def test_empty_reply_keeps_the_rule_based_reasoning(self) -> None:
-        provider, _ = _openai_provider_with_stub(None)
-        diagnosis = await provider.diagnose(_context(_oom_evidence()))
-        assert "OOMKilled" in diagnosis.reasoning
-        assert diagnosis.confidence == 0.0
-
-
-# ── Which endpoint the key is sent to ─────────────────────────────────────────
-
-# Shaped like an OpenRouter key (the prefix is what matters), obviously not one.
 OPENROUTER_STYLE_KEY = "sk-or-not-a-real-key"
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+
+Handler = Callable[[httpx2.Request], httpx2.Response]
 
 
 def _openai_settings(**overrides: Any) -> Settings:
@@ -309,6 +70,433 @@ def _openai_settings(**overrides: Any) -> Settings:
 
 def _host(provider: OpenAIProvider) -> str:
     return str(provider._client.base_url.host)
+
+
+def _context() -> IncidentContext:
+    """memory-zombie, as collect_evidence reports it."""
+    evidence = Evidence(
+        pod=PodEvidence(
+            name="memory-zombie-6b474476c4-m7xqz",
+            namespace="crypt",
+            phase="Running",
+            status="CrashLoopBackOff",
+            restart_count=7,
+            image="memory-zombie:1.0",
+            node="node-1",
+            container="app",
+            last_termination_reason="OOMKilled",
+            last_exit_code=137,
+        ),
+        deployment=DeploymentEvidence(
+            name="memory-zombie",
+            revision=1,
+            replicas=1,
+            ready_replicas=0,
+            updated_replicas=1,
+            containers=[
+                ContainerEvidence(name="app", image="memory-zombie:1.0", memory_limit="64Mi")
+            ],
+        ),
+        logs="Loading catalogue into memory (127Mi)\n",
+    )
+    return IncidentContext(
+        pod_name="memory-zombie",
+        deployment_name="memory-zombie",
+        namespace="crypt",
+        evidence=evidence,
+    )
+
+
+VALID_ANSWER: dict[str, Any] = {
+    "root_cause": "memory-zombie is killed for using more memory than its limit.",
+    "category": "oom",
+    "confidence": 0.92,
+    "reasoning": "The last termination reason is OOMKilled with exit code 137.",
+    "evidence_refs": ["last termination reason: OOMKilled"],
+    "proposed_actions": [
+        {
+            "type": "set_memory_limit",
+            "reason": "Doubles the limit so the catalogue fits.",
+            "container": "app",
+            "memory_limit": "128Mi",
+            "replicas": None,
+            "revision": None,
+        }
+    ],
+    "escalate": False,
+    "escalation_reason": "",
+}
+
+
+def _completion(
+    content: str | None, *, finish_reason: str = "stop", refusal: str | None = None
+) -> dict[str, Any]:
+    return {
+        "id": "gen-1",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "test-model",
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": finish_reason,
+                "message": {"role": "assistant", "content": content, "refusal": refusal},
+            }
+        ],
+        "usage": {"prompt_tokens": 900, "completion_tokens": 120, "total_tokens": 1020},
+    }
+
+
+def _answering(body: dict[str, Any], status: int = 200) -> tuple[Handler, list[httpx2.Request]]:
+    requests: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(status, json=body)
+
+    return handler, requests
+
+
+def _provider(handler: Handler, **overrides: Any) -> OpenAIProvider:
+    http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
+    return OpenAIProvider(_openai_settings(**overrides), http_client=http_client)
+
+
+async def _diagnose(provider: OpenAIProvider) -> Any:
+    context = _context()
+    return await provider.diagnose(context, diagnose_from_patterns(context))
+
+
+# ── FakeLLM ───────────────────────────────────────────────────────────────────
+
+
+class TestFakeLLM:
+    @pytest.mark.anyio
+    async def test_returns_the_hint_of_the_rules(self) -> None:
+        context = _context()
+        hint = diagnose_from_patterns(context)
+        diagnosis = await FakeLLM().diagnose(context, hint)
+
+        assert diagnosis.category == "oom"
+        assert [fix.type for fix in diagnosis.proposed_actions] == ["set_memory_limit"]
+        assert diagnosis.source == "rules"
+        assert (diagnosis.model, diagnosis.prompt_version) == (None, None)
+        assert diagnosis.model_dump(exclude={"source"}) == hint.model_dump(exclude={"source"})
+
+    def test_is_a_provider_named_rules(self) -> None:
+        assert isinstance(FakeLLM(), LLMProvider)
+        assert FakeLLM().model == "rules"
+
+
+class TestGetLLMProvider:
+    def test_fake_provider_returned_for_fake(self) -> None:
+        assert isinstance(get_llm_provider(Settings(llm_provider="fake")), FakeLLM)
+
+    def test_openai_provider_raises_without_api_key(self) -> None:
+        with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+            get_llm_provider(Settings(llm_provider="openai", openai_api_key=""))  # type: ignore[arg-type]
+
+    def test_openai_provider_construction_raises_without_key(self) -> None:
+        """At construction, not at the first incident."""
+        with pytest.raises(ValueError, match="OPENAI_API_KEY"):
+            OpenAIProvider(Settings(llm_provider="openai", openai_api_key=""))  # type: ignore[arg-type]
+
+    def test_unknown_provider_raises(self) -> None:
+        s = Settings(llm_provider="fake")
+        object.__setattr__(s, "llm_provider", "anthropic")  # past the validator
+        with pytest.raises(ValueError, match="Unknown llm_provider"):
+            get_llm_provider(s)
+
+    def test_openai_provider_returned_when_key_is_set(self) -> None:
+        provider = get_llm_provider(_openai_settings())
+        assert isinstance(provider, OpenAIProvider)
+        assert provider.model == "test-model"
+
+    def test_fake_provider_ignores_a_configured_key(self) -> None:
+        s = Settings(llm_provider="fake", openai_api_key=FAKE_KEY)  # type: ignore[arg-type]
+        assert isinstance(get_llm_provider(s), FakeLLM)
+
+
+# ── The request ───────────────────────────────────────────────────────────────
+
+
+class TestRequest:
+    @pytest.mark.anyio
+    async def test_what_is_sent(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        await _diagnose(_provider(handler))
+
+        (request,) = requests
+        body = json.loads(request.content)
+        assert request.method == "POST"
+        assert request.url.path == "/v1/chat/completions"
+        assert body["model"] == "test-model"
+        assert body["temperature"] == 0
+        assert body["max_completion_tokens"] == 1200
+        system, user = body["messages"]
+        assert system["role"] == "system" and system["content"].startswith("You are Argus")
+        assert user["role"] == "user" and user["content"].startswith(
+            "Incident: Deployment memory-zombie in namespace crypt."
+        )
+        assert f"{DATA_OPEN} " in user["content"]
+        assert "Loading catalogue into memory (127Mi)" in user["content"]
+
+    @pytest.mark.anyio
+    async def test_the_schema_is_strict_and_has_no_risk_and_no_target(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        await _diagnose(_provider(handler))
+
+        response_format = json.loads(requests[0].content)["response_format"]
+        assert response_format["type"] == "json_schema"
+        schema = response_format["json_schema"]
+        assert schema["strict"] is True
+        text = json.dumps(schema["schema"])
+        for forbidden in ("risk", "namespace", "deployment_name", "target"):
+            assert f'"{forbidden}"' not in text
+        action = schema["schema"]["$defs"]["LLMAction"]
+        assert action["additionalProperties"] is False
+        assert set(action["properties"]) == {
+            "type",
+            "reason",
+            "container",
+            "memory_limit",
+            "replicas",
+            "revision",
+        }
+
+    @pytest.mark.anyio
+    async def test_the_key_is_only_the_bearer_credential(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        await _diagnose(_provider(handler))
+
+        (request,) = requests
+        assert request.headers["authorization"] == f"Bearer {FAKE_KEY}"
+        others = {k: v for k, v in request.headers.items() if k.lower() != "authorization"}
+        assert FAKE_KEY not in json.dumps(others)
+        assert FAKE_KEY.encode() not in request.content
+
+    @pytest.mark.anyio
+    async def test_no_header_names_the_project(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        await _diagnose(_provider(handler))
+
+        headers = {k.lower(): v.lower() for k, v in requests[0].headers.items()}
+        assert "http-referer" not in headers and "x-title" not in headers
+        assert "openai-organization" not in headers and "openai-project" not in headers
+        for word in ("argus", "kiroween", "kiro"):
+            assert word not in json.dumps(headers)
+
+    @pytest.mark.anyio
+    async def test_a_new_marker_for_every_request(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        provider = _provider(handler)
+        await _diagnose(provider)
+        await _diagnose(provider)
+
+        markers = [
+            json.loads(r.content)["messages"][1]["content"].split(f"{DATA_OPEN} ")[1][:16]
+            for r in requests
+        ]
+        assert markers[0] != markers[1]
+
+    def test_the_sdk_does_not_retry_on_its_own(self) -> None:
+        assert _provider(_answering({})[0])._client.max_retries == 0
+
+
+# ── The answer ────────────────────────────────────────────────────────────────
+
+
+class TestAnswer:
+    @pytest.mark.anyio
+    async def test_a_valid_answer_becomes_a_diagnosis_from_the_llm(self) -> None:
+        diagnosis = await _diagnose(_provider(_answering(_completion(json.dumps(VALID_ANSWER)))[0]))
+
+        assert diagnosis.source == "llm"
+        assert diagnosis.model == "test-model"
+        assert diagnosis.prompt_version == PROMPT_VERSION
+        assert diagnosis.category == "oom"
+        assert diagnosis.confidence == pytest.approx(0.92)
+        (fix,) = diagnosis.proposed_actions
+        assert (fix.type, fix.parameters) == (
+            "set_memory_limit",
+            {"container": "app", "memory_limit": "128Mi"},
+        )
+        assert diagnosis.guardrail_notes == []
+
+    @pytest.mark.anyio
+    async def test_the_model_name_is_sent_and_recorded_as_configured(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        provider = _provider(
+            handler,
+            openai_api_key=OPENROUTER_STYLE_KEY,
+            openai_base_url=OPENROUTER_URL,
+            openai_model="openai/gpt-4o-mini",
+        )
+        diagnosis = await _diagnose(provider)
+
+        assert requests[0].url.host == "openrouter.ai"
+        assert json.loads(requests[0].content)["model"] == "openai/gpt-4o-mini"
+        assert diagnosis.model == "openai/gpt-4o-mini"
+
+
+# ── Failures ──────────────────────────────────────────────────────────────────
+
+LEAKY_ERROR = {"error": {"message": f"Incorrect API key provided: {FAKE_KEY[:8]}****. Sorry."}}
+
+
+class TestFailures:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("status", "kind"),
+        [
+            (400, "invalid_request"),
+            (401, "auth"),
+            (403, "auth"),
+            (404, "invalid_request"),
+            (422, "invalid_request"),
+            (429, "rate_limit"),
+            (500, "server_error"),
+            (502, "server_error"),
+            (503, "server_error"),
+        ],
+    )
+    async def test_http_errors_become_a_kind_and_a_status(
+        self, status: int, kind: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        handler, requests = _answering(LEAKY_ERROR, status=status)
+        with caplog.at_level("DEBUG"), pytest.raises(LLMUnavailableError) as raised:
+            await _diagnose(_provider(handler))
+
+        assert (raised.value.kind, raised.value.status) == (kind, status)
+        assert len(requests) == 1, "the SDK must not retry by itself"
+        # The provider's text can quote the key: it goes nowhere.
+        assert "Incorrect API key" not in str(raised.value)
+        assert "Incorrect API key" not in caplog.text
+        assert FAKE_KEY[:8] not in str(raised.value)
+        assert raised.value.__cause__ is None and raised.value.__suppress_context__
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("error", "kind"),
+        [
+            (httpx2.ReadTimeout("timed out"), "timeout"),
+            (httpx2.ConnectTimeout("timed out"), "timeout"),
+            (httpx2.ConnectError("connection refused"), "connection"),
+        ],
+    )
+    async def test_network_errors(self, error: Exception, kind: str) -> None:
+        calls = 0
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            nonlocal calls
+            calls += 1
+            raise error
+
+        with pytest.raises(LLMUnavailableError) as raised:
+            await _diagnose(_provider(handler))
+        assert raised.value.kind == kind
+        assert raised.value.status is None
+        assert calls == 1
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(
+        ("body", "kind"),
+        [
+            (_completion(None, refusal="I can't help with that."), "refusal"),
+            (_completion(json.dumps(VALID_ANSWER)[:200], finish_reason="length"), "truncated"),
+            (_completion(None, finish_reason="content_filter"), "refusal"),
+            (_completion("not json at all"), "invalid_output"),
+            (_completion(json.dumps({"root_cause": "x"})), "invalid_output"),
+            (_completion(json.dumps({**VALID_ANSWER, "risk": "low"})), "invalid_output"),
+            (_completion(json.dumps({**VALID_ANSWER, "category": "fire"})), "invalid_output"),
+            (_completion(json.dumps({**VALID_ANSWER, "confidence": "high"})), "invalid_output"),
+            (
+                {"id": "x", "object": "chat.completion", "created": 0, "model": "m", "choices": []},
+                "invalid_output",
+            ),
+        ],
+        ids=[
+            "refusal",
+            "cut-off",
+            "content-filter",
+            "not-json",
+            "missing-fields",
+            "extra-risk-field",
+            "unknown-category",
+            "confidence-as-text",
+            "no-choices",
+        ],
+    )
+    async def test_answers_that_cannot_be_used(self, body: dict[str, Any], kind: str) -> None:
+        handler, requests = _answering(body)
+        with pytest.raises(LLMUnavailableError) as raised:
+            await _diagnose(_provider(handler))
+        assert raised.value.kind == kind
+        assert len(requests) == 1
+
+    def test_an_unknown_kind_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="unknown LLM failure kind"):
+            LLMUnavailableError("oops")
+
+    def test_the_message_carries_the_kind_and_status_only(self) -> None:
+        assert (
+            str(LLMUnavailableError("auth", 401))
+            == "The LLM gave no usable answer: auth (HTTP 401)."
+        )
+        assert str(LLMUnavailableError("timeout")) == "The LLM gave no usable answer: timeout."
+        assert "budget" in LLM_FAILURE_KINDS
+
+
+# ── from_llm ──────────────────────────────────────────────────────────────────
+
+
+class TestFromLLM:
+    def test_only_the_parameters_the_llm_filled_in(self) -> None:
+        answer = LLMDiagnosis.model_validate(
+            {
+                **VALID_ANSWER,
+                "proposed_actions": [
+                    {
+                        "type": "scale_deployment",
+                        "reason": "r",
+                        "container": None,
+                        "memory_limit": None,
+                        "replicas": 3,
+                        "revision": None,
+                    },
+                    {
+                        "type": "restart_deployment",
+                        "reason": "r",
+                        "container": None,
+                        "memory_limit": None,
+                        "replicas": None,
+                        "revision": None,
+                    },
+                ],
+            }
+        )
+        diagnosis = from_llm(answer, "m", "diagnosis.v1")
+        assert [fix.parameters for fix in diagnosis.proposed_actions] == [{"replicas": 3}, {}]
+
+    @pytest.mark.parametrize("value", [1.5, -0.2, math.nan, math.inf])
+    def test_a_confidence_outside_zero_to_one_counts_as_zero(self, value: float) -> None:
+        answer = LLMDiagnosis.model_validate({**VALID_ANSWER, "confidence": value})
+        diagnosis = from_llm(answer, "m", "diagnosis.v1")
+        assert diagnosis.confidence == 0.0
+        assert diagnosis.guardrail_notes == [
+            "The confidence was outside 0 to 1, so it counts as 0."
+        ]
+
+    def test_the_answer_model_refuses_unknown_fields(self) -> None:
+        with pytest.raises(ValidationError):
+            LLMDiagnosis.model_validate({**VALID_ANSWER, "target": "kube-system"})
+        with pytest.raises(ValidationError):
+            LLMAction.model_validate(
+                {**VALID_ANSWER["proposed_actions"][0], "risk": "low", "namespace": "x"}
+            )
+
+
+# ── Endpoint ──────────────────────────────────────────────────────────────────
 
 
 class TestEndpoint:
@@ -332,45 +520,13 @@ class TestEndpoint:
         assert _host(OpenAIProvider(settings)) == "api.openai.com"
 
     @pytest.mark.anyio
-    async def test_request_and_key_go_to_the_configured_endpoint_only(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import httpx
-        import openai
-
-        requests: list[httpx.Request] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(request)
-            return httpx.Response(
-                200,
-                json={
-                    "id": "gen-1",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": "test-model",
-                    "choices": [
-                        {
-                            "index": 0,
-                            "finish_reason": "stop",
-                            "message": {"role": "assistant", "content": "ok"},
-                        }
-                    ],
-                },
-            )
-
-        real_client = openai.AsyncOpenAI
-
-        def client_on_mock_transport(**kwargs: Any) -> Any:
-            http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-            return real_client(**kwargs, http_client=http_client)
-
-        monkeypatch.setattr(openai, "AsyncOpenAI", client_on_mock_transport)
-        provider = OpenAIProvider(
-            _openai_settings(openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL)
+    async def test_request_and_key_go_to_the_configured_endpoint_only(self) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        provider = _provider(
+            handler, openai_api_key=OPENROUTER_STYLE_KEY, openai_base_url=OPENROUTER_URL
         )
+        await _diagnose(provider)
 
-        assert await provider.analyze("hello") == "ok"
         (request,) = requests
         assert request.url.host == "openrouter.ai"
         assert request.url.path == "/api/v1/chat/completions"

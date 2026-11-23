@@ -1,23 +1,28 @@
 """Diagnosis: the structured result of analysing an incident.
 
-Whatever produces it — the rule-based patterns behind ``FakeLLM`` today, a real
-LLM with structured output in Phase 3 — the rest of the agent only ever sees a
-``Diagnosis``.  It is a *claim*, not an instruction:
+Whatever produces it (the LLM with structured output, the rule-based patterns
+behind ``FakeLLM``, or those patterns as the fallback when the LLM fails), the
+rest of the agent only ever sees a ``Diagnosis``.  It is a *claim*, not an
+instruction:
 
 - ``evidence_refs`` lists the observed signals the conclusion rests on, so a
   human can check it in seconds.
-- ``proposed_actions`` are suggestions.  ``propose_fix`` drops any type that is
-  not allowlisted, takes the risk from the ACTIONS registry, and always targets
-  the incident's own Deployment and namespace, whatever the parameters say.
+- ``proposed_actions`` are suggestions.  The guardrails bound or drop them,
+  and ``propose_fix`` takes the risk from the ACTIONS registry and always
+  targets the incident's own Deployment and namespace.
+
+``LLMDiagnosis`` and ``LLMAction`` are the shape the LLM must answer in.  They
+have no risk field and no target field, every action parameter is named, and
+an unknown field makes the answer invalid.
 """
 
 from __future__ import annotations
 
-import re
+import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.evidence import Evidence
 from app.schemas import CamelModel
@@ -28,6 +33,9 @@ NO_SAFE_FIX = "No safe automatic fix is known for this problem."
 Category = Literal[
     "crash_loop", "oom", "bad_release", "not_responding", "cpu_saturation", "healthy", "unknown"
 ]
+
+
+Source = Literal["llm", "rules", "fallback"]
 
 
 class ProposedFix(CamelModel):
@@ -71,6 +79,16 @@ class Diagnosis(CamelModel):
     guardrail_notes: list[str] = []
     """What the guardrails dropped or changed in this diagnosis, and why."""
 
+    source: Source = "rules"
+    """Who produced it: the LLM, the rules (``FakeLLM``), or the rules because
+    the LLM failed (``fallback``, never applied without a human)."""
+
+    model: str | None = None
+    """The LLM model that answered; None for the rules."""
+
+    prompt_version: str | None = None
+    """The prompt template the LLM was asked with; None for the rules."""
+
 
 @dataclass(frozen=True)
 class IncidentContext:
@@ -82,77 +100,78 @@ class IncidentContext:
     evidence: Evidence
 
 
-# ── Free-text helpers (providers without structured output) ───────────────────
-
-# Free-text providers are prompted to end with "Confidence: <0.0-1.0>".
-_CONFIDENCE_RE = re.compile(r"Confidence:\s*([0-9]*\.?[0-9]+)", re.IGNORECASE)
+# ── What the LLM must answer in ───────────────────────────────────────────────
 
 
-def parse_confidence(analysis: str) -> float:
-    """Extract the confidence score from the last ``Confidence: X`` in *analysis*.
+class LLMAction(BaseModel):
+    """One action as the LLM proposes it.
 
-    Returns 0.0 — which always forces human approval — when the marker is
-    missing or the value is outside [0, 1].  An out-of-range value such as
-    ``Confidence: 95`` is treated as unusable rather than rounded up to 1.0.
+    ``type`` is a plain string on purpose: an enumeration would let the schema
+    do the guardrails' job.  There is no risk and no target: the registry and
+    the incident decide those.
     """
-    matches = _CONFIDENCE_RE.findall(analysis)
-    if not matches:
-        return 0.0
-    value = float(matches[-1])
-    return value if 0.0 <= value <= 1.0 else 0.0
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: str
+    reason: str
+    container: str | None
+    memory_limit: str | None
+    replicas: int | None
+    revision: int | None
 
 
-def render_prompt(context: IncidentContext) -> str:
-    """Render the incident as a plain-text prompt for a free-text provider."""
-    evidence = context.evidence
-    pod = evidence.pod
-    pod_lines = (
-        "Pod state: unknown (no pod matched the alert target)."
-        if pod is None
-        else (
-            f"Pod state: status={pod.status or pod.phase}, phase={pod.phase}, "
-            f"restarts={pod.restart_count}, image={pod.image}, "
-            f"last termination={pod.last_termination_reason or 'n/a'}, "
-            f"exit code={pod.last_exit_code if pod.last_exit_code is not None else 'n/a'}."
-        )
-    )
-    deployment = evidence.deployment
-    deployment_lines = (
-        "Deployment state: unknown."
-        if deployment is None
-        else (
-            f"Deployment state: revision {deployment.revision}, "
-            f"{deployment.ready_replicas}/{deployment.replicas} replicas ready; containers: "
-            + ", ".join(
-                f"{c.name} (image {c.image}, memory limit {c.memory_limit or 'none'})"
-                for c in deployment.containers
+class LLMDiagnosis(BaseModel):
+    """The structured answer of the LLM.  Every field is required."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    root_cause: str
+    category: Category
+    confidence: float
+    reasoning: str
+    evidence_refs: list[str]
+    proposed_actions: list[LLMAction]
+    escalate: bool
+    escalation_reason: str
+
+
+_ACTION_PARAMETERS = ("container", "memory_limit", "replicas", "revision")
+
+
+def from_llm(answer: LLMDiagnosis, model: str, prompt_version: str) -> Diagnosis:
+    """The LLM's answer as a Diagnosis with ``source="llm"``.
+
+    Only parameters the LLM filled in are kept.  A confidence outside 0..1 (or
+    not a number) counts as 0, and the diagnosis says so.
+    """
+    notes: list[str] = []
+    confidence = answer.confidence
+    if not math.isfinite(confidence) or not 0.0 <= confidence <= 1.0:
+        notes.append("The confidence was outside 0 to 1, so it counts as 0.")
+        confidence = 0.0
+    return Diagnosis(
+        root_cause=answer.root_cause,
+        category=answer.category,
+        confidence=confidence,
+        reasoning=answer.reasoning,
+        evidence_refs=list(answer.evidence_refs),
+        proposed_actions=[
+            ProposedFix(
+                type=action.type,
+                parameters={
+                    name: value
+                    for name in _ACTION_PARAMETERS
+                    if (value := getattr(action, name)) is not None
+                },
+                reason=action.reason,
             )
-            + "."
-        )
-    )
-    metrics = evidence.metrics
-    metrics_lines = (
-        "Metrics: none."
-        if metrics is None
-        else (
-            f"Metrics: cpu={metrics.cpu_usage_millicores} millicores, "
-            f"memory={metrics.memory_usage_bytes} of {metrics.memory_limit_bytes} bytes, "
-            f"restarts per minute={metrics.restart_rate_per_minute}."
-        )
-    )
-    event_lines = "\n".join(
-        f"- [{event.type}] {event.reason} x{event.count}: {event.message}"
-        for event in evidence.events
-    )
-    warning_lines = "\n".join(f"- {warning}" for warning in evidence.warnings)
-    return (
-        f"Deployment: {context.deployment_name} in namespace {context.namespace}\n"
-        f"Alert target: {context.pod_name}\n"
-        f"{pod_lines}\n"
-        f"{deployment_lines}\n"
-        f"{metrics_lines}\n\n"
-        f"Logs ({evidence.log_source} container run):\n{evidence.logs or '(none)'}\n\n"
-        f"Events:\n{event_lines or '(none)'}\n\n"
-        f"Not collected:\n{warning_lines or '(nothing missing)'}\n\n"
-        "Analyse the root cause and recommend a fix."
+            for action in answer.proposed_actions
+        ],
+        escalate=answer.escalate,
+        escalation_reason=answer.escalation_reason,
+        guardrail_notes=notes,
+        source="llm",
+        model=model,
+        prompt_version=prompt_version,
     )

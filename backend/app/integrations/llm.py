@@ -1,95 +1,108 @@
-"""LLM provider interface and implementations.
+"""LLM providers: they turn the evidence of one incident into a Diagnosis.
 
 Defines:
-    LLMProvider   — abstract base class all implementations must satisfy.
-    FakeLLM       — deterministic stub, no network call, safe for tests.
-    OpenAIProvider — calls the chat completions API of OpenAI or of an
-                     OpenAI-compatible endpoint such as OpenRouter
-                     (OPENAI_BASE_URL); only instantiated when
-                     LLM_PROVIDER=openai and OPENAI_API_KEY is set.
+    LLMProvider          the interface: ``diagnose(context, hint)`` returns a
+                         Diagnosis or raises ``LLMUnavailableError``.
+    FakeLLM              returns the hint of the pattern rules.  No network, no
+                         key; the default (``LLM_PROVIDER=fake``).
+    OpenAIProvider       asks OpenAI's API, or an OpenAI-compatible endpoint such
+                         as OpenRouter (``OPENAI_BASE_URL``), for a diagnosis in a
+                         fixed structure (``LLMDiagnosis``).
+    LLMUnavailableError  a call that gave no usable answer, as a kind and an HTTP
+                         status.  The provider's own error text is never kept: it
+                         can quote part of the API key.
 
-The API key is sent to the configured endpoint and to no other; a key and an
-endpoint that do not belong together are refused before any request is made
-(``check_key_matches_endpoint``).
+The provider is built once at startup (``app.integrations.clients``) and handed
+to every run.  The API key is sent to the configured endpoint and to no other;
+a key and an endpoint that do not belong together are refused before any
+request is made (``check_key_matches_endpoint``).
 
 Usage:
-    from app.integrations.llm import get_llm_provider
-
     llm = get_llm_provider(settings)
-    diagnosis = await llm.diagnose(context)   # structured; what the agent uses
-    text = await llm.analyze("pod crash-wraith is crash-looping")   # free text
+    diagnosis = await llm.diagnose(context, hint)
 """
 
 from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from app.agents.diagnosis import Diagnosis, IncidentContext, parse_confidence, render_prompt
-from app.agents.patterns import diagnose_from_patterns
+from pydantic import ValidationError
+
+from app.agents.diagnosis import Diagnosis, IncidentContext, LLMDiagnosis, from_llm
+from app.agents.prompt import RenderedPrompt, new_marker, render_prompt
 from app.config import Settings
+
+if TYPE_CHECKING:
+    # The HTTP library the OpenAI SDK is built on (a dependency of the SDK).
+    import httpx2
 
 logger = logging.getLogger(__name__)
 
-# Canned response returned by FakeLLM.analyze — deterministic so tests can assert on it.
-_FAKE_ANALYSIS = (
-    "FAKE ANALYSIS: pod crash-wraith is in CrashLoopBackOff. "
-    "The container exits immediately with code 1. "
-    "Likely cause: application misconfiguration or missing dependency. "
-    "Recommended action: restart_deployment to clear transient state. "
-    "Confidence: 1.0"
+LLM_FAILURE_KINDS = frozenset(
+    {
+        "timeout",
+        "connection",
+        "rate_limit",
+        "server_error",
+        "auth",
+        "invalid_request",
+        "refusal",
+        "truncated",
+        "invalid_output",
+        "budget",
+    }
 )
 
 
+class LLMUnavailableError(Exception):
+    """An LLM call that gave no usable diagnosis.
+
+    Carries the kind of failure and the HTTP status, if there was one, and
+    nothing else: the text of a provider's error can contain part of the key.
+    """
+
+    def __init__(self, kind: str, status: int | None = None) -> None:
+        if kind not in LLM_FAILURE_KINDS:
+            raise ValueError(f"unknown LLM failure kind: {kind!r}")
+        self.kind = kind
+        self.status = status
+        suffix = f" (HTTP {status})" if status is not None else ""
+        super().__init__(f"The LLM gave no usable answer: {kind}{suffix}.")
+
+
 class LLMProvider(ABC):
-    """Abstract interface every LLM backend must implement."""
+    """Every way of producing a Diagnosis implements this."""
+
+    model: str = "rules"
+    """The model that answers; ``rules`` for FakeLLM."""
 
     @abstractmethod
-    async def analyze(self, prompt: str) -> str:
-        """Analyse the given prompt and return a free-text diagnosis.
+    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+        """Diagnose the incident in *context*.
 
-        Args:
-            prompt: Kubernetes context assembled by the agent (logs, events,
-                    pod description, etc.).
-
-        Returns:
-            A free-text string containing the root-cause analysis and
-            recommendation.  Format is provider-dependent; callers must not
-            parse it structurally.
+        *hint* is the diagnosis of the pattern rules: a head start, which the
+        provider may overrule.  Returns a complete Diagnosis or raises
+        ``LLMUnavailableError``; never a partly valid answer.  The guardrails
+        run on the result in any case.
         """
-
-    async def diagnose(self, context: IncidentContext) -> Diagnosis:
-        """Return a structured Diagnosis for the incident in *context*.
-
-        Default for providers that only produce free text: the category, the
-        cited evidence and the proposed actions come from the rule-based
-        patterns; the provider contributes its reasoning and its confidence.
-        A reply without a usable ``Confidence:`` marker counts as 0.0, which
-        forces human approval.  Providers with structured output override this.
-        """
-        text = await self.analyze(render_prompt(context))
-        base = diagnose_from_patterns(context)
-        return base.model_copy(
-            update={"reasoning": text or base.reasoning, "confidence": parse_confidence(text)}
-        )
 
 
 class FakeLLM(LLMProvider):
-    """Deterministic stub — no network call, safe for tests and offline demos.
+    """The pattern rules as a provider: no network call, no key.
 
-    ``analyze`` returns a fixed string.  ``diagnose`` returns the rule-based
-    diagnosis for the evidence it is given, so each fake scenario (crash loop,
-    OOM, bad release) leads to its own root cause and fix.
+    Returns the hint itself, so each built-in scenario (crash loop, OOM, bad
+    release, hung process) leads to its own diagnosis, and the offline demo
+    and the tests go through the same guardrails as a real answer.
     """
 
-    async def analyze(self, prompt: str) -> str:  # noqa: ARG002
-        logger.debug("FakeLLM.analyze called (returning canned response)")
-        return _FAKE_ANALYSIS
+    model = "rules"
 
-    async def diagnose(self, context: IncidentContext) -> Diagnosis:
-        logger.debug("FakeLLM.diagnose called for deployment=%s", context.deployment_name)
-        return diagnose_from_patterns(context)
+    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+        logger.debug("FakeLLM.diagnose for deployment=%s", context.deployment_name)
+        return hint.model_copy(update={"source": "rules", "model": None, "prompt_version": None})
 
 
 OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -158,17 +171,20 @@ def validate_llm_settings(settings: Settings) -> None:
 
 
 class OpenAIProvider(LLMProvider):
-    """Calls the chat completions API of OpenAI or of an OpenAI-compatible endpoint.
+    """Structured output from OpenAI's API or an OpenAI-compatible endpoint.
 
-    Only instantiated when LLM_PROVIDER=openai.  The endpoint is
-    ``OPENAI_BASE_URL``; empty means OpenAI's own API.  With
-    ``https://openrouter.ai/api/v1`` the same code talks to OpenRouter.
+    Only built when LLM_PROVIDER=openai.  The endpoint is ``OPENAI_BASE_URL``;
+    empty means OpenAI's own API, ``https://openrouter.ai/api/v1`` means
+    OpenRouter.  The model must support a JSON schema as response format; an
+    answer that does not match the schema is a failed call.
 
     Raises ValueError at construction time if OPENAI_API_KEY is not set or does
     not belong to the endpoint, so misconfiguration never reaches the network.
+
+    *http_client* replaces the network in tests.
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, http_client: httpx2.AsyncClient | None = None) -> None:
         validate_llm_settings(settings)
         api_key = settings.openai_api_key.get_secret_value()
         # Always passed explicitly.  Left out, the SDK would take the address
@@ -176,56 +192,94 @@ class OpenAIProvider(LLMProvider):
         # variable could redirect the key.
         base_url = settings.openai_base_url or OPENAI_DEFAULT_BASE_URL
 
-        # Import lazily so the openai package is only loaded when actually used.
+        # Imported here so the openai package is only loaded when it is used.
         import openai  # noqa: PLC0415
 
-        # The key is handed to the client and never logged or stored elsewhere.
-        self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
-        self._model = settings.openai_model
+        # The key is handed to the client and kept nowhere else.  The SDK's own
+        # retries are off: the limits of this application are the only ones.
+        self._client = openai.AsyncOpenAI(
+            api_key=api_key,
+            base_url=base_url,
+            max_retries=0,
+            timeout=float(settings.llm_timeout_seconds),
+            http_client=http_client,
+        )
+        self.model = settings.openai_model
+        self._timeout = float(settings.llm_timeout_seconds)
+        self._max_output_tokens = settings.llm_max_output_tokens
         # Only the host: a URL can carry credentials.
         logger.info(
             "OpenAIProvider initialised with model=%s endpoint=%s",
-            self._model,
+            self.model,
             _endpoint_host(base_url),
         )
 
-    async def analyze(self, prompt: str) -> str:
-        logger.debug("OpenAIProvider.analyze called, model=%s", self._model)
-        response = await self._client.chat.completions.create(
-            model=self._model,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are an expert Kubernetes SRE. "
-                        "Analyse the provided pod evidence and return a concise "
-                        "root-cause analysis followed by a recommended remediation "
-                        "action from this allowlist: restart_deployment, "
-                        "rollback_deployment, scale_deployment, set_memory_limit. "
-                        "End your response with 'Confidence: <0.0-1.0>'."
-                    ),
-                },
-                {"role": "user", "content": prompt},
-            ],
-        )
-        content = response.choices[0].message.content or ""
-        logger.debug("OpenAIProvider received response length=%d", len(content))
-        return content
+    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+        prompt = render_prompt(context, hint, new_marker())
+        answer = await self._ask(prompt)
+        return from_llm(answer, self.model, prompt.version)
+
+    async def _ask(self, prompt: RenderedPrompt) -> LLMDiagnosis:
+        """One call.  Every failure becomes an ``LLMUnavailableError``.
+
+        ``from None`` everywhere: the original exception, whose text can quote
+        part of the key, must not travel on as the cause.
+        """
+        import openai  # noqa: PLC0415
+
+        try:
+            completion = await self._client.chat.completions.parse(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": prompt.system},
+                    {"role": "user", "content": prompt.user},
+                ],
+                response_format=LLMDiagnosis,
+                temperature=0,
+                max_completion_tokens=self._max_output_tokens,
+                timeout=self._timeout,
+            )
+        except openai.LengthFinishReasonError:
+            raise _failed("truncated") from None
+        except openai.ContentFilterFinishReasonError:
+            raise _failed("refusal") from None
+        except openai.APITimeoutError:  # before APIConnectionError: it is one
+            raise _failed("timeout") from None
+        except openai.APIConnectionError:
+            raise _failed("connection") from None
+        except openai.RateLimitError as exc:
+            raise _failed("rate_limit", exc.status_code) from None
+        except (openai.AuthenticationError, openai.PermissionDeniedError) as exc:
+            raise _failed("auth", exc.status_code) from None
+        except openai.APIStatusError as exc:
+            kind = "server_error" if exc.status_code >= 500 else "invalid_request"
+            raise _failed(kind, exc.status_code) from None
+        except (openai.OpenAIError, ValidationError, ValueError):
+            # The answer is not the JSON the schema asks for.
+            raise _failed("invalid_output") from None
+
+        choice = completion.choices[0] if completion.choices else None
+        if choice is None:
+            raise _failed("invalid_output")
+        if choice.message.refusal:
+            raise _failed("refusal")
+        if choice.finish_reason == "length":
+            raise _failed("truncated")
+        if choice.message.parsed is None:
+            raise _failed("invalid_output")
+        return choice.message.parsed
+
+
+def _failed(kind: str, status: int | None = None) -> LLMUnavailableError:
+    logger.warning("LLM call failed: kind=%s status=%s", kind, status)
+    return LLMUnavailableError(kind, status)
 
 
 def get_llm_provider(settings: Settings) -> LLMProvider:
-    """Factory: return the LLMProvider implementation specified by settings.
+    """Return the LLMProvider that ``settings.llm_provider`` names.
 
-    Args:
-        settings: Application settings.  Reads ``llm_provider`` field.
-
-    Returns:
-        A ready-to-use LLMProvider instance.
-
-    Raises:
-        ValueError: If llm_provider=openai but OPENAI_API_KEY is not set.
-        ValueError: If llm_provider is an unrecognised value (defensive; the
-                    settings validator should catch this first).
+    Raises ValueError for ``openai`` without a usable key, and for an unknown
+    provider (defensive; the settings validator rejects it first).
     """
     provider = settings.llm_provider.lower()
     if provider == "fake":
@@ -234,6 +288,4 @@ def get_llm_provider(settings: Settings) -> LLMProvider:
     if provider == "openai":
         logger.info("Using OpenAIProvider")
         return OpenAIProvider(settings)
-    raise ValueError(
-        f"Unknown llm_provider '{provider}'. Supported values: 'fake', 'openai'."
-    )
+    raise ValueError(f"Unknown llm_provider '{provider}'. Supported values: 'fake', 'openai'.")

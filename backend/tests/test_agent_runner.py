@@ -128,6 +128,7 @@ class TestRunAgentLowRisk:
         assert by_type["analysis_complete"]["category"] == "not_responding"
         assert "stopped responding" in by_type["analysis_complete"]["root_cause"]
         assert by_type["analysis_complete"]["escalate"] is False
+        assert by_type["analysis_complete"]["source"] == "rules"
         assert by_type["fix_proposed"] == {
             "proposed_actions": [{"name": "restart_deployment", "risk": "low"}],
             "risk": "low",
