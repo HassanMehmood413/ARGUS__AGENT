@@ -158,6 +158,29 @@ def test_ordinary_log_lines_are_unchanged(line: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("text", "secrets"),
+    [
+        # Found by Hypothesis: the bearer rule took "postgres" as its token, and
+        # the URL rule then no longer saw a URL.
+        ("bearer postgres://app:PxJr4yTDpuIM@db:5432/app", ["PxJr4yTDpuIM", "postgres"]),
+        # The other order of the same problem.
+        ("token=bearer abcdefgh123", ["abcdefgh123"]),
+        ("password=bearer abcdefgh123456", ["abcdefgh123456"]),
+        ("Authorization: Bearer https://u:hunter2pass@host/x", ["hunter2pass"]),
+        ("--token postgres://u:hunter2pass@db", ["hunter2pass"]),
+        # Two matches of one rule that overlap: the first value swallows the
+        # second header's name.
+        ("Authorization=abc123&authorization=def456ghi", ["abc123", "def456ghi"]),
+        ("Authorization: Bearer X=authorization: Basic c2VjcmV0", ["c2VjcmV0"]),
+    ],
+)
+def test_no_rule_hides_a_secret_from_another(text: str, secrets: list[str]) -> None:
+    redacted = redact_secrets(text)
+    for secret in secrets:
+        assert secret not in redacted
+
+
+@pytest.mark.parametrize(
     "first_line",
     [
         "bearer",  # the case Hypothesis found
@@ -291,6 +314,30 @@ def test_any_secret_in_a_known_form_is_removed(
     redacted = redact_secrets(log(secret))
     assert redacted == redact_secrets(log(other))
     assert REDACTED in redacted
+
+
+@h_settings(max_examples=300, deadline=None)
+@given(
+    first=_forms,
+    second=_forms,
+    # The separators of real logs.  Two secrets glued together with nothing in
+    # between are one word to every rule.
+    joint=st.sampled_from([" ", "	", "=", ": ", "&", ", ", "; ", " | "]),
+    secret=_plain_secret,
+    other=_plain_secret,
+    third=_plain_secret,
+    fourth=_plain_secret,
+)
+def test_two_secrets_side_by_side_are_both_removed(
+    first: str, second: str, joint: str, secret: str, other: str, third: str, fourth: str
+) -> None:
+    """For ANY two known forms written next to each other, the redacted text does
+    not depend on either secret: neither rule hides the other's secret."""
+
+    def log(a: str, b: str) -> str:
+        return f"{first.format(s=a)}{joint}{second.format(s=b)}"
+
+    assert redact_secrets(log(secret, other)) == redact_secrets(log(third, fourth))
 
 
 # Lines that end in the start of a rule, lines with a secret, and random text.

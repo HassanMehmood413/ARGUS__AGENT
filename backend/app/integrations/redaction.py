@@ -20,6 +20,12 @@ Each secret is replaced by ``[REDACTED]``; the key or header name stays, so
 the line still says what was there.  Redacting too much is acceptable,
 letting a secret through is not.  The function is idempotent.
 
+The rules do not see each other's work: each finds its secrets in the
+original text, and everything found is replaced at once.  Applied one after
+the other, a rule could redact the context another one needs (Hypothesis found
+``bearer postgres://app:<password>@db``: the bearer rule took ``postgres`` as
+its token, after which the URL rule no longer saw a URL).
+
 No rule matches across a line break (only a PEM block spans lines).  A log
 line is one record; a rule that reached into the next line could take that
 line's key name for its own value, and the key's secret would then be left
@@ -31,6 +37,7 @@ behind (Hypothesis found ``bearer`` at the end of one line followed by
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
 REDACTED = "[REDACTED]"
 
@@ -52,68 +59,94 @@ _PEM_BLOCK = re.compile(
 # The end of a key whose beginning was cut off (the text is a log tail).
 _PEM_ORPHAN_END = re.compile(r"\A.*-----END [A-Z0-9 ]*PRIVATE KEY-----", re.DOTALL)
 
-_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+# Each rule marks the secret with the group "secret"; the text around it is
+# context and stays.
+_RULES: tuple[re.Pattern[str], ...] = (
     # Authorization: Bearer abc   /   "authorization": "Basic abc"   /   Authorization=abc
-    (
-        re.compile(
-            r"""(?ix)
-            ( (?<![\w-]) (?:proxy-)? authorization ["']? [ \t]* [:=] [ \t]* ["']? )
-            ( (?:basic|bearer|token|digest|negotiate|apikey) [ \t]+ )?
-            [^\s"',;]+
-            """
-        ),
-        rf"\1\2{REDACTED}",
+    re.compile(
+        r"""(?ix)
+        (?<![\w-]) (?:proxy-)? authorization ["']? [ \t]* [:=] [ \t]* ["']?
+        (?: (?:basic|bearer|token|digest|negotiate|apikey) [ \t]+ )?
+        (?P<secret> [^\s"',;]+ )
+        """
     ),
     # A bearer token quoted outside a header.
-    (re.compile(r"(?i)\b(bearer[ \t]+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
+    re.compile(r"(?i)\bbearer[ \t]+(?P<secret>[A-Za-z0-9._~+/=-]{8,})"),
     # scheme://user:password@host
-    (
-        re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s/@]+(@)"),
-        rf"\1{REDACTED}\2",
-    ),
+    re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]*:(?P<secret>[^\s/@]+)@"),
     # password=x   "api_key": "x"   DB_PASSWORD: x   token => x
-    (
-        re.compile(
-            rf"""(?ix)
-            ( (?<![\w.-]) ["']? [\w.-]*? (?:{_SECRET_WORDS}) [\w.-]* ["']?
-              [ \t]* (?:=>|=|:) [ \t]* )
-            {_VALUE}
-            """
-        ),
-        rf"\1{REDACTED}",
+    re.compile(
+        rf"""(?ix)
+        (?<![\w.-]) ["']? [\w.-]*? (?:{_SECRET_WORDS}) [\w.-]* ["']?
+        [ \t]* (?:=>|=|:) [ \t]*
+        (?P<secret> {_VALUE} )
+        """
     ),
     # --password x   -token x
-    (
-        re.compile(
-            rf"""(?ix)
-            ( (?<![\w-]) --? [\w-]*? (?:{_SECRET_WORDS}) [\w-]* [ \t]+ )
-            {_VALUE}
-            """
-        ),
-        rf"\1{REDACTED}",
+    re.compile(
+        rf"""(?ix)
+        (?<![\w-]) --? [\w-]*? (?:{_SECRET_WORDS}) [\w-]* [ \t]+
+        (?P<secret> {_VALUE} )
+        """
     ),
     # Tokens recognisable by their shape alone.
-    (re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"), REDACTED),
-    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), REDACTED),
-    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), REDACTED),
-    (re.compile(r"\bxox[abeprs]-[A-Za-z0-9-]{10,}"), REDACTED),
-    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), REDACTED),
-    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}"), REDACTED),
-    (
-        re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"),
-        REDACTED,
-    ),
-    (re.compile(r"(?i)(https://hooks\.slack\.com/services/)[A-Za-z0-9/_-]+"), rf"\1{REDACTED}"),
+    re.compile(r"(?P<secret>\bsk-[A-Za-z0-9_-]{20,})"),
+    re.compile(r"(?P<secret>\bgh[pousr]_[A-Za-z0-9]{20,})"),
+    re.compile(r"(?P<secret>\bgithub_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"(?P<secret>\bxox[abeprs]-[A-Za-z0-9-]{10,})"),
+    re.compile(r"(?P<secret>\b(?:AKIA|ASIA)[0-9A-Z]{16}\b)"),
+    re.compile(r"(?P<secret>\bAIza[0-9A-Za-z_-]{35})"),
+    re.compile(r"(?P<secret>\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})"),
+    re.compile(r"(?i)https://hooks\.slack\.com/services/(?P<secret>[A-Za-z0-9/_-]+)"),
 )
 
 
+def _all_matches(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """Every match of *pattern*, overlapping ones included.
+
+    ``finditer`` skips a match that starts inside the previous one, so in
+    ``Authorization=abc&authorization=def`` the first value would hide the
+    second header.  Searching again from just after each match's start finds
+    both; a lookbehind still sees the text before the search position.
+    """
+    position = 0
+    while (match := pattern.search(text, position)) is not None:
+        yield match
+        position = match.start() + 1
+
+
+def _secret_spans(text: str) -> list[tuple[int, int]]:
+    """Every secret every rule finds in *text*, merged where they overlap or touch."""
+    spans = sorted(
+        match.span("secret") for pattern in _RULES for match in _all_matches(pattern, text)
+    )
+    merged: list[tuple[int, int]] = []
+    for begin, end in spans:
+        if merged and begin <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((begin, end))
+    return merged
+
+
 def redact_secrets(text: str) -> str:
-    """Return *text* with every recognised secret replaced by ``[REDACTED]``."""
+    """Return *text* with every recognised secret replaced by ``[REDACTED]``.
+
+    Every rule looks at the same, original text, and what they find is
+    replaced in one go.  No rule can therefore hide a secret from another by
+    redacting the context that rule needs: ``bearer postgres://app:pw@db``
+    loses both the "token" and the password, whichever rule saw what.
+    """
     if not text:
         return text
     text = _PEM_BLOCK.sub(REDACTED, text)
     if "PRIVATE KEY-----" in text:
         text = _PEM_ORPHAN_END.sub(REDACTED, text)
-    for pattern, replacement in _RULES:
-        text = pattern.sub(replacement, text)
-    return text
+    parts: list[str] = []
+    position = 0
+    for begin, end in _secret_spans(text):
+        parts.append(text[position:begin])
+        parts.append(REDACTED)
+        position = end
+    parts.append(text[position:])
+    return "".join(parts)
