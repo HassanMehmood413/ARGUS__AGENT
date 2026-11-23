@@ -300,20 +300,30 @@ loses the reply).
 **Presses.** `app/api/telegram.py` runs while the application runs, when the token and
 the chat are set: it asks Telegram for presses with long polling (`getUpdates`,
 `allowed_updates=["callback_query"]`, 25 s), so no public address is needed. For each
-press it checks, in this order: the chat is `TELEGRAM_CHAT_ID`; the person is a
-Telegram approver; the data is `approve:` or `reject:` and a UUID. Then it records the
-decision with `claim_decision` (`app/api/decisions.py`), the same atomic claim
+press it checks, in this order: the chat is `TELEGRAM_CHAT_ID` and the data is
+`approve:` or `reject:` and a UUID; the person is a Telegram approver. Then it records
+the decision with `claim_decision` (`app/api/decisions.py`), the same atomic claim
 `POST /decision` uses, and resumes the run with `resume_agent`. It answers every press
-(Telegram shows the answer as a toast), removes the buttons once the incident is
-decided, and replies in the thread: "Approved by Ada. Applying it now; I will report
-back here." The approver is recorded as "<first name or @username> (Telegram)".
+(Telegram shows the answer to the person who pressed). The approver is recorded as
+"<first and last name, or @username> (Telegram)".
+
+The resumed run, wherever the decision was made (Telegram or the dashboard), removes
+the request's buttons and, for an approval, replies in the thread at once: "✅ Approved
+by Ada. Applying the fix now; I will report back here." (applying and verifying a fix
+can take two minutes). A rejection gets no reply of its own: the message that ends its
+run says who rejected it, a moment later.
 
 | Press | Answer | Change |
 |---|---|---|
-| By an approver, incident awaiting approval | "Approved" / "Rejected" | decision recorded, run resumed, buttons removed, reply |
-| By an approver, already decided | "Already approved by Ada at 09:31 UTC" | buttons removed |
-| By anyone else | "Only an approver can decide this" | none |
-| Another chat, or data that is not ours | "Not for this chat" | none |
+| By an approver, incident awaiting approval | "Approved. Applying the fix now." / "Rejected." | decision recorded, run resumed (buttons removed, reply) |
+| By an approver, already decided | "Already approved by Ada at 09:31 UTC." | buttons removed |
+| By an approver, no such incident | "This incident no longer exists." | buttons removed |
+| By anyone else | "Only an approver can decide this." | none |
+| From another chat, or data that is not Argus's | "This button is not for this chat." | none |
+
+The wait for presses is started with the application only when someone may press
+(`approvals_possible`); it reads each update once (`offset`), ignores anything but a
+press, and one press that fails to be handled never stops the others.
 
 Why Telegram decisions do not use the access code: the code guards the HTTP API,
 which anyone can reach. A press reaches Argus only through the bot's own

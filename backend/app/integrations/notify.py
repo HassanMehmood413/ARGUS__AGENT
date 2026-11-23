@@ -54,6 +54,7 @@ from app.integrations.telegram import (
     TelegramBot,
     TelegramError,
     approvals_possible,
+    decision_text,
     keyboard,
     telegram_text,
 )
@@ -122,6 +123,12 @@ class Notifier:
         )
         self._telegram_chat = int(settings.telegram_chat_id or 0)
         self._buttons = approvals_possible(settings)
+        self._dry_run = settings.dry_run
+
+    @property
+    def telegram(self) -> TelegramBot | None:
+        """The Telegram bot, when Telegram is configured; the approvals use it too."""
+        return self._telegram
 
     @property
     def channels(self) -> list[Channel]:
@@ -210,6 +217,46 @@ class Notifier:
             if self._telegram is not None:
                 jobs.append(self._send_telegram(self._telegram, message, reply_to))
             return list(await asyncio.gather(*jobs))
+
+    async def acknowledge(
+        self, decision: str, approver: str | None, thread: int
+    ) -> Outcome | None:
+        """In Telegram, once a decision is recorded (here or on the dashboard):
+        the request's buttons go, and an approval is answered in the thread at
+        once.  A rejection gets no reply: the message that ends its run says
+        it.  Never raises; None when nothing was sent.
+        """
+        bot = self._telegram
+        if bot is None:
+            return None
+        try:
+            return await asyncio.wait_for(
+                self._acknowledge(bot, decision, approver, thread), timeout=TIMEOUT_SECONDS
+            )
+        except TimeoutError:
+            return Outcome("telegram", sent=False, kind="TimeoutError")
+        except Exception as exc:  # noqa: BLE001 - a notification must never break a run
+            logger.warning("Telegram acknowledgement failed: %s", type(exc).__name__)
+            return Outcome("telegram", sent=False, kind=type(exc).__name__)
+
+    async def _acknowledge(
+        self, bot: TelegramBot, decision: str, approver: str | None, thread: int
+    ) -> Outcome | None:
+        try:
+            await bot.remove_buttons(self._telegram_chat, thread)
+        except TelegramError as error:
+            # Already gone (a press removed them first), or the message was deleted.
+            logger.info("Telegram: the buttons could not be removed (%s)", error.kind)
+        if decision != "approved":
+            return None
+        try:
+            sent = await bot.send(
+                self._telegram_chat, decision_text(approver, self._dry_run), reply_to=thread
+            )
+        except TelegramError as error:
+            logger.warning("Notification to telegram failed: %s", error.kind)
+            return Outcome("telegram", sent=False, kind=error.kind)
+        return Outcome("telegram", sent=True, message_id=sent.message_id)
 
     async def _send_telegram(
         self, bot: TelegramBot, message: Message, reply_to: int | None

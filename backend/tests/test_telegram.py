@@ -53,10 +53,9 @@ from app.integrations.telegram import (
     parse_button,
     telegram_text,
 )
+from tests.fake_telegram import SECRET_PART, TOKEN, FakeTelegram
+from tests.fake_telegram import refuse as _refuse
 
-# The shape of a bot token, built so that no secret scanner mistakes it for one.
-TOKEN = "".join(["4242424242", ":", "notarealtelegramtoken", "0" * 15])
-SECRET_PART = TOKEN.split(":")[1]
 CHAT = "5550001"
 GROUP = "-1005550001"
 INCIDENT = "0b6c3a7e-1f2d-4c5b-9a8e-7d6c5b4a3f21"
@@ -92,53 +91,6 @@ def _message(**overrides: Any) -> Message:
         **overrides,
     }
     return Message(**values)
-
-
-class FakeTelegram:
-    """The Bot API: records each call and answers as Telegram does."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.paths: list[str] = []
-        self.next_id = 100
-        self.answers: dict[str, Callable[[dict[str, Any]], httpx.Response]] = {}
-        self.updates: list[dict[str, Any]] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        assert request.url.host == "api.telegram.org"
-        self.paths.append(request.url.path)
-        method = request.url.path.rsplit("/", 1)[-1]
-        body = json.loads(request.content or b"{}")
-        self.calls.append((method, body))
-        if method in self.answers:
-            return self.answers[method](body)
-        if method == "sendMessage":
-            self.next_id += 1
-            result = {"message_id": self.next_id, "chat": {"id": body["chat_id"]}}
-            return httpx.Response(200, json={"ok": True, "result": result})
-        if method == "getUpdates":
-            updates, self.updates = self.updates, []
-            return httpx.Response(200, json={"ok": True, "result": updates})
-        if method == "getMe":
-            me = {"id": 4242424242, "is_bot": True, "first_name": "Argus", "username": "argus_bot"}
-            return httpx.Response(200, json={"ok": True, "result": me})
-        return httpx.Response(200, json={"ok": True, "result": True})
-
-    @property
-    def transport(self) -> httpx.MockTransport:
-        return httpx.MockTransport(self)
-
-    def sent(self) -> list[dict[str, Any]]:
-        return [body for method, body in self.calls if method == "sendMessage"]
-
-
-def _refuse(status: int, description: str = "Bad Request: chat not found", **extra: Any) -> Any:
-    def answer(body: dict[str, Any]) -> httpx.Response:
-        return httpx.Response(
-            status, json={"ok": False, "error_code": status, "description": description, **extra}
-        )
-
-    return answer
 
 
 # ── Settings ──────────────────────────────────────────────────────────────────
@@ -537,9 +489,18 @@ class TestThread:
             incident.id, "approved", None, settings, clients=clients, approver="Ada (Telegram)"
         )
 
-        asked_again, told = api.sent()
+        # P4-T13: the buttons go and the approval is answered at once, then
+        # the result follows; both reply to the request.
+        asked_again, acknowledged, told = api.sent()
         assert asked_again == asked
-        assert told["reply_parameters"] == {"message_id": 101, "allow_sending_without_reply": True}
+        assert api.removed() == [101]
+        thread = {"message_id": 101, "allow_sending_without_reply": True}
+        assert acknowledged["reply_parameters"] == thread
+        assert acknowledged["text"] == (
+            "<b>✅ Approved by Ada (Telegram).</b> This is a dry run: I will say what I "
+            "would change."
+        )
+        assert told["reply_parameters"] == thread
         assert "reply_markup" not in told
         assert told["text"].startswith("<b>🧪 Dry run for memory-zombie in crypt</b>")
         assert "Ada (Telegram) approved it." in told["text"]
@@ -554,6 +515,7 @@ class TestThread:
         assert payloads == [
             {"channel": "telegram", "message_id": 101},
             {"channel": "telegram", "message_id": 102},
+            {"channel": "telegram", "message_id": 103},
         ]
 
 

@@ -15,6 +15,7 @@ from app.api.agent import recover_interrupted_incidents
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.stream import router as stream_router
+from app.api.telegram import start_telegram_approvals
 from app.api.webhooks import router as webhooks_router
 from app.config import (
     Settings,
@@ -76,8 +77,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Runs belong to the process that started them; close what a previous
         # process left unfinished so nothing looks busy forever.
         recover_interrupted_incidents()
+        # Presses of Approve and Reject in Telegram, when it is set up and
+        # someone may press them there (long polling: no public address).
+        approvals = start_telegram_approvals(
+            resolved, app.state.clients, app.state.run_slots
+        )
         yield
         logger.info("Argus Agent shutting down")
+        if approvals is not None:
+            await approvals.stop()
 
     app = FastAPI(
         title="Argus Agent",

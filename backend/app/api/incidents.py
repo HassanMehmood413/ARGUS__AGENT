@@ -11,12 +11,12 @@ Endpoints:
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from sqlmodel import Session, col, select, update
+from sqlmodel import Session, col, select
 
 from app.api.agent import resume_agent, run_agent
+from app.api.decisions import claim_decision
 from app.api.deps import AccessCodeDep, ClientsDep, RunSlotsDep, SessionDep, SettingsDep
 from app.api.schemas import (
     DecisionRequest,
@@ -152,32 +152,18 @@ def post_decision(
     - approved=true  → graph resumes to apply_fix → summarize, status becomes 'resolved'
     - approved=false → graph resumes to summarize (skips apply_fix), status becomes 'rejected'
 
-    Only an incident in status 'awaiting_approval' accepts a decision.  The
-    status leaves 'awaiting_approval' in the same UPDATE that records the
-    decision, so a repeated or concurrent request gets 409 and the fix can
-    never be applied twice.
+    Only an incident in status 'awaiting_approval' accepts a decision
+    (``claim_decision``, shared with the buttons in Telegram), so a repeated
+    or concurrent request, from here or from Telegram, gets 409 and the fix
+    can never be applied twice.
     """
-    inc = _get_or_404(incident_id, session)
     decision = "approved" if body.approved else "rejected"
+    claim = claim_decision(session, incident_id, body.approved, body.approver, body.reason)
+    inc = claim.incident
+    if inc is None:
+        raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found")
 
-    claimed = session.exec(
-        update(Incident)
-        .where(
-            col(Incident.id) == incident_id,
-            col(Incident.status) == IncidentStatus.awaiting_approval,
-        )
-        .values(
-            status=IncidentStatus.investigating,
-            decision=decision,
-            decision_reason=body.reason,
-            decided_by=body.approver,
-            decided_at=datetime.now(UTC),
-        )
-    )
-    session.commit()
-    session.refresh(inc)
-
-    if claimed.rowcount != 1:
+    if not claim.claimed:
         raise HTTPException(
             status_code=409,
             detail=(

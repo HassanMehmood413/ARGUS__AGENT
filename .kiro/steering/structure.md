@@ -14,7 +14,8 @@
 │   ├── app/
 │   │   ├── main.py         # FastAPI app factory
 │   │   ├── config.py       # settings
-│   │   ├── api/            # HTTP routes, SSE stream, agent runner
+│   │   ├── api/            # HTTP routes, SSE stream, agent runner; decisions.py (the
+│   │   │                   # claim every decision goes through), telegram.py (presses)
 │   │   ├── agents/         # graph.py, state.py, evidence.py, diagnosis.py,
 │   │   │                   # patterns.py, guardrails.py, prompt.py, nodes/
 │   │   ├── prompts/        # prompt templates, one file per version (never edited)

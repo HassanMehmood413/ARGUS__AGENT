@@ -167,8 +167,17 @@ cut before it is sent.
 3. Run `make telegram-check` again: a test message arrives in that chat.
 
 Each incident then gets one message in that chat, and every later message about it is a
-reply to the first, so one incident reads as one conversation. Run the check while
-Argus is stopped: Telegram gives a bot's updates to one reader at a time.
+reply to the first, so one incident reads as one conversation. A fix that waits for you
+carries **Approve** and **Reject** buttons: a press is recorded exactly like a decision
+on the dashboard, the buttons go, an approval is answered at once ("Applying the fix
+now"), and the result follows in the same thread. Argus reads the presses itself (long
+polling), so it needs no public address.
+
+Who may press: in a private chat with the bot, its owner; in a group, only the people
+in `TELEGRAM_APPROVER_IDS` (without them, a group gets the messages without buttons).
+Anyone else's press changes nothing. A decision made on the dashboard is told in the
+thread too. Run the check while Argus is stopped: Telegram gives a bot's updates to one
+reader at a time.
 
 ---
 
@@ -350,6 +359,11 @@ like a key.
 - Every decision records the name the approver gives and the time, and the timeline
   shows each step of a fix. The name is a record of who said yes or no, not an
   authentication: who may decide at all is controlled by the `ACCESS_CODE`.
+- In Telegram, only an approver's press counts (the owner of the private chat, or the
+  people in `TELEGRAM_APPROVER_IDS`), in the configured chat, through the same claim
+  as the dashboard: a fix is never approved twice, wherever the decisions come from.
+  The bot token is part of every Telegram API address, so those addresses never
+  reach a log line.
 - Any action with `medium` or `high` risk requires explicit human approval before it
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.

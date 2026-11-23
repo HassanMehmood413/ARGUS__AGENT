@@ -222,7 +222,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R12.6, R12.9, R12.10, R10.7*
 
-- [ ] 13. **P4-T13 — Approve in Telegram** *(owner: Claude)*
+- [x] 13. **P4-T13 — Approve in Telegram** *(owner: Claude)*
 
   - `claim_decision` shared with `POST /decision`.
   - `TelegramApprovals`, started with the application; answers, buttons removed,

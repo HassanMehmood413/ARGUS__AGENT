@@ -51,6 +51,7 @@ __all__ = [
     "TelegramError",
     "approvals_possible",
     "button_data",
+    "decision_text",
     "is_approver",
     "keyboard",
     "parse_button",
@@ -150,6 +151,18 @@ def telegram_text(message: Message, link: str, ask: str | None = None) -> str:
     lines += ["", f"Case file: {_escape(link)}"]
     # Last, as on every channel; a replacement holds no character of the markup.
     return redact_secrets("\n".join(lines))
+
+
+def decision_text(approver: str | None, dry_run: bool) -> str:
+    """The reply to an approval, in the thread, before the fix runs: applying
+    a fix and watching the app recover can take two minutes."""
+    who = _escape(approver or "a human")
+    then = (
+        "This is a dry run: I will say what I would change."
+        if dry_run
+        else "Applying the fix now; I will report back here."
+    )
+    return redact_secrets(f"<b>✅ Approved by {who}.</b> {then}")
 
 
 def keyboard(incident_id: str) -> dict[str, Any]:

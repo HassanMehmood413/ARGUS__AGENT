@@ -188,6 +188,7 @@ async def resume_agent(
                     "decided_at": decided_at.isoformat() if decided_at else None,
                 },
             )
+            await _acknowledge(incident_id, decision, approver, notifier)
             await _stream_run(graph, None, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
@@ -340,6 +341,41 @@ def _message(incident_id: str, settings: Settings) -> tuple[Message | None, int 
         if incident is None:
             return None, None
         return compose(incident, settings), _telegram_thread(session, incident_id)
+
+
+async def _acknowledge(
+    incident_id: str, decision: str, approver: str | None, notifier: Notifier
+) -> None:
+    """In Telegram: the request's buttons go, and an approval is answered in
+    the thread, wherever the decision was made (dashboard or Telegram)."""
+    if notifier.telegram is None:
+        return
+    try:
+        thread = await asyncio.to_thread(_first_telegram_message, incident_id)
+    except Exception:  # noqa: BLE001 - a notification must never break a run
+        logger.exception("Could not read the Telegram thread of incident_id=%s", incident_id)
+        return
+    if thread is None:
+        return
+    outcome = await notifier.acknowledge(decision, approver, thread)
+    if outcome is None:
+        return
+    if outcome.sent:
+        await _publish(
+            "notification_sent",
+            incident_id,
+            {"channel": outcome.channel, "message_id": outcome.message_id},
+        )
+    else:
+        await _publish(
+            "notification_failed", incident_id, {"channel": outcome.channel, "kind": outcome.kind}
+        )
+
+
+def _first_telegram_message(incident_id: str) -> int | None:
+    """The incident's first Telegram message (blocking)."""
+    with Session(db_session_module.engine) as session:
+        return _telegram_thread(session, incident_id)
 
 
 def _telegram_thread(session: Session, incident_id: str) -> int | None:

@@ -54,10 +54,17 @@
   cluster or approve a change requires ACCESS_CODE, and the app refuses to start
   without one. (Arrives in Phase 4.)
 
+- A decision made in Telegram is accepted only from a Telegram approver (a user in
+  TELEGRAM_APPROVER_IDS, or, when that list is empty, the owner of the private chat
+  TELEGRAM_CHAT_ID), only in that chat, and only through the same claim as
+  `POST /decision`. Telegram vouches for who pressed; the access code guards the HTTP
+  API. Never take a decision from a message's text, another chat or anyone else.
+
 - Every diagnosis passes `apply_guardrails` (`app/agents/guardrails.py`), whoever
   produced it: the LLM, the rules or the fallback. The guardrails only remove or lower.
-  No crash loop is ever restarted; an app-caused one gets no fix at all. One fix at
-  most doubles a memory limit or a replica count.
+  No crash loop is ever restarted, nor a pod that is running and ready; an app-caused
+  crash loop gets no fix at all. One fix at most doubles a memory limit or a replica
+  count.
 
 - A fallback diagnosis (the LLM gave no usable answer) is never applied without a
   human, whatever CONFIDENCE_THRESHOLD is. The severity of an incident never changes
