@@ -266,8 +266,9 @@ export function ClusterHero({ className }: { className?: string }) {
           data-scene-layer="cards"
           className="pointer-events-none absolute inset-0 hidden p-3 sm:block"
         >
-          {/* Top right, over the calm side: payments and Argus work on the left. */}
-          <div className="absolute top-3 right-3">
+          {/* Bottom left, in the floor's empty corner (the owner's choice): it hides
+              no app, and payments and Argus work up on the left. */}
+          <div className="absolute bottom-3 left-3">
             <StatusCard beat={shownBeat} animate={live} />
           </div>
 
