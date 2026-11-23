@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { CLUSTER_STORY } from "../content";
-import { LOOP_SECONDS, STEP_STARTS, T, stepAt } from "./story";
+import { failingAppAt, LOOP_SECONDS, STEP_STARTS, T, stepAt } from "./story";
 
 describe("The hero's story timing", () => {
   it("has one caption per step", () => {
@@ -24,8 +24,27 @@ describe("The hero's story timing", () => {
   });
 
   it("keeps the moments of the story in the order they happen", () => {
-    const moments = [T.dies, T.argus, T.scan, T.restart, T.rises, T.verified, T.home];
+    const moments = [
+      T.dies,
+      T.alert,
+      T.argus,
+      T.scan,
+      T.restart,
+      T.rises,
+      T.verified,
+      T.home,
+      T.settled,
+    ];
     expect([...moments].sort((a, b) => a - b)).toEqual(moments);
-    expect(T.home).toBeLessThan(LOOP_SECONDS);
+    expect(T.settled).toBeLessThan(LOOP_SECONDS);
+  });
+
+  it("tells the status card what payments is going through", () => {
+    expect(failingAppAt(0)).toBe("healthy");
+    expect(failingAppAt(T.dies)).toBe("failing");
+    expect(failingAppAt(T.argus)).toBe("restarting");
+    expect(failingAppAt(T.verified)).toBe("recovered");
+    expect(failingAppAt(T.settled)).toBe("healthy");
+    expect(failingAppAt(LOOP_SECONDS + T.dies)).toBe("failing");
   });
 });

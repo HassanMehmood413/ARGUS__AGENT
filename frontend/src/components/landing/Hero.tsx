@@ -23,7 +23,7 @@ export function Hero() {
         className="pointer-events-none absolute -top-32 right-0 h-[28rem] w-[40rem] bg-[radial-gradient(closest-side,rgba(234,88,12,0.08),transparent)]"
       />
 
-      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pt-16 pb-20 sm:px-6 lg:grid-cols-[1fr_1fr] lg:pt-24 lg:pb-28">
+      <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 pt-16 pb-20 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:pt-24 lg:pb-28">
         <div>
           <p className="inline-flex rounded-full border border-border bg-white px-3.5 py-1 text-sm shadow-[0_1px_2px_rgba(12,10,9,0.05)]">
             <AnimatedShinyText className="inline-flex items-center gap-2 text-muted-foreground">

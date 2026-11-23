@@ -3,7 +3,8 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
-  CLUSTER_NOTICE,
+  CLUSTER_APPS,
+  CLUSTER_CARDS,
   CLUSTER_STORY,
   ESCALATED,
   FACTS,
@@ -63,7 +64,14 @@ describe("The landing page", () => {
     for (const step of CLUSTER_STORY) {
       expect(within(story).getByText(step.title)).toBeVisible();
     }
-    expect(within(story).getByText(CLUSTER_NOTICE.title)).toBeInTheDocument();
+    // The still picture shows a healthy cluster: its cards say so.
+    expect(within(story).getByText(CLUSTER_CARDS.healthy.title)).toBeInTheDocument();
+    expect(within(story).getByText(CLUSTER_CARDS.status)).toBeInTheDocument();
+    for (const app of CLUSTER_APPS) {
+      expect(within(story).getByText(app)).toBeInTheDocument();
+    }
+    expect(within(story).getAllByText("Healthy")).toHaveLength(CLUSTER_APPS.length);
+    expect(within(story).queryByText(CLUSTER_CARDS.failure.title)).toBeNull();
   });
 
   it("shows the problem: the same incident by hand and with Argus", () => {

@@ -79,6 +79,23 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.4, R2.5, R4.1, R4.7, R5.3*
 
+- [x] 5. **P5-L05: The cluster around a hub, on ink** *(owner: Claude)*
+
+  - The owner's reference picture: glowing clusters around a hub, traffic streaming
+    in, one failing, recovery, status cards. The owner chose an ink panel in the
+    page's three colours over the picture's blue, red and green.
+  - Four apps (checkout, payments, search, cart) around the ingress; the ingress, not
+    Argus, carries the traffic, and Argus watches from above it, so the scene stays
+    true to what Argus does.
+  - A pod of payments fails in orange with an X; its requests fall; the alert runs to
+    Argus; Argus scans and restarts the pod; the platform glows white again.
+  - HTML cards over the scene follow the same timing: customer traffic, failure
+    detected, Argus is on it, traffic healthy or recovered, and the app status.
+  - Neon look without a post-processing library: additive halos from one small
+    gradient texture. A new still picture taken from the scene, without the cards.
+
+  *Covers: R2.5, R4.7*
+
 ## Exit criteria
 
 1. `/` shows the landing page; `/dashboard` the dashboard; a notification's link opens

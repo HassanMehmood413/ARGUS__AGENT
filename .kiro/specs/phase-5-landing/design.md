@@ -63,20 +63,30 @@ on ink.
 
 **The hero's 3D story** (the owner's request: "think like Kubernetes and clusters ...
 traffic coming, four clusters, one suddenly down, no need to wait for an engineer,
-Argus fixing"). Customer requests, orange beads, flow from the internet over a load
-balancer into four pods on a cluster. One pod stops answering: it goes dark and the
-requests sent to it fall away, lost. Argus, an owl made of a few shapes, flies over,
-scans it and restarts it (a restart is low risk, so it does not wait for anyone); the
-frozen pod sinks, a new one rises in an orange ring, and traffic flows to all four
-again. A small notification says so, and the captions under the scene name the four
-steps as they happen. It loops every 13 seconds (`cluster/story.ts` holds the timing
-the scene and the captions share).
+Argus fixing", then a reference picture of glowing clusters around a hub). On an ink
+panel, in the page's three colours: four apps of a cluster (checkout, payments,
+search, cart), each a platform of four pods with a thin white neon rim, around the
+ingress in the middle. Customer traffic streams in from the left; the ingress spreads
+it along glowing lines to the apps. A pod of payments stops answering: it turns orange
+with an X, the platform and its line glow orange, and the requests sent to it fall
+away, lost. The alert runs along the line to Argus, a light owl with orange eyes over
+the ingress; Argus flies over, scans the pod and restarts it (a restart is low risk,
+so it does not wait for anyone); the pod sinks, a new one rises in an orange ring, and
+the platform glows white again. HTML cards over the scene follow the story: customer
+traffic, "Failure detected", "Argus is on it", "Traffic healthy" or "Recovered in
+seconds", and the status of the four apps. The captions under the panel name the four
+steps. It loops every 13 seconds (`cluster/story.ts` holds the timing the scene, the
+cards and the captions share).
 
+- The ingress, not Argus, carries the traffic: Argus watches and fixes, so the scene
+  does not show it routing anything.
+- The glow is additive light on soft halos made from one small gradient texture, so no
+  post-processing library is needed.
 - Plain three.js with named imports (`cluster/scene.ts`), no React renderer for it:
-  the scene's chunk is 140 KB compressed, loaded only after the first paint and only
-  where it is drawn.
-- Steering `design.md`, 3D rules: geometry made in code (about 6k triangles), device
-  pixel ratio at most 1.5, no text in the scene, no frame drawn while it is off-screen.
+  the scene's chunk is loaded only after the first paint and only where it is drawn.
+- Steering `design.md`, 3D rules: geometry made in code (about 25k triangles), device
+  pixel ratio at most 1.5, no text in the scene (the cards are HTML), no frame drawn
+  while it is off-screen.
 - On phones, with reduced motion and without WebGL, a still picture stands in
   (`public/hero-cluster.webp`, taken from the scene itself), with the four steps
   written out.

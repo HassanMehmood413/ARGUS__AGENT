@@ -66,9 +66,12 @@ that I learn what Argus is before I see its dashboard.
    it is on the screen, with no replay button (the owner's request).
 5. The hero SHALL show, in 3D, a cluster serving customer traffic, a pod that stops
    answering, and Argus restarting it before anyone is paged, with captions for each
-   step (the owner's request: "traffic coming ... one suddenly down, no need to wait
-   for an engineer, Argus fixing"). Where 3D is not drawn, a still picture of the same
-   scene SHALL stand in, with the steps written out.
+   step and cards for the failure, the recovery and the status of the apps (the
+   owner's request: "traffic coming ... one suddenly down, no need to wait for an
+   engineer, Argus fixing", and a reference picture of clusters around a hub). It SHALL
+   use the page's three colours on an ink panel, and SHALL NOT show Argus carrying
+   the traffic. Where 3D is not drawn, a still picture of the same scene SHALL stand
+   in, with the steps written out.
 
 ### R3: The story
 

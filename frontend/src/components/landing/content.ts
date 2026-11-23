@@ -123,26 +123,49 @@ export const NOTICES: Notice[] = [
 /**
  * The hero's 3D story, one caption per step (the timing is in cluster/story.ts).
  * A pod that stops answering gets a restart, which is low risk: Argus acts at once.
+ * The ingress in the middle carries the traffic; Argus only watches and fixes.
  */
 export const CLUSTER_STORY = [
-  { title: "Traffic flows to four pods", text: "Every customer request is served." },
-  { title: "One pod stops answering", text: "The requests sent to it start failing." },
+  {
+    title: "Traffic flows to every app",
+    text: "The ingress spreads customer requests over four apps.",
+  },
+  {
+    title: "A pod stops answering",
+    text: "Requests sent to it start failing, and the alert goes to Argus.",
+  },
   {
     title: "Argus restarts it",
     text: "A restart is low risk, so Argus acts at once. No one is paged.",
   },
   {
-    title: "Verified, all four serving",
-    text: "Healthy again in seconds, and checked before Argus says so.",
+    title: "Recovered and checked",
+    text: "Every request is served again, seconds later.",
   },
 ];
 
-/** The message Argus sends at the end of the hero's story, shown as a small toast. */
-export const CLUSTER_NOTICE = {
-  title: "checkout is healthy again",
-  text: "Restarted without paging anyone. 4 of 4 pods serving.",
-  time: "now",
+/** The apps of the hero's cluster, as its status card lists them. */
+export const CLUSTER_APPS = ["checkout", "payments", "search", "cart"];
+/** The app whose pod stops answering. */
+export const FAILING_APP = "payments";
+
+/** The cards over the hero's scene. */
+export const CLUSTER_CARDS = {
+  traffic: { title: "Customer traffic", text: "through the ingress" },
+  failure: { title: "Failure detected", text: "payments: 1 pod not answering" },
+  recovery: { title: "Argus is on it", text: "Restarting the pod (low risk)" },
+  healthy: { title: "Traffic healthy", text: "Every request served" },
+  recovered: { title: "Recovered in seconds", text: "Checked healthy. No one paged." },
+  status: "App status",
 };
+
+/** What the status card says about an app. */
+export const HEALTH_WORDS = {
+  healthy: "Healthy",
+  failing: "Not answering",
+  restarting: "Restarting",
+  recovered: "Recovered",
+} as const;
 
 /** What Argus says when it will not fix something: the exit check's escalation. */
 export const ESCALATED: Notice = {

@@ -1,17 +1,20 @@
 /**
  * The timing of the hero's 3D story, in seconds of one loop. The scene moves by it
- * and the captions follow it, so both always tell the same moment.
+ * and the captions and cards follow it, so all of them always tell the same moment.
  *
- * Traffic flows to four pods; one stops answering and its requests fail; Argus
- * comes, finds the cause and restarts it (a restart is low risk, so it acts at
+ * Customer traffic flows through the ingress to four apps; a pod of payments stops
+ * answering and the requests sent to it fail; the alert reaches Argus, which flies
+ * over, finds the cause and restarts the pod (a restart is low risk, so it acts at
  * once); the new pod is checked and traffic flows to all four again.
  */
 export const LOOP_SECONDS = 13;
 
 export const T = {
-  /** The pod stops answering: requests sent to it start failing. */
+  /** A pod of payments stops answering: requests sent to it start failing. */
   dies: 3.5,
-  /** Argus takes it out of service and flies over. */
+  /** The alert runs along the line from payments to Argus. */
+  alert: 4.1,
+  /** Argus takes the pod out of service and flies over. */
   argus: 5.0,
   /** Argus reads the evidence: the scan. */
   scan: 5.8,
@@ -21,8 +24,10 @@ export const T = {
   rises: 7.2,
   /** Healthy, checked, back in service. */
   verified: 7.8,
-  /** Argus is back on its perch. */
+  /** Argus is back over the ingress. */
   home: 9.0,
+  /** "Recovered" turns back into "Healthy" in the status card. */
+  settled: 11.6,
 } as const;
 
 /** When each caption starts (CLUSTER_STORY in content.ts has the words). */
@@ -36,4 +41,15 @@ export function stepAt(seconds: number): number {
     if (t >= start) step = index;
   });
   return step;
+}
+
+export type AppHealth = "healthy" | "failing" | "restarting" | "recovered";
+
+/** What the status card says about the app whose pod fails, at a moment of the loop. */
+export function failingAppAt(seconds: number): AppHealth {
+  const t = ((seconds % LOOP_SECONDS) + LOOP_SECONDS) % LOOP_SECONDS;
+  if (t >= T.dies && t < T.argus) return "failing";
+  if (t >= T.argus && t < T.verified) return "restarting";
+  if (t >= T.verified && t < T.settled) return "recovered";
+  return "healthy";
 }
