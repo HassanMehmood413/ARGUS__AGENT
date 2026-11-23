@@ -240,19 +240,21 @@ def _readiness_failures(evidence: Evidence) -> list[str]:
 def _not_responding_signals(evidence: Evidence) -> list[str]:
     """A process that is alive and answers nothing.
 
-    All four must hold: the container is running, it is not ready, it has
-    never restarted, and its readiness probe is reported as failing.  A
-    container that has restarted is in a crash loop, even while it happens to
-    be running; one that is not ready without a failing probe may simply still
-    be starting.
+    All four must hold: the container is running, it is not ready, it is not
+    in a crash loop, and its readiness probe is reported as failing.  A
+    crash-looping container can be running for a moment between two crashes;
+    its status or its BackOff events give it away.  Restarts alone do not: a
+    node restart gives every container one (seen on the kind cluster, with
+    reason Unknown and exit code 255), and the frozen app is still frozen.  A
+    container that is not ready without a failing probe may still be starting.
     """
     pod = evidence.pod
-    if pod is None or pod_status(pod) != "Running" or pod.ready or pod.restart_count != 0:
+    if pod is None or pod_status(pod) != "Running" or pod.ready or shows_crash_loop(evidence):
         return []
     failures = _readiness_failures(evidence)
     if not failures:
         return []
-    return ["pod status: Running, not ready (0 restarts)", *failures]
+    return [f"pod status: Running, not ready ({pod.restart_count} restarts)", *failures]
 
 
 def _memory_pressure_signals(evidence: Evidence) -> list[str]:

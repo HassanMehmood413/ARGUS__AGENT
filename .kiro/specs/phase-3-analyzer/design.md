@@ -87,11 +87,15 @@ returns False before anything else is looked at. This holds for any
 
 ### Prompt
 
-`app/prompts/diagnosis.v2.md` holds the system message and the layout of the user
+`app/prompts/diagnosis.v4.md` holds the system message and the layout of the user
 message. (v1 told the model to propose nothing "whenever the evidence does not show the
 cause clearly"; with gpt-4o-mini that escalated frozen-specter, whose hang has no visible
-cause. v2 says a restart is the fix for a hang whatever caused it. v1 stays on disk:
-an incident names the version it was asked with.) `render_prompt(context, hint, marker)` fills it. The file name carries the
+cause. v2 says a restart is the fix for a hang whatever caused it. v3 stops calling a
+hung process one that "has not restarted": after a node restart on the kind cluster every
+container had restarted twice, and frozen-specter was still frozen. v4 defines escalate
+as "no action, a human takes over": under v3 the model proposed the rollback for
+cursed-release and set escalate as well, and the guardrails, rightly, kept nothing.
+Earlier versions stay on disk: an incident names the version it was asked with.) `render_prompt(context, hint, marker)` fills it. The file name carries the
 version; a change of wording is a new file, and the version is stored on the Diagnosis
 (`prompt_version`).
 
@@ -239,7 +243,7 @@ last exit code not 0, and no OOM or image-pull signal.
 | `bad_release` | waiting on an image pull; pull failure events | `rollback_deployment`, if an earlier revision exists or the history is unknown |
 | `crash_loop`, app-caused | exit code not 0, reason `Error` | none; escalate |
 | `crash_loop`, other | crash loop without a readable exit code | none; escalate ("cause not visible in the evidence") |
-| `not_responding` | running, not ready, no restart, readiness probe failures | `restart_deployment` |
+| `not_responding` | running, not ready, not in a crash loop, readiness probe failures (restarts alone do not count: a node restart gives every container one) | `restart_deployment` |
 | `cpu_saturation` | CPU usage at 90% of the CPU limit | `scale_deployment` to one more replica, inside the bounds |
 | `healthy` | running, ready, no warning events | none |
 | `unknown` | none of the above | none; escalate |
@@ -341,7 +345,7 @@ the scenario `not_responding` of the manual trigger.
 | `LLMProvider`, `FakeLLM`, `OpenAIProvider`, `LLMUnavailableError` | `app/integrations/llm.py` | Produce a Diagnosis; structured output; timeout, retry, call budget |
 | `LLMDiagnosis`, `LLMAction` | `app/agents/diagnosis.py` | The schema the LLM must answer in |
 | `render_prompt`, `fence` | `app/agents/prompt.py` | Build the prompt; fence untrusted text |
-| Prompt template | `app/prompts/diagnosis.v2.md` (v1 kept) | System message and layout, versioned by file name |
+| Prompt template | `app/prompts/diagnosis.v4.md` (v1 to v3 kept) | System message and layout, versioned by file name |
 | `apply_guardrails` | `app/agents/guardrails.py` | Bound, drop, escalate; record what changed |
 | `detect`, `diagnose_from_patterns`, `suggest_memory_limit`, `is_app_caused_crash_loop` | `app/agents/patterns.py` | Hint, `FakeLLM`, fallback |
 | `analyze` | `app/agents/nodes/analyze.py` | Hint, LLM call, fallback, guardrails |

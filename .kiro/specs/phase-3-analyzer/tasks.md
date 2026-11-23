@@ -51,7 +51,7 @@ task 2 is built the key must not be used at all: the code before it has no
   Extend `app/agents/patterns.py`:
   - `is_app_caused_crash_loop(evidence)`: crash loop, termination reason `Error`, exit
     code not 0, no OOM and no image-pull signal.
-  - New categories `not_responding` (running, not ready, no restart, readiness probe
+  - New categories `not_responding` (running, not ready, not in a crash loop, readiness probe
     failures) and `cpu_saturation` (CPU usage at 90% of a known CPU limit).
   - A crash loop proposes no action any more and asks for escalation; a hung process
     proposes `restart_deployment`; CPU saturation proposes one more replica.

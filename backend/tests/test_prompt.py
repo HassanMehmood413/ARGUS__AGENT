@@ -141,7 +141,7 @@ def _outside(user: str, marker: str = MARKER) -> str:
 class TestTemplate:
     def test_version_and_sections(self) -> None:
         template = load_template()
-        assert template.version == PROMPT_VERSION == "diagnosis.v2"
+        assert template.version == PROMPT_VERSION == "diagnosis.v4"
         assert template.system.startswith("You are Argus")
         assert template.user.startswith("Incident: Deployment {{deployment}}")
         assert "<!--" not in template.system + template.user
@@ -149,7 +149,7 @@ class TestTemplate:
     def test_every_placeholder_is_filled(self) -> None:
         rendered = render_prompt(_context(), diagnose_from_patterns(_context()), MARKER)
         assert "{{" not in rendered.system + rendered.user
-        assert rendered.version == "diagnosis.v2"
+        assert rendered.version == "diagnosis.v4"
 
     def test_the_system_message_says_fenced_text_is_data(self) -> None:
         system = render_prompt(_context(), diagnose_from_patterns(_context()), MARKER).system
@@ -164,7 +164,7 @@ class TestTemplate:
 
     def test_every_version_on_disk_still_loads(self) -> None:
         """Earlier versions stay: incidents name the version they were asked with."""
-        for version in ("diagnosis.v1", "diagnosis.v2"):
+        for version in ("diagnosis.v1", "diagnosis.v2", "diagnosis.v3", "diagnosis.v4"):
             template = load_template(version)
             assert template.version == version
             assert "{{marker}}" in template.system
@@ -172,10 +172,25 @@ class TestTemplate:
     def test_v2_tells_the_model_to_restart_a_hang_whatever_caused_it(self) -> None:
         """Found with gpt-4o-mini: under v1 it escalated frozen-specter because it
         could not see why the process hung."""
-        system = load_template("diagnosis.v2").system
+        system = load_template(PROMPT_VERSION).system
         assert "whatever made it hang" in system
         assert "you need not know why it hung" in system
         assert "bare Kubernetes quantity" in system
+
+    def test_v4_says_escalate_means_no_action(self) -> None:
+        """Found in the exit check: under v3 the model proposed the rollback for
+        cursed-release and set escalate as well, so nothing was proposed."""
+        system = load_template(PROMPT_VERSION).system
+        assert "true and the reason only when you propose no action" in system
+        assert "Whenever you propose an action, set escalate to false" in system
+
+    def test_v3_does_not_call_a_hang_one_without_restarts(self) -> None:
+        """Found on the kind cluster: a node restart gives every container restarts,
+        and a frozen app is still frozen."""
+        system = load_template(PROMPT_VERSION).system
+        assert "has not restarted" not in system
+        assert "not in a crash loop" in system
+        assert "restarts alone, such as those a node restart causes" in system
 
     @pytest.mark.parametrize("version", ["../secrets", "diagnosis", "Diagnosis.v1", "x.v1/.."])
     def test_a_version_is_a_name_not_a_path(self, version: str) -> None:

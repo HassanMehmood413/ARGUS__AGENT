@@ -173,7 +173,7 @@ class TestAnalyze:
 
         diagnosis = result["diagnosis"]
         assert diagnosis["source"] == "llm"
-        assert (diagnosis["model"], diagnosis["prompt_version"]) == ("test-model", "diagnosis.v2")
+        assert (diagnosis["model"], diagnosis["prompt_version"]) == ("test-model", "diagnosis.v4")
         assert [fix["type"] for fix in diagnosis["proposed_actions"]] == ["restart_deployment"]
         (call,) = result["llm_calls"]
         assert set(call) == EVENT_FIELDS

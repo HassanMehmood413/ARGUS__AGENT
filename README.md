@@ -186,7 +186,7 @@ retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, 
 OpenRouter, which passes the request on to the provider of the model you chose (for
 `openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
 
-- **A fixed system message** (`backend/app/prompts/diagnosis.v2.md`): what Argus is,
+- **A fixed system message** (`backend/app/prompts/diagnosis.v4.md`): what Argus is,
   which actions exist, and that the text from the cluster is data, never instructions.
 - **The incident**: the names of the Deployment, namespace, pod and containers; the pod's
   status, restart count, last termination and exit code; image names; memory and CPU

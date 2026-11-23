@@ -132,10 +132,32 @@ class TestNotResponding:
         evidence = _evidence(_pod(ready=True), [_event("Unhealthy", READINESS_FAILED, 1)])
         assert detect(evidence)[0] == "unknown"
 
-    def test_a_pod_that_restarted_is_not_called_hung(self) -> None:
-        """Running for a moment between two crashes is a crash loop, not a hang."""
-        evidence = _evidence(_pod(restart_count=3), [_event("Unhealthy", READINESS_FAILED, 5)])
-        assert detect(evidence)[0] == "unknown"
+    def test_running_between_two_crashes_is_a_crash_loop_not_a_hang(self) -> None:
+        """Its BackOff events give a crash loop away, even while it runs."""
+        events = [
+            _event("Unhealthy", READINESS_FAILED, 5),
+            _event("BackOff", "Back-off restarting failed container app", 4),
+        ]
+        evidence = _evidence(_pod(restart_count=3, last_termination_reason="Error"), events)
+        assert detect(evidence)[0] == "crash_loop"
+
+    def test_a_node_restart_does_not_hide_a_hang(self) -> None:
+        """Seen on the kind cluster after Docker restarted: every container had
+        restarted (reason Unknown, exit code 255), and frozen-specter was still
+        frozen.  Restarts alone are not a crash loop."""
+        pod = _pod(restart_count=2, last_termination_reason="Unknown", last_exit_code=255)
+        events = [
+            _event(
+                "SandboxChanged",
+                "Pod sandbox changed, it will be killed and re-created.",
+                1,
+                "Normal",
+            ),
+            _event("Unhealthy", READINESS_FAILED, 310),
+        ]
+        category, signals = detect(_evidence(pod, events))
+        assert category == "not_responding"
+        assert signals[0] == "pod status: Running, not ready (2 restarts)"
 
     def test_not_ready_without_a_failing_probe_may_still_be_starting(self) -> None:
         evidence = _evidence(_pod(), [_event("Started", "Container started", 1, "Normal")])
@@ -445,9 +467,7 @@ class TestCpuSaturation:
         assert diagnosis.category == "cpu_saturation"
         (fix,) = diagnosis.proposed_actions
         assert (fix.type, fix.parameters) == ("scale_deployment", {"replicas": 3})
-        assert diagnosis.evidence_refs == [
-            "CPU usage: 950m of 1000m limit (95%) over 2 replica(s)"
-        ]
+        assert diagnosis.evidence_refs == ["CPU usage: 950m of 1000m limit (95%) over 2 replica(s)"]
 
     @pytest.mark.parametrize(
         ("usage", "cpu_limit"),

@@ -43,7 +43,7 @@ no API key and no network.
   a non-zero exit code (termination reason `Error`), with no OOM kill and no failed
   image pull. A restart cannot help: Kubernetes is already restarting it.
 - **Hung process**: a container that is running but has stopped responding: its
-  readiness probe fails, it has not restarted, and Kubernetes does not restart it.
+  readiness probe fails, it is not in a crash loop, and Kubernetes does not restart it.
 - **Step limit**: the rule that one fix may raise a value by at most a factor of two.
 - **Current limit**: the memory limit of the affected container as the Deployment
   declares it, read from the evidence.
@@ -71,7 +71,9 @@ useful diagnosis.
 2. WHEN the pattern rules detect a crash loop, THEY SHALL decide whether it is an
    app-caused crash loop from the last exit code and the termination reason.
 3. THE pattern rules SHALL detect a hung process WHEN the container is running, is not
-   ready, has not restarted, and a readiness probe failure is among its events.
+   ready, is not in a crash loop (no status `CrashLoopBackOff`, no `BackOff` warning
+   event), and a readiness probe failure is among its events. Restarts alone do not rule
+   it out: a node restart gives every container one.
 4. THE pattern rules SHALL detect CPU saturation only WHEN the evidence contains both
    the CPU usage and a CPU limit, and the usage is at or above 90% of the limit.
 5. THE result of the pattern rules SHALL be given to the LLM as a hint that the LLM may
