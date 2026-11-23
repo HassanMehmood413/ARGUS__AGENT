@@ -13,6 +13,7 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "paths": { "@/*": ["./src/*"] },
     "types": ["vite/client", "@testing-library/jest-dom/vitest"]
   },
   "include": ["src", "vite.config.ts"]

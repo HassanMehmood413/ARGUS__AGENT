@@ -15,6 +15,11 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // "@/" is src/, as the Magic UI components import it ("@/lib/utils"). Vite
+    // resolves "/src" from the project root, so no path module is needed.
+    resolve: {
+      alias: { "@": "/src" },
+    },
     server: {
       port: 5173,
       proxy: {

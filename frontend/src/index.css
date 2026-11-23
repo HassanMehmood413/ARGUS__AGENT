@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 /*
+ * Dark styles follow the `dark` class on <html> (always set, see index.html), so
+ * the `dark:` styles of the Magic UI components apply whatever the visitor's system
+ * theme is: the app has only ever been dark.
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
  * Graveyard theme tokens (foundation spec R8.2).
  * Declared as CSS variables, so Tailwind generates utilities such as
  * `bg-night-sky`, `text-ghost-white` and `border-tomb-stone`, and plain CSS can
@@ -14,11 +21,113 @@
   --color-blood-moon: #c0392b;
   --color-fog: #bdc3c7;
   --color-night-sky: #0d1117;
+
+  /*
+   * Landing page tokens (spec phase-5-landing). The names Magic UI uses
+   * (background, foreground, border, muted) plus the Kiroween accents. Every
+   * text colour here has a contrast of at least 4.5:1 on --color-background.
+   */
+  --color-background: #07080d;
+  --color-foreground: #f0eef6;
+  --color-card: #0d0f17;
+  --color-border: #232533;
+  --color-muted: #151722;
+  --color-muted-foreground: #a9a6bb;
+  --color-spectral: #a78bfa;
+  --color-spectral-deep: #7c3aed;
+  --color-pumpkin: #fb923c;
+  --color-ecto: #4ade80;
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono:
+    ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  /* Magic UI animations (the keyframes are below). */
+  --animate-shiny-text: shiny-text 8s infinite;
+  --animate-aurora: aurora 8s ease-in-out infinite alternate;
+  --animate-marquee: marquee var(--duration) infinite linear;
+  --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
+  --animate-shimmer-slide: shimmer-slide var(--speed) ease-in-out infinite alternate;
+  --animate-spin-around: spin-around calc(var(--speed) * 2) infinite linear;
+
+  @keyframes shiny-text {
+    0%,
+    90%,
+    100% {
+      background-position: calc(-100% - var(--shiny-width)) 0;
+    }
+    30%,
+    60% {
+      background-position: calc(100% + var(--shiny-width)) 0;
+    }
+  }
+
+  /* Magic UI's aurora, without its rotation and scaling: a long line must not swing. */
+  @keyframes aurora {
+    0% {
+      background-position: 0% 50%;
+    }
+    25% {
+      background-position: 50% 100%;
+    }
+    50% {
+      background-position: 100% 50%;
+    }
+    75% {
+      background-position: 50% 0%;
+    }
+    100% {
+      background-position: 0% 50%;
+    }
+  }
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(-100% - var(--gap)));
+    }
+  }
+
+  @keyframes marquee-vertical {
+    from {
+      transform: translateY(0);
+    }
+    to {
+      transform: translateY(calc(-100% - var(--gap)));
+    }
+  }
+
+  @keyframes shimmer-slide {
+    to {
+      transform: translate(calc(100cqw - 100%), 0);
+    }
+  }
+
+  @keyframes spin-around {
+    0% {
+      transform: translateZ(0) rotate(0);
+    }
+    15%,
+    35% {
+      transform: translateZ(0) rotate(90deg);
+    }
+    65%,
+    85% {
+      transform: translateZ(0) rotate(270deg);
+    }
+    100% {
+      transform: translateZ(0) rotate(360deg);
+    }
+  }
 }
 
 @layer base {
   html {
     color-scheme: dark;
+    /* Anchors land below the landing page's sticky navigation. */
+    scroll-padding-top: 5rem;
   }
 
   body {
@@ -36,5 +145,20 @@
   :focus-visible {
     outline: 2px solid var(--color-ghost-white);
     outline-offset: 2px;
+  }
+}
+
+/*
+ * Reduced motion (spec phase-5-landing R4.1): no CSS animation runs. The motion
+ * components read the same setting (lib/motion.ts) and show their final state.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
