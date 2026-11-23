@@ -14,7 +14,9 @@ import pytest
 
 from app.config import Settings
 from app.integrations.kubernetes import (
+    DeploymentInfo,
     KubernetesClient,
+    PodEvent,
     PodInfo,
     PreviousLogsUnavailableError,
     ReplicaSetInfo,
@@ -38,6 +40,36 @@ def fake() -> KubernetesClient:
 
 
 class TestFakeMirrorsARealCluster:
+    @pytest.mark.anyio
+    async def test_the_five_demo_apps_in_the_namespace_asked_for(
+        self, fake: KubernetesClient
+    ) -> None:
+        deployments = await fake.list_deployments("staging")
+        assert [d.name for d in deployments] == [
+            "crash-wraith",
+            "cursed-release",
+            "frozen-specter",
+            "healthy-ghost",
+            "memory-zombie",
+        ]
+        assert {d.namespace for d in deployments} == {"staging"}
+        assert all(d.labels["argus.dev/victim"] == "true" for d in deployments)
+        healthy = {d.name: d.ready_replicas for d in deployments}
+        assert healthy == {
+            "crash-wraith": 0,
+            "cursed-release": 1,
+            "frozen-specter": 0,
+            "healthy-ghost": 1,
+            "memory-zombie": 0,
+        }
+
+    @pytest.mark.anyio
+    async def test_listed_deployments_are_copies(self, fake: KubernetesClient) -> None:
+        first = await fake.list_deployments("default")
+        first[0].labels["argus.dev/victim"] = "false"
+        again = await fake.list_deployments("default")
+        assert again[0].labels["argus.dev/victim"] == "true"
+
     @pytest.mark.anyio
     async def test_crash_looping_pods_are_running_with_a_waiting_container(
         self, fake: KubernetesClient
@@ -184,6 +216,60 @@ class TestInterface:
 
         with pytest.raises(TypeError, match="abstract"):
             Partial(Settings())  # type: ignore[abstract]
+
+    @pytest.mark.anyio
+    async def test_by_default_the_deployments_come_from_the_replica_sets(self) -> None:
+        """An implementation without its own list (a test double) still lists
+        its Deployments: each owner of a ReplicaSet once, read one by one."""
+        read: list[str] = []
+
+        class ReadsOnly(KubernetesClient):
+            async def _list_pods(self, namespace: str) -> list[PodInfo]:
+                return []
+
+            async def _get_pod_logs(
+                self, pod_name: str, namespace: str, tail_lines: int, container: str | None
+            ) -> str:
+                return ""
+
+            async def _get_pod_logs_previous(
+                self, pod_name: str, namespace: str, tail_lines: int, container: str | None
+            ) -> str:
+                return ""
+
+            async def _get_events(
+                self, namespace: str, field_selector: str | None, pod_name: str | None
+            ) -> list[PodEvent]:
+                return []
+
+            async def _get_deployment(
+                self, deployment_name: str, namespace: str
+            ) -> DeploymentInfo | None:
+                read.append(deployment_name)
+                if deployment_name == "gone":
+                    return None
+                return DeploymentInfo(
+                    name=deployment_name,
+                    namespace=namespace,
+                    revision=1,
+                    replicas=1,
+                    ready_replicas=1,
+                    updated_replicas=1,
+                )
+
+            async def _get_replicasets(self, namespace: str) -> list[ReplicaSetInfo]:
+                return [
+                    _rs("web-2", "web", revision=2),
+                    _rs("web-1", "web", revision=1),
+                    _rs("api-1", "api"),
+                    _rs("gone-1", "gone"),
+                    _rs("standalone", None),
+                ]
+
+        client = ReadsOnly(Settings(watched_namespaces=WATCHED))
+        deployments = await client.list_deployments("default")
+        assert [d.name for d in deployments] == ["api", "web"]
+        assert sorted(read) == ["api", "gone", "web"]
 
 
 # ── Deployment resolution through owner references ────────────────────────────

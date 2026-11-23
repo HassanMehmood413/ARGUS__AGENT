@@ -49,6 +49,10 @@ shapes, not in more colours:
 | `out_of_memory` | MemoryStick | Out of memory | broken |
 | `bad_release` | PackageX | Bad release | broken |
 | `not_responding` | Snowflake (the frozen candle) | Not responding | broken |
+| `unhealthy` | TriangleAlert | Unhealthy | broken |
+
+`unhealthy` is any other broken pod (a bad config, a pod the scheduler cannot place, a
+failed pod); its detail names the pod's status.
 
 - calm: grey icon, quiet border.
 - active: orange icon; the owl's eyes open on the grave and a slow ring turns.
@@ -103,20 +107,22 @@ frontend/src/
   "apps": [{
     "name": "memory-zombie", "namespace": "crypt",
     "state": "awaiting_approval",
-    "detail": "Wants to set memory limit (medium risk)",
+    "detail": "Wants to raise its memory limit (medium risk)",
     "severity": "high",
     "replicas": 1, "readyReplicas": 0, "restarts": 4, "victim": true,
     "incident": {"id": "…", "status": "awaiting_approval", "severity": "high",
                  "proposedAction": "set_memory_limit", "risk": "medium",
                  "createdAt": "…", "updatedAt": "…"}
   }],
-  "problems": [{"namespace": "payments", "message": "Argus may not read this namespace: give it a RoleBinding (install step 3)."}],
+  "problems": [{"namespace": "payments", "message": "Argus may not read this namespace. Bind the argus-agent ClusterRole there with a RoleBinding (see deploy/argus-rbac.yaml)."}],
   "checkedAt": "…"
 }
 ```
 
-`severity` drives the fog: the incident's severity while it is open or recent, `high`
-for a broken app without an incident, `null` for a calm grave.
+`severity` drives the fog: the incident's severity while Argus works on it or after it
+was handed to a human, `high` for any other broken app, `null` for a calm grave. The
+detail is one line of at most 100 characters; when it quotes the model, an em dash
+becomes a comma.
 
 ### `GET /api/v1/incidents?limit=50`
 
@@ -175,7 +181,10 @@ Rate limits: once per app every 90 seconds, and ten times in total every 10 minu
 
 No new tables. `PodInfo` gains `started_at`, the time its container last started,
 read from the container status: a pod that is running but not ready for more than 30
-seconds is "Not responding"; before that it is "Starting".
+seconds is "Not responding"; before that it is "Starting". It also gains
+`terminating` (its deletion has begun): the graveyard leaves such pods out, because
+after a restart or a rollback the old pods linger for up to 30 seconds and say nothing
+about the app as it is now.
 
 ## Correctness Properties
 

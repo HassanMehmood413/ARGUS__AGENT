@@ -192,10 +192,12 @@ def map_pod(pod: Any) -> PodInfo:
     waiting_reason: str | None = None
     waiting_message: str | None = None
     terminated = None
+    started_at: datetime | None = None
 
     if chosen is not None and chosen.state is not None:
         if chosen.state.running is not None:
             state = "running"
+            started_at = chosen.state.running.started_at
         elif chosen.state.waiting is not None:
             state = "waiting"
             waiting_reason = chosen.state.waiting.reason
@@ -225,6 +227,8 @@ def map_pod(pod: Any) -> PodInfo:
         last_exit_code=terminated.exit_code if terminated is not None else None,
         owner_kind=owner.kind if owner is not None else None,
         owner_name=owner.name if owner is not None else None,
+        started_at=started_at if isinstance(started_at, datetime) else None,
+        terminating=meta.deletion_timestamp is not None,
     )
 
 
@@ -507,6 +511,15 @@ class RealKubernetesClient(KubernetesClient):
             limit=_LIST_LIMIT,
         )
         return [map_replicaset(rs) for rs in result.items or []]
+
+    async def _list_deployments(self, namespace: str) -> list[DeploymentInfo]:
+        result = await self._call(
+            "list_deployments",
+            self._apps.list_namespaced_deployment,
+            namespace,
+            limit=_LIST_LIMIT,
+        )
+        return [map_deployment(deployment) for deployment in result.items or []]
 
     # ── Writes ────────────────────────────────────────────────────────────────
 

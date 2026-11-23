@@ -43,8 +43,9 @@ glance, so that I know within five seconds whether anything needs me.
 3. The grave state SHALL combine the pods and the latest incident: an incident Argus
    is working on (investigating, waiting for approval, applying or checking a fix)
    decides first; then a broken pod (crash loop, out of memory, bad release, not
-   responding, or an incident handed to a human); then a fix made in the last 15
-   minutes ("Fixed"); otherwise "Healthy".
+   responding, or otherwise unhealthy), shown as "Needs a human" while the latest
+   incident was handed to a human; then a fix made in the last 15 minutes ("Fixed");
+   otherwise "Healthy", or "Starting" while replicas are not yet ready.
 4. A grave waiting for approval SHALL offer "Review fix" on the grave itself.
 5. A summary SHALL say how many apps there are, how many need you and how many Argus
    is working on.

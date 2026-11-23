@@ -8,10 +8,11 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
 ## Tasks
 
-- [ ] 1. **P5-T01: The graveyard's data** *(owner: Claude)*
+- [x] 1. **P5-T01: The graveyard's data** *(owner: Claude)*
 
   - `KubernetesClient.list_deployments` (real: one list call; fake: the demo apps;
-    base: from ReplicaSets, so test doubles keep working); `PodInfo.started_at`.
+    base: from ReplicaSets, so test doubles keep working); `PodInfo.started_at` and
+    `PodInfo.terminating`.
   - `app/graveyard.py`: `grave_state()` and its one line of detail; Property 1.
   - `GET /api/v1/apps`, each namespace's cluster reads cached 3 s; unreadable
     namespaces in `problems`.

@@ -623,6 +623,12 @@ class FakeAppsApi:
             items=[rs for rs in self.replica_sets if rs.metadata.namespace == namespace]
         )
 
+    def list_namespaced_deployment(self, namespace: str, **kwargs: Any) -> Any:
+        self._record("list_namespaced_deployment", (namespace,), kwargs)
+        return SimpleNamespace(
+            items=[d for d in self.deployments if d.metadata.namespace == namespace]
+        )
+
     def patch_namespaced_deployment(
         self, name: str, namespace: str, body: Any, **kwargs: Any
     ) -> Any:

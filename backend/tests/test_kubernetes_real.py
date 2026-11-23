@@ -21,6 +21,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -28,6 +29,7 @@ import urllib3
 from hypothesis import given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
+from kubernetes import client as k8s
 from kubernetes.config.config_exception import ConfigException
 
 from app.config import Settings
@@ -153,6 +155,38 @@ class TestListPods:
 
 
 class TestMapPod:
+    def test_a_running_container_carries_its_start_time(self) -> None:
+        info = map_pod(
+            kf.pod("web-5d4f8c7b9-zx8kq", "web", statuses=[kf.container_status(kf.running())])
+        )
+        assert info.started_at == datetime(2026, 11, 22, 9, 30, tzinfo=UTC)
+
+    def test_no_start_time_unless_the_container_is_running_and_says_when(self) -> None:
+        waiting = kf.pod(
+            "web-5d4f8c7b9-zx8kq",
+            "web",
+            statuses=[kf.container_status(kf.waiting("CrashLoopBackOff"))],
+        )
+        unscheduled = kf.pod("web-5d4f8c7b9-zx8kq", "web", phase="Pending")
+        running_since_unknown = kf.pod(
+            "web-5d4f8c7b9-zx8kq",
+            "web",
+            statuses=[
+                kf.container_status(k8s.V1ContainerState(running=k8s.V1ContainerStateRunning()))
+            ],
+        )
+        assert map_pod(waiting).started_at is None
+        assert map_pod(unscheduled).started_at is None
+        info = map_pod(running_since_unknown)
+        assert (info.state, info.started_at) == ("running", None)
+
+    def test_a_pod_being_deleted_is_terminating(self) -> None:
+        pod = kf.pod("web-5d4f8c7b9-zx8kq", "web", statuses=[kf.container_status(kf.running())])
+        assert map_pod(pod).terminating is False
+        assert pod.metadata is not None
+        pod.metadata.deletion_timestamp = datetime(2026, 11, 22, 9, 35, tzinfo=UTC)
+        assert map_pod(pod).terminating is True
+
     def test_the_failing_container_describes_a_multi_container_pod(self) -> None:
         pod = kf.pod(
             "web-5d4f8c7b9-zx8kq",
@@ -445,6 +479,50 @@ class TestDeployments:
         assert app.cpu_limit is None
 
     @pytest.mark.anyio
+    async def test_every_deployment_of_the_namespace_in_one_call(self) -> None:
+        client, core, apps = _client()
+        deployments = await client.list_deployments("crypt")
+
+        assert [d.name for d in deployments] == [
+            "crash-wraith",
+            "cursed-release",
+            "frozen-specter",
+            "healthy-ghost",
+            "memory-zombie",
+        ]
+        assert {d.namespace for d in deployments} == {"crypt"}
+        zombie = deployments[-1]
+        assert (zombie.ready_replicas, zombie.containers[0].memory_limit) == (0, "64Mi")
+        assert zombie.labels["argus.dev/victim"] == "true"
+        (call,) = apps.called("list_namespaced_deployment")
+        assert call["limit"] == kubernetes_real._LIST_LIMIT
+        assert len(apps.calls) == 1
+        assert core.calls == []
+
+    @pytest.mark.anyio
+    async def test_deployments_are_listed_by_name_from_the_namespace_asked(self) -> None:
+        apps = kf.FakeAppsApi(
+            deployments=[
+                kf.deployment("web"),
+                kf.deployment("api"),
+                kf.deployment("cache", namespace="other"),
+            ]
+        )
+        client, _, _ = _client(apps=apps)
+        assert [d.name for d in await client.list_deployments("crypt")] == ["api", "web"]
+
+    @pytest.mark.anyio
+    async def test_a_forbidden_list_of_deployments_is_raised(self) -> None:
+        apps = kf.FakeAppsApi()
+        apps.failing_calls["list_namespaced_deployment"] = kf.api_error(
+            403, 'deployments.apps is forbidden: User "argus" cannot list', reason="Forbidden"
+        )
+        client, _, _ = _client(apps=apps)
+        with pytest.raises(KubernetesApiError) as exc_info:
+            await client.list_deployments("crypt")
+        assert exc_info.value.status == 403
+
+    @pytest.mark.anyio
     async def test_missing_deployment_is_none(self) -> None:
         client, _, _ = _client()
         assert await client.get_deployment("no-such-app", "crypt") is None
@@ -513,9 +591,10 @@ class TestTimeoutsAndErrors:
         await client.get_events("crypt")
         await client.get_deployment("memory-zombie", "crypt")
         await client.get_replicasets("crypt")
+        await client.list_deployments("crypt")
 
         timeouts = [kwargs["_request_timeout"] for _, _, kwargs in core.calls + apps.calls]
-        assert timeouts == [7.0] * 5
+        assert timeouts == [7.0] * 6
 
     @pytest.mark.anyio
     async def test_slow_call_raises_timeout_error(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -659,6 +738,8 @@ class TestGuards:
             await client.get_deployment("memory-zombie", "default")
         with pytest.raises(NamespaceNotWatchedError):
             await client.get_replicasets("default")
+        with pytest.raises(NamespaceNotWatchedError):
+            await client.list_deployments("default")
         assert core.calls == []
         assert apps.calls == []
 
@@ -692,6 +773,7 @@ def test_any_unwatched_namespace_is_refused_before_any_api_call(namespace: str) 
             client.get_events(namespace),
             client.get_deployment("any-app", namespace),
             client.get_replicasets(namespace),
+            client.list_deployments(namespace),
         ]
         for read in reads:
             with pytest.raises(NamespaceNotWatchedError):

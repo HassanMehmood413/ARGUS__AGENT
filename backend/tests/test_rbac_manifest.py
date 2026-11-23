@@ -62,6 +62,7 @@ API_CALLS: dict[str, Grant] = {
     "read_namespaced_pod_log": ("", "pods/log", "get"),
     "list_namespaced_event": ("", "events", "list"),
     "read_namespaced_deployment": ("apps", "deployments", "get"),
+    "list_namespaced_deployment": ("apps", "deployments", "list"),
     "list_namespaced_replica_set": ("apps", "replicasets", "list"),
     "patch_namespaced_deployment": ("apps", "deployments", "patch"),
 }

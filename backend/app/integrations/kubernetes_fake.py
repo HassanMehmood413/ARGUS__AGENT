@@ -503,3 +503,10 @@ class FakeKubernetesClient(KubernetesClient):
             for victim in FAKE_VICTIMS
             for replicaset in victim.replicasets
         ]
+
+    async def _list_deployments(self, namespace: str) -> list[DeploymentInfo]:
+        logger.debug("list_deployments namespace=%s (fake)", namespace)
+        return [
+            replace(victim.deployment, namespace=namespace, labels=dict(victim.deployment.labels))
+            for victim in FAKE_VICTIMS
+        ]

@@ -1,7 +1,7 @@
 """REST routes for incidents.
 
 Endpoints:
-    GET  /api/v1/incidents           — list all incidents, newest first
+    GET  /api/v1/incidents           — the newest incidents first (?limit, default 100)
     POST /api/v1/incidents           — manual trigger ("Summon test incident")
     GET  /api/v1/incidents/{id}      — single incident detail
     GET  /api/v1/incidents/{id}/events — stored event timeline, oldest first
@@ -11,8 +11,9 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from sqlmodel import Session, col, select
 
 from app.api.agent import resume_agent, run_agent
@@ -30,6 +31,9 @@ from app.db.models import Incident, IncidentEvent, IncidentSource, IncidentStatu
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
+
+DEFAULT_LIST_LIMIT = 100
+MAX_LIST_LIMIT = 500
 
 # Manual trigger: which demo victim each scenario points at, and how severe the
 # incident is shown.  What happens next is decided by the evidence, exactly as
@@ -58,9 +62,18 @@ def _get_or_404(incident_id: str, session: Session) -> Incident:
 
 
 @router.get("", response_model=list[IncidentResponse])
-def list_incidents(session: SessionDep) -> list[IncidentResponse]:
-    """Return all incidents ordered newest-first."""
-    incidents = session.exec(select(Incident).order_by(col(Incident.created_at).desc())).all()
+def list_incidents(
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
+) -> list[IncidentResponse]:
+    """Return the newest incidents first, at most *limit* of them.
+
+    Bounded so a dashboard that refreshes on every event never downloads weeks
+    of history (spec phase-5-haunted-ui, R5.4).
+    """
+    incidents = session.exec(
+        select(Incident).order_by(col(Incident.created_at).desc()).limit(limit)
+    ).all()
     return [IncidentResponse.model_validate(inc) for inc in incidents]
 
 

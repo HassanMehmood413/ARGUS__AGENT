@@ -200,6 +200,16 @@ class PodInfo:
     owner_kind: str | None = None                # e.g. "ReplicaSet"
     owner_name: str | None = None
 
+    started_at: datetime | None = None
+    """When the container last started running; None when it is not running or
+    the cluster did not say.  The graveyard tells a pod that is still starting
+    from one that stopped answering by it."""
+
+    terminating: bool = False
+    """The pod is being deleted (``metadata.deletionTimestamp`` is set), as the
+    old pods are for a while after a restart or a rollback.  It is on its way
+    out and says nothing about the app's health now."""
+
     @property
     def status(self) -> str:
         """The pod in one word, as ``kubectl get pods`` shows it in STATUS."""
@@ -632,6 +642,13 @@ class KubernetesClient(ABC):
         return await self._get_deployment(deployment_name, namespace)
 
     @final
+    async def list_deployments(self, namespace: str) -> list[DeploymentInfo]:
+        """Return every Deployment in *namespace*, by name: the graveyard's apps."""
+        self._check_namespace(namespace)
+        deployments = await self._list_deployments(namespace)
+        return sorted(deployments, key=lambda deployment: deployment.name)
+
+    @final
     async def get_replicasets(
         self, namespace: str, deployment_name: str | None = None
     ) -> list[ReplicaSetInfo]:
@@ -686,6 +703,17 @@ class KubernetesClient(ABC):
 
     @abstractmethod
     async def _get_replicasets(self, namespace: str) -> list[ReplicaSetInfo]: ...
+
+    async def _list_deployments(self, namespace: str) -> list[DeploymentInfo]:
+        """The Deployments that own ReplicaSets in *namespace*, read one by one.
+
+        The real and the fake client list them in one call; this default keeps
+        any other implementation (a test double) working without one.
+        """
+        replicasets = await self._get_replicasets(namespace)
+        names = sorted({rs.owner_deployment for rs in replicasets if rs.owner_deployment})
+        found = [await self._get_deployment(name, namespace) for name in names]
+        return [deployment for deployment in found if deployment is not None]
 
     # ── Writes ────────────────────────────────────────────────────────────────
     # Every write runs the same steps, in this order:

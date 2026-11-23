@@ -260,6 +260,11 @@ class TestNamespaceGuardReads:
         with pytest.raises(NamespaceNotWatchedError):
             await client_dry.get_events("monitoring")
 
+    @pytest.mark.anyio
+    async def test_list_deployments_unwatched_raises(self, client_dry: KubernetesClient) -> None:
+        with pytest.raises(NamespaceNotWatchedError):
+            await client_dry.list_deployments("kube-system")
+
 
 # ── Namespace guard — writes ──────────────────────────────────────────────────
 
@@ -421,6 +426,8 @@ def test_any_unwatched_namespace_refused_reads(namespace: str) -> None:
             await client.get_deployment("any-app", namespace)
         with pytest.raises(NamespaceNotWatchedError):
             await client.get_replicasets(namespace)
+        with pytest.raises(NamespaceNotWatchedError):
+            await client.list_deployments(namespace)
 
     asyncio.run(_run())
 

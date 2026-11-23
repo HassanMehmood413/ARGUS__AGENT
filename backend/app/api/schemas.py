@@ -16,6 +16,7 @@ from app.agents.diagnosis import Diagnosis
 from app.agents.evidence import Evidence
 from app.agents.nodes.verify import Verification
 from app.db.models import IncidentSource, IncidentStatus, Risk, Severity
+from app.graveyard import GraveState
 from app.schemas import CamelModel
 
 
@@ -153,6 +154,56 @@ class ManualTriggerRequest(BaseModel):
     scenario: Scenario = "crash_loop"
     namespace: str | None = None
     """Defaults to the first watched namespace."""
+
+
+class AppIncident(CamelModel):
+    """An app's latest incident, as the graveyard shows it."""
+
+    id: str
+    status: IncidentStatus
+    severity: Severity
+    proposed_action: str | None
+    risk: Risk | None
+    created_at: datetime
+    updated_at: datetime
+
+    _utc = field_validator("created_at", "updated_at")(as_utc)
+
+
+class AppResponse(CamelModel):
+    """One grave: a Deployment in a watched namespace (spec phase-5-haunted-ui, R1)."""
+
+    name: str
+    namespace: str
+    state: GraveState
+    detail: str
+    """One line: what is wrong, or what Argus wants to do."""
+
+    severity: Severity | None
+    """How thick the fog is; None for a calm grave."""
+
+    replicas: int
+    ready_replicas: int
+    restarts: int
+    victim: bool
+    """Labelled ``argus.dev/victim: "true"``: the only apps chaos may touch."""
+
+    incident: AppIncident | None
+
+
+class NamespaceProblem(CamelModel):
+    """A watched namespace whose apps could not be read, with the reason."""
+
+    namespace: str
+    message: str
+
+
+class AppsResponse(CamelModel):
+    """Body of ``GET /api/v1/apps``: the graveyard."""
+
+    apps: list[AppResponse]
+    problems: list[NamespaceProblem]
+    checked_at: datetime
 
 
 class HealthResponse(CamelModel):

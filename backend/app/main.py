@@ -12,6 +12,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api.agent import recover_interrupted_incidents
+from app.api.apps import ClusterReads
+from app.api.apps import router as apps_router
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.stream import router as stream_router
@@ -94,6 +96,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = resolved
+    # The graveyard's short cache of cluster reads, shared by every request.
+    app.state.cluster_reads = ClusterReads()
 
     # Only the listed origins may call the API from a browser (CORS_ORIGINS).
     app.add_middleware(
@@ -110,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(health_router)
+    app.include_router(apps_router)
     app.include_router(incidents_router)
     app.include_router(webhooks_router)
     app.include_router(stream_router)
