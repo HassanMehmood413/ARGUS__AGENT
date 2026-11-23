@@ -16,8 +16,9 @@ Order (design, "Guardrails"):
    escalation reason is always the one the evidence gives.  A diagnosis that
    asks for a human (``escalate``) keeps no action either, with its own reason.
 3. Each action on its own: not allowlisted, a second action of the same type,
-   a restart of a crash loop, a memory or replica change outside its bounds, a
-   rollback with nowhere to go.  Parameters an action does not use are removed.
+   a restart of a crash loop or of a pod that is ready, a memory or replica
+   change outside its bounds, a rollback with nowhere to go.  Parameters an
+   action does not use are removed.
 4. Nothing left and the workload is not healthy: escalate, with the most
    specific reason known.  "Healthy" with a fix is a contradiction: escalate.
 5. Every drop and every change is written to ``guardrail_notes`` in words a
@@ -89,14 +90,29 @@ class _Review:
 
 
 def _restart(fix: ProposedFix, evidence: Evidence, review: _Review) -> ProposedFix | None:
-    """No crash loop is ever restarted.  (An app-caused one never gets here.)"""
-    if not shows_crash_loop(evidence):
-        return fix
-    review.drop(
-        fix.type,
-        "Kubernetes is already restarting this container; another restart changes nothing.",
-    )
-    return None
+    """A restart only for a pod that does not answer.
+
+    No crash loop is ever restarted (an app-caused one never gets here):
+    Kubernetes is already restarting it.  And no pod that is ready: it answers
+    its readiness probe, so the evidence does not show a hung app, whatever
+    the diagnosis says.  (Found in the Phase 4 exit check: the model called a
+    healthy pod "not responding" with confidence 0.8.)
+    """
+    if shows_crash_loop(evidence):
+        review.drop(
+            fix.type,
+            "Kubernetes is already restarting this container; another restart changes nothing.",
+        )
+        return None
+    pod = evidence.pod
+    if pod is not None and pod.ready:
+        review.drop(
+            fix.type,
+            f"Pod {pod.name} is running and ready: it answers its readiness probe, so the "
+            "evidence does not show a hung app, and a restart cannot be justified by it.",
+        )
+        return None
+    return fix
 
 
 def app_caused_reason(context: IncidentContext) -> str | None:

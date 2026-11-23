@@ -26,6 +26,7 @@ from app.integrations.kubernetes import (
     PodEvent,
     PodInfo,
     ReplicaSetInfo,
+    deployment_name_for,
     pods_of_deployment,
 )
 from app.integrations.prometheus import WorkloadMetrics
@@ -267,13 +268,24 @@ def build_evidence(
 
     *extra_warnings* are the problems met while collecting (a read that
     failed, a fallback that was taken).  The builder adds its own for a pod
-    that was not found and for a log that is empty.
+    that was not found, for an alert about a pod that was replaced, and for a
+    log that is empty.
     """
     warnings: list[str] = []
     if pod is None:
         warnings.append(
             f"No pod was found for '{target}'; pod state is unknown and the "
             "diagnosis relies on logs and events only."
+        )
+    elif pod.name != target and deployment_name_for(target) != target:
+        # The alert named a pod (the name has the generated suffixes) that is
+        # not among the pods now, and a current pod of its Deployment stands
+        # in.  Alertmanager can deliver an alert minutes after the pod it is
+        # about was replaced, for example by a fix.
+        warnings.append(
+            f"The pod in the alert ({target}) no longer exists; this evidence is about "
+            f"{pod.name}, a current pod of the same Deployment. The alert may describe "
+            "a state that is already over."
         )
     cleaned_logs = clean_log(logs)
     # ``log_source == "none"`` means no log was read at all; whoever decided

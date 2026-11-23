@@ -21,6 +21,10 @@ Journeys (the Phase 4 exit criteria, on recorded data):
 6. A message reaches the configured endpoint with a link to the incident.
 7. Without the access code a decision is refused with 401 and changes nothing.
 
+Found in the exit check: an alert about a pod that was replaced meanwhile,
+with a model that calls the healthy current pod "not responding", restarts
+nothing and goes to a human, also outside any cooldown.
+
 Property 1 (Hypothesis): with DRY_RUN=true, for any victim and any decision,
 no write reaches the cluster.
 """
@@ -41,11 +45,13 @@ from pydantic import SecretStr
 from sqlalchemy import Engine, delete
 from sqlmodel import Session
 
+from app.agents.diagnosis import Diagnosis, IncidentContext
 from app.api.deps import ACCESS_CODE_HEADER
 from app.config import Settings
 from app.db.models import ActionIntent, Incident, IncidentEvent
 from app.integrations.clients import Clients
 from app.integrations.kubernetes_real import RealKubernetesClient
+from app.integrations.llm import FakeLLM, LLMCall, LLMProvider
 from app.integrations.notify import Notifier
 from app.integrations.prometheus import FakeMetricsClient
 from app.main import create_app
@@ -61,11 +67,12 @@ PATCH = "patch_namespaced_deployment"
 class Stage:
     """The recorded cluster, the notification endpoint and the application."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, llm: LLMProvider | None = None) -> None:
         self.settings = settings
         self.cluster = kf.RecordedCluster(heals=True)
         self.messages: list[dict[str, Any]] = []
         self.client: TestClient | None = None
+        self.llm = llm or FakeLLM()
 
     def _endpoint(self, request: httpx.Request) -> httpx.Response:
         self.messages.append(json.loads(request.content))
@@ -77,6 +84,7 @@ class Stage:
                 settings, core_api=self.cluster.core, apps_api=self.cluster.apps
             ),
             metrics=FakeMetricsClient(settings),
+            llm=self.llm,
             notifier=Notifier(settings, httpx.MockTransport(self._endpoint)),
         )
 
@@ -313,6 +321,71 @@ def test_a_decision_without_the_access_code_is_refused(stage: Stage) -> None:
         None,
     )
     assert stage.patches == []
+
+
+# ── Found in the exit check: a restart for a pod that is ready ────────────────
+
+
+class _SeesAHungApp(LLMProvider):
+    """Answers as gpt-4o-mini did about a healthy pod: "not responding", 0.8."""
+
+    model = "openai/gpt-4o-mini"
+
+    async def diagnose(
+        self, context: IncidentContext, hint: Diagnosis, calls: list[LLMCall] | None = None
+    ) -> Diagnosis:
+        return Diagnosis.model_validate(
+            {
+                "root_cause": (
+                    "The application is running and ready, but it may not be functioning "
+                    "correctly as it is not responding to requests."
+                ),
+                "category": "not_responding",
+                "confidence": 0.8,
+                "reasoning": "It may not answer requests.",
+                "evidence_refs": ["pod status: Running and ready (0 restarts, no warnings)"],
+                "proposed_actions": [
+                    {"type": "restart_deployment", "parameters": {}, "reason": "It may hang."}
+                ],
+                "source": "llm",
+                "model": self.model,
+            }
+        )
+
+
+@pytest.fixture()
+def misled_stage(
+    db_engine: Engine, tmp_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> Generator[Stage, None, None]:
+    stage = Stage(_live(tmp_settings), llm=_SeesAHungApp())
+    monkeypatch.setattr("app.main.build_clients", stage.clients)
+    with TestClient(create_app(stage.settings)) as client:
+        stage.client = client
+        yield stage
+
+
+def test_an_alert_about_a_replaced_pod_restarts_nothing(misled_stage: Stage) -> None:
+    """The alert names a pod that no longer exists; healthy-ghost's current pod
+    stands in.  It is ready, so the model's restart is dropped and a human is
+    told why, although no cooldown applies."""
+    gone = "healthy-ghost-775fb9784d-zzzzz"
+
+    incident_id = misled_stage.alert("ArgusContainerNotResponding", gone)
+
+    incident = misled_stage.incident(incident_id)
+    assert incident["evidence"]["pod"]["name"] == kf.GHOST_POD
+    assert incident["evidence"]["pod"]["ready"] is True
+    assert any(
+        warning.startswith(f"The pod in the alert ({gone}) no longer exists")
+        for warning in incident["evidence"]["warnings"]
+    )
+    assert incident["status"] == "escalated"
+    assert incident["heldBack"] is None
+    assert incident["diagnosis"]["escalationReason"].startswith(
+        f"Pod {kf.GHOST_POD} is running and ready"
+    )
+    assert misled_stage.patches == []
+    assert [m["status"] for m in misled_stage.messages] == ["escalated"]
 
 
 # ── Property 1: a dry run never writes ────────────────────────────────────────

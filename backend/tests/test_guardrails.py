@@ -304,6 +304,33 @@ class TestRestart:
         )
         assert guarded.escalation_reason == "It needs a config fix."
 
+    def test_a_pod_that_is_ready_is_never_restarted(self) -> None:
+        """Found in the Phase 4 exit check: gpt-4o-mini called a healthy pod "not
+        responding" with confidence 0.8 and proposed a restart."""
+        guarded = _guard(
+            _diagnosis(_fix("restart_deployment"), category="not_responding", confidence=0.8),
+            _context(pod=_pod(ready=True)),
+        )
+
+        assert guarded.proposed_actions == []
+        assert guarded.escalate is True
+        assert guarded.escalation_reason == (
+            "Pod web-7d9f8b6c5d-x2k4q is running and ready: it answers its readiness probe, so "
+            "the evidence does not show a hung app, and a restart cannot be justified by it."
+        )
+        note = f"Dropped restart_deployment: {guarded.escalation_reason}"
+        assert guarded.guardrail_notes == [note]
+
+    def test_a_ready_pod_keeps_its_other_fixes(self) -> None:
+        guarded = _guard(
+            _diagnosis(
+                _fix("restart_deployment"), _fix("scale_deployment", replicas=3), category="unknown"
+            ),
+            _context(pod=_pod(ready=True), deployment=_deployment(replicas=2)),
+        )
+        assert [fix.type for fix in guarded.proposed_actions] == ["scale_deployment"]
+        assert guarded.escalate is False
+
     def test_any_crash_loop_is_never_restarted(self) -> None:
         context = _context(pod=_crash_looping(exit_code=None, reason="Unknown"), events=[BACK_OFF])
         guarded = _guard(_diagnosis(_fix("restart_deployment"), category="crash_loop"), context)
@@ -714,6 +741,7 @@ def test_property_1_whatever_is_proposed_the_actions_are_safe(
             assert params["revision"] < deployment.revision
         if name == "restart_deployment":
             assert not shows_crash_loop(context.evidence)
+            assert not pod.ready
 
     assert 0.0 <= guarded.confidence <= 1.0
     if not guarded.evidence_refs:

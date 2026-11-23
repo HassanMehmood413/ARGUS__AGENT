@@ -278,6 +278,8 @@ like a key.
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
 - No crash loop is ever restarted: Kubernetes is already restarting the container. A
   restart is only proposed for a process that hangs without exiting.
+- No pod that is running and ready is ever restarted, whatever the model says: it
+  answers its readiness probe, so nothing shows that it hangs.
 - One fix at most doubles a memory limit or a replica count, and stays within
   `MAX_MEMORY_LIMIT`, `MIN_REPLICAS` and `MAX_REPLICAS`, so a memory leak cannot take
   ever more memory one fix at a time.

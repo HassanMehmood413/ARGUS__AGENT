@@ -95,7 +95,7 @@ with (for a rollback without a revision, the revision it returns to), and raises
 | `set_memory_limit` | the container does not exist; its current limit is unknown; the new limit is not above it, above twice it, or above `MAX_MEMORY_LIMIT` |
 | `scale_deployment` | the new count is not above the current one, above twice it, or outside `MIN_REPLICAS..MAX_REPLICAS` |
 | `rollback_deployment` | no earlier revision exists; a named revision is not an earlier one |
-| `restart_deployment` | never refused here (the guardrails already refused a crash loop) |
+| `restart_deployment` | never refused here (the guardrails already refused a crash loop and a pod that is ready) |
 
 A refusal is not a failure of Argus: the Deployment changed since the evidence was
 taken. The incident ends `escalated` with the reason.
@@ -192,6 +192,27 @@ So `propose_fix` also holds a fix back when the evidence has no pod:
 `held_back = {"reason": "pod_not_found", "note": ...}`. The cooldown's `held_back`
 carries `"reason": "cooldown"`; when both apply, the cooldown is the reason given. The
 rule holds in a dry run too, so a dry run routes exactly as a live run would.
+
+### A restart for a pod that is ready
+
+Found in the same exit check, after the fix above: an alert about a memory-zombie pod
+replaced a moment before. Its evidence was the Deployment's current pod, running,
+ready and never restarted; the model still called the app "not responding" (confidence
+0.8) and proposed a restart, which only the cooldown kept from being applied.
+
+Two changes:
+
+- The guardrails drop `restart_deployment` when the evidence's pod is ready
+  (`app/agents/guardrails.py`, `_restart`). A pod that answers its readiness probe does
+  not show a hung app, whatever the model says. With nothing left, the incident is
+  `escalated` with the reason: "Pod ... is running and ready: it answers its
+  readiness probe, so the evidence does not show a hung app, and a restart cannot be
+  justified by it."
+- When the alert names a pod that no longer exists and the evidence is about another
+  pod of the same Deployment, the evidence carries a warning that says so
+  (`build_evidence`): "The pod in the alert (...) no longer exists; this evidence is
+  about ..., a current pod of the same Deployment. The alert may describe a state that
+  is already over." The model and the case file both see it.
 
 ### Audit trail
 

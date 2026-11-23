@@ -133,8 +133,14 @@ first, so that no build of this phase can apply a real fix without it.
     Schema version 4.
   - Found in the exit check: a fix for an alert whose pod Argus cannot see is held
     back too (`reason: pod_not_found`).
+  - Found in the exit check: the model proposed restarting a pod that was running and
+    ready. The guardrails now drop a restart of a ready pod, and the evidence warns
+    when the alert's pod was replaced.
 
-  Tests: `tests/test_cooldown.py`. Property 4.
+  Tests: `tests/test_cooldown.py`, `tests/test_unseen_pod.py`,
+  `tests/test_guardrails.py` (a ready pod is never restarted; Property 1 checks it for
+  every kept restart), `tests/test_phase4_integration.py` (an alert about a replaced
+  pod restarts nothing). Property 4.
 
   *Covers: R4*
 
