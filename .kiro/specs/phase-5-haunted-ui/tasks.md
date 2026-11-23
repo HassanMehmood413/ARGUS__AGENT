@@ -1,0 +1,73 @@
+# Implementation Plan: the haunted dashboard
+
+## Overview
+
+A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-check`
+(typecheck, tests, build) pass, the pages are checked in Chrome at 375, 768 and
+1440 px with and without reduced motion, and CI is green. One commit per task.
+
+## Tasks
+
+- [ ] 1. **P5-T01: The graveyard's data** *(owner: Claude)*
+
+  - `KubernetesClient.list_deployments` (real: one list call; fake: the demo apps;
+    base: from ReplicaSets, so test doubles keep working); `PodInfo.started_at`.
+  - `app/graveyard.py`: `grave_state()` and its one line of detail; Property 1.
+  - `GET /api/v1/apps`, each namespace's cluster reads cached 3 s; unreadable
+    namespaces in `problems`.
+  - `GET /api/v1/incidents?limit=` (1 to 500, default 100).
+
+  *Covers: R1.1, R1.3, R1.7, R5.4*
+
+- [ ] 2. **P5-T02: The haunted shell and the graveyard** *(owner: Claude)*
+
+  - Night tokens under `data-theme="night"`; `AppShell` (pages, live dot, mode in
+    words, "Unlock" for the access code).
+  - `Graveyard`: summary, approval strip, tombstones with icon and words, the owl's
+    eyes, fog by severity, frost; the legend; the latest case files; `/incidents`.
+  - One refresh per burst of events; the list bounded; apps polled every 10 s only
+    while the page is visible.
+
+  *Covers: R1, R5*
+
+- [ ] 3. **P5-T03: The case file and the ritual** *(owner: Claude)*
+
+  - Root cause, confidence meter, who diagnosed, actions with risk, the fix as it ran
+    (before and after), the check, the timeline, the evidence, the report.
+  - `RitualDialog`: "Seal the ritual" and "Banish", each with its plain meaning.
+
+  *Covers: R2, R5*
+
+- [ ] 4. **P5-T04: The Summoning Circle** *(owner: Claude)*
+
+  - `GET /api/v1/health/components`: Kubernetes per namespace, Prometheus, the model
+    (no call), notifications, the Alertmanager snippet; cached 10 s; Property 3.
+  - The page at `/setup`, with "Test Argus" (the former "Summon test incident").
+
+  *Covers: R3, R5*
+
+- [ ] 5. **P5-T05: Summon chaos** *(owner: Claude)*
+
+  - `app/demo/chaos.py` (its own client, field manager `argus-chaos`), the recipes,
+    the guards and rate limits; `GET/POST /api/v1/chaos`; Property 2.
+  - The chaos panel on the graveyard, only in the demo with a real cluster.
+
+  *Covers: R4, R5*
+
+- [ ] 6. **P5-T06: The demo through the UI** *(owner: Claude, with the owner)*
+
+  - On the kind cluster with `DEMO_MODE=true`: each chaos button, from the grave
+    breaking to "Fixed", through the UI only; approvals from the dashboard and from
+    Telegram.
+  - Performance: no long task while events arrive in bursts; the dashboard stays
+    smooth with 500 incidents in the database.
+  - README and `docs/KIRO-notes.md` (Phase 5).
+
+  *Covers: R4.4, R5.4*
+
+## Exit criteria
+
+1. A first-time viewer understands every app's state within 5 seconds.
+2. The full demo works through the UI only: chaos, incident, approve, fixed.
+3. Every page works at 375, 768 and 1440 px, with and without reduced motion.
+4. The gates pass and CI is green.

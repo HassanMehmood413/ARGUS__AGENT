@@ -1,0 +1,224 @@
+# Design Document: the haunted dashboard
+
+## Overview
+
+The dashboard keeps its routes and its data flow (the list first, then the event
+stream, then a refresh per change) and gains three backend endpoints and four pages:
+
+| Route | Page | What it answers |
+|---|---|---|
+| `/dashboard` | The graveyard | Is anything wrong, and does anything need me? |
+| `/incidents` | Case files | What happened before? |
+| `/incidents/:id` | The case file | What happened, what did Argus do, what does it want? |
+| `/setup` | The Summoning Circle | Is Argus connected to everything it needs? |
+
+The chaos panel sits on the graveyard, only in the demo.
+
+**Visual system.** The landing page's three colours turned to night (the owner's
+choice): the page is ink (#0c0a09), cards are a lighter ink (#1c1917), text is white
+with greys of the same stone family, and orange is the one accent. The tokens are the
+landing page's own names (`background`, `card`, `border`, `muted-foreground`, `faint`,
+`signal`), redefined under `data-theme="night"` in `index.css`, so the same classes
+serve both pages.
+
+| Token | Night value | Contrast on ink / on a card |
+|---|---|---|
+| `foreground` | #fafaf9 | 19:1 / 17:1 |
+| `muted-foreground` | #a8a29e | 7.8:1 / 6.9:1 |
+| `faint` | #8f8984 | 5.7:1 / 5.1:1 |
+| `signal` | #fb923c (text, icons, rings) | 8.7:1 / 7.7:1 |
+| `signal-ink` | #fdba74 (small orange text) | 11:1 / 9.9:1 |
+
+A filled orange button carries ink text (8.7:1). Geist, Geist Mono, Lucide icons.
+
+**The graveyard.** One tombstone per app: an arched card with the state's icon in a
+circle, the app's name, the state in words and one line of detail. The theme is in the
+shapes, not in more colours:
+
+| Grave state | Icon | Words | Tone |
+|---|---|---|---|
+| `healthy` | Flame (a lit candle) | Healthy | calm |
+| `resolved` | CircleCheck | Fixed | calm |
+| `starting` | LoaderCircle | Starting | calm |
+| `investigating` | the owl's eyes | Investigating | active |
+| `fixing` | Wrench | Applying fix | active |
+| `verifying` | ScanEye | Checking the fix | active |
+| `awaiting_approval` | Stamp (the seal) | Needs your approval | attention |
+| `needs_human` | Hand | Needs a human | broken |
+| `crash_loop` | Skull (the undead rising) | Crash loop | broken |
+| `out_of_memory` | MemoryStick | Out of memory | broken |
+| `bad_release` | PackageX | Bad release | broken |
+| `not_responding` | Snowflake (the frozen candle) | Not responding | broken |
+
+- calm: grey icon, quiet border.
+- active: orange icon; the owl's eyes open on the grave and a slow ring turns.
+- attention: an orange seal, an orange border and the "Review fix" button. Only this
+  state fills anything with orange, so the eye goes there first.
+- broken: white icon with an orange outline, and fog rising from the ground; the fog
+  is thicker the more severe the incident (critical, high, medium, low).
+- not responding adds frost: a cold, dotted veil over the grave.
+
+**Motion.** The owl's eyes blink, the ring of an active grave turns, the fog drifts
+slowly; nothing else moves. With reduced motion all of it stands still and the state
+stays readable from the icon and the words.
+
+## Architecture
+
+```text
+backend/app/
+  integrations/kubernetes*.py  list_deployments(namespace): one more guarded read
+  api/apps.py                  GET /api/v1/apps: the graveyard, cached 3 s
+  graveyard.py                 grave_state(): pods + latest incident → state, detail
+  api/status.py                GET /api/v1/health/components: the Summoning Circle
+  demo/chaos.py                ChaosClient and the recipes; not in the ACTIONS registry
+  api/chaos.py                 GET/POST /api/v1/chaos: DEMO_MODE only
+frontend/src/
+  components/dashboard/        AppShell, Graveyard, Grave, Legend, CaseFile, Timeline,
+                               ConfidenceMeter, RitualDialog, SummoningCircle,
+                               ChaosPanel, CaseFiles
+  state/IncidentsProvider.tsx  one coalesced refresh per burst of events; bounded list
+  state/useApps.ts             the graveyard: polled every 10 s while the page is seen
+```
+
+- The grave state is computed by the backend (`app/graveyard.py`), so one function
+  decides it, Hypothesis can test it, and the browser only draws it.
+- `list_deployments` follows the client rules of steering `tech.md`: a final read with
+  the namespace guard; the real client makes one list call; the fake client returns
+  its demo apps; the base class builds the list from ReplicaSets and Deployments, so
+  test doubles keep working.
+- The apps endpoint caches each namespace's cluster reads for 3 seconds behind a lock:
+  ten open dashboards cost the cluster one read per namespace every 3 seconds.
+- The component checks live at `/api/v1/health/components` rather than in
+  `/api/v1/health`, so the health check a container platform calls stays instant.
+- Chaos is built once at startup next to the other clients, only when
+  `DEMO_MODE=true` and `KUBERNETES_MODE=real`; it has its own field manager,
+  `argus-chaos`, so its writes are told apart from Argus's in the Deployment's history.
+
+## Components and Interfaces
+
+### `GET /api/v1/apps`
+
+```json
+{
+  "apps": [{
+    "name": "memory-zombie", "namespace": "crypt",
+    "state": "awaiting_approval",
+    "detail": "Wants to set memory limit (medium risk)",
+    "severity": "high",
+    "replicas": 1, "readyReplicas": 0, "restarts": 4, "victim": true,
+    "incident": {"id": "…", "status": "awaiting_approval", "severity": "high",
+                 "proposedAction": "set_memory_limit", "risk": "medium",
+                 "createdAt": "…", "updatedAt": "…"}
+  }],
+  "problems": [{"namespace": "payments", "message": "Argus may not read this namespace: give it a RoleBinding (install step 3)."}],
+  "checkedAt": "…"
+}
+```
+
+`severity` drives the fog: the incident's severity while it is open or recent, `high`
+for a broken app without an incident, `null` for a calm grave.
+
+### `GET /api/v1/incidents?limit=50`
+
+Newest first, `limit` from 1 to 500, default 100. The dashboard asks for 50; the case
+files page asks for 200.
+
+### `GET /api/v1/health/components`
+
+```json
+{
+  "checkedAt": "…",
+  "kubernetes": {"mode": "real", "ok": true,
+                 "namespaces": [{"namespace": "crypt", "ok": true, "message": "5 apps"}]},
+  "prometheus": {"ok": true, "message": "Answered in 18 ms", "address": "localhost:9090"},
+  "llm": {"ok": true, "provider": "openai", "model": "openai/gpt-4o-mini",
+          "message": "The last diagnosis came from the model."},
+  "notifications": {"slack": false, "webhook": false, "telegram": true, "telegramApprovals": true},
+  "alertmanagerSnippet": "receivers:\n  - name: argus\n    webhook_configs: …"
+}
+```
+
+The model is never called by a check: it costs money. Its status says how it is set
+up and whether the last diagnosis came from the model or fell back to the rules.
+Results are cached for 10 seconds.
+
+### `GET /api/v1/chaos` and `POST /api/v1/chaos/{app}`
+
+`GET` lists the recipes with what each does and how long until it may run again.
+`POST` breaks one victim and answers 202 with what it did. Errors: 404 outside the
+demo, 409 without a real cluster, 403 for an app that is not a victim or a namespace
+that is not watched, 400 for an app without a recipe, 429 with `Retry-After` when rate
+limited, and the access code's 401/403.
+
+| App | Recipe | The patch |
+|---|---|---|
+| memory-zombie | Memory leak | container `app` memory limit 64Mi |
+| cursed-release | Cursed release | container `app` image `busybox:1.36-cursed` (does not exist) |
+| frozen-specter | Freeze now | container `app` env `FREEZE_REQUESTED_AT` = now |
+
+Rate limits: once per app every 90 seconds, and ten times in total every 10 minutes.
+
+### Frontend
+
+- `AppShell`: the owl, the three pages, the live dot, the mode in words ("Live: fixes
+  are applied", "Dry run: nothing is changed", "Demo") and the access code behind an
+  "Unlock" button when it is needed.
+- `Graveyard`: summary, the approval strip, the graves, the legend, the latest case
+  files, the chaos panel.
+- `CaseFile`: header, the decision, what Argus found, the fix, the timeline, the
+  evidence, the report.
+- `RitualDialog`: the approval dialog, "Seal the ritual" and "Banish".
+- `SummoningCircle`: the checks, the mode, namespaces and apps, the snippet, and
+  "Test Argus" (the former "Summon test incident").
+
+## Data Models
+
+No new tables. `PodInfo` gains `started_at`, the time its container last started,
+read from the container status: a pod that is running but not ready for more than 30
+seconds is "Not responding"; before that it is "Starting".
+
+## Correctness Properties
+
+### Property 1: One state per app, by the precedence of R1.3
+
+For any pods and any latest incident, `grave_state` returns exactly one state, an
+open incident always decides first, and a broken pod is never shown as healthy or
+fixed.
+
+**Validates: Requirements 1.3**
+
+### Property 2: Chaos touches only victims in watched namespaces
+
+For any Deployment, namespace and labels, chaos patches only when the namespace is
+watched and the label `argus.dev/victim` is `"true"`, never deletes, and never runs
+more often than its rate limits allow.
+
+**Validates: Requirements 4.2, 4.3**
+
+### Property 3: The snippet never carries the token
+
+For any `WEBHOOK_TOKEN`, the Alertmanager snippet contains a placeholder and not the
+token.
+
+**Validates: Requirements 3.3**
+
+## Error Handling
+
+- A namespace that cannot be read is reported in `problems` with a sentence a person
+  can act on; the other namespaces are still shown.
+- A failed component check is a red line on the page with the reason, never an error
+  page; a check that takes too long reports that it timed out.
+- A refused chaos request shows the server's sentence next to its button.
+- The dashboard says "Reconnecting" while the event stream is down and catches up when
+  it is back, as before.
+
+## Testing Strategy
+
+| Test file | What it covers |
+|---|---|
+| `backend/tests/test_graveyard.py` | grave states and details; Property 1 (Hypothesis) |
+| `backend/tests/test_apps_api.py` | the apps endpoint, the cache, unreadable namespaces, the incident limit |
+| `backend/tests/test_status_api.py` | component checks, cache, no model call; Property 3 |
+| `backend/tests/test_chaos.py` | recipes, guards, rate limits, DEMO_MODE; Property 2 |
+| `frontend/src/components/dashboard/*.test.tsx` | the graveyard, the legend, the case file, the dialog, the Summoning Circle, the chaos panel |
+| `frontend/src/App.test.tsx` | the routes, live updates and the approval flow, as before |
