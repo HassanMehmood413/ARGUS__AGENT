@@ -9,12 +9,14 @@ The cluster clients built from those settings at startup travel the same way.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import secrets
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, HTTPException, Request
 from sqlmodel import Session
 
-from app.config import Settings, get_settings
+from app.config import Settings, access_code_required, get_settings
 from app.db.session import get_session
 from app.integrations.clients import Clients
 
@@ -39,5 +41,33 @@ def get_clients(request: Request) -> Clients | None:
 
 SessionDep = Annotated[Session, Depends(get_session)]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
+
+ACCESS_CODE_HEADER = "X-Access-Code"
+ACCESS_CODE_REFUSED = "A valid access code is required for this action."
+
+
+def _digest(value: str) -> bytes:
+    return hashlib.sha256(value.encode("utf-8")).digest()
+
+
+def require_access_code(
+    settings: SettingsDep,
+    x_access_code: Annotated[str | None, Header(alias=ACCESS_CODE_HEADER)] = None,
+) -> None:
+    """Refuse a request that could change the cluster without the access code.
+
+    Only when the code is required (DRY_RUN=false or DEMO_MODE=true).  Both
+    sides are hashed first, so the comparison takes the same time whatever
+    the length of the guess; a missing and a wrong code get the same answer.
+    """
+    if not access_code_required(settings):
+        return
+    expected = settings.access_code.get_secret_value()
+    given = x_access_code or ""
+    if not expected or not secrets.compare_digest(_digest(given), _digest(expected)):
+        raise HTTPException(status_code=401, detail=ACCESS_CODE_REFUSED)
+
+
+AccessCodeDep = Depends(require_access_code)
 RunSlotsDep = Annotated[asyncio.Semaphore | None, Depends(get_run_slots)]
 ClientsDep = Annotated[Clients | None, Depends(get_clients)]

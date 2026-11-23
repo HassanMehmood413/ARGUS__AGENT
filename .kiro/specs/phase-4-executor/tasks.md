@@ -50,7 +50,7 @@ first, so that no build of this phase can apply a real fix without it.
 
 ## Tasks
 
-- [ ] 10. **P4-T10 — Access code and startup checks** *(owner: Claude)*
+- [x] 10. **P4-T10 — Access code and startup checks** *(owner: Claude)*
 
   - Settings `ACCESS_CODE`, `DEMO_MODE`; `validate_safety_settings` at startup:
     `DRY_RUN=false` needs `KUBERNETES_MODE=real`; `DRY_RUN=false` or `DEMO_MODE=true`

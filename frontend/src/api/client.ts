@@ -44,10 +44,41 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-function postJson<T>(path: string, body: unknown): Promise<T> {
+const ACCESS_CODE_KEY = "argus.accessCode";
+
+/**
+ * The access code, kept for this browser session only. Storage can be
+ * unavailable (a private window, blocked site data); then the code simply
+ * has to be entered again.
+ */
+export function getAccessCode(): string | null {
+  try {
+    return window.sessionStorage.getItem(ACCESS_CODE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAccessCode(code: string | null): void {
+  try {
+    if (code) {
+      window.sessionStorage.setItem(ACCESS_CODE_KEY, code);
+    } else {
+      window.sessionStorage.removeItem(ACCESS_CODE_KEY);
+    }
+  } catch {
+    // Nothing to do: the code is asked for again next time.
+  }
+}
+
+function postJson<T>(path: string, body: unknown, protectedCall = false): Promise<T> {
+  const code = protectedCall ? getAccessCode() : null;
   return request<T>(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(code ? { "X-Access-Code": code } : {}),
+    },
     body: JSON.stringify(body),
   });
 }
@@ -66,15 +97,19 @@ export function getIncidentEvents(id: string): Promise<IncidentEvent[]> {
 
 /** "Summon test incident": start an investigation for a fake scenario. */
 export function summonIncident(scenario: Scenario): Promise<Incident> {
-  return postJson<Incident>("/incidents", { scenario });
+  return postJson<Incident>("/incidents", { scenario }, true);
 }
 
 export function postDecision(id: string, approved: boolean, reason?: string): Promise<Incident> {
   const trimmed = reason?.trim();
-  return postJson<Incident>(`/incidents/${encodeURIComponent(id)}/decision`, {
-    approved,
-    ...(trimmed ? { reason: trimmed } : {}),
-  });
+  return postJson<Incident>(
+    `/incidents/${encodeURIComponent(id)}/decision`,
+    {
+      approved,
+      ...(trimmed ? { reason: trimmed } : {}),
+    },
+    true,
+  );
 }
 
 export function getHealth(): Promise<Health> {

@@ -166,8 +166,19 @@ class Settings(BaseSettings):
 
     When set, the webhook only accepts requests that carry it as a bearer
     token.  Empty (the default) means the webhook accepts any caller, which is
-    acceptable only on a developer machine.
+    acceptable only on a developer machine.  Required when DEMO_MODE is true.
     """
+
+    # ── Access ────────────────────────────────────────────────────────────────
+
+    access_code: SecretStr = SecretStr("")
+    """Shared secret that approving a fix or starting an investigation by hand
+    requires, when fixes are live (DRY_RUN=false) or the app is a public demo
+    (DEMO_MODE=true).  At least 12 characters then; the app does not start
+    without it.  Sent by the dashboard in the header X-Access-Code."""
+
+    demo_mode: bool = False
+    """True for the public demo.  Requires ACCESS_CODE and WEBHOOK_TOKEN."""
 
     # ── Persistence ───────────────────────────────────────────────────────────
 
@@ -308,6 +319,50 @@ class Settings(BaseSettings):
                 f"max_replicas ({self.max_replicas})"
             )
         return self
+
+
+MIN_ACCESS_CODE_LENGTH = 12
+
+
+def access_code_required(settings: Settings) -> bool:
+    """True when changes to the cluster need the access code."""
+    return not settings.dry_run or settings.demo_mode
+
+
+def validate_safety_settings(settings: Settings) -> list[str]:
+    """Refuse settings that would make live fixes or a public demo unsafe.
+
+    Called once at startup, before the app serves a request.  Raises
+    ValueError; the message names settings, never a value.  Returns the
+    warnings to log for settings that are allowed but risky.
+    """
+    if not settings.dry_run and settings.kubernetes_mode != "real":
+        raise ValueError(
+            "DRY_RUN=false needs KUBERNETES_MODE=real: the built-in demo data cannot be "
+            "changed, and a live fix on it would only pretend."
+        )
+    if access_code_required(settings):
+        code = settings.access_code.get_secret_value()
+        if len(code) < MIN_ACCESS_CODE_LENGTH:
+            mode = "DRY_RUN=false" if not settings.dry_run else "DEMO_MODE=true"
+            raise ValueError(
+                f"{mode} needs ACCESS_CODE of at least {MIN_ACCESS_CODE_LENGTH} characters: "
+                "without it anyone who can reach the dashboard could approve a change "
+                "to the cluster."
+            )
+    warnings: list[str] = []
+    if not settings.webhook_token.get_secret_value():
+        if settings.demo_mode:
+            raise ValueError(
+                "DEMO_MODE=true needs WEBHOOK_TOKEN: a public demo must not accept alerts "
+                "from anyone."
+            )
+        if not settings.dry_run:
+            warnings.append(
+                "DRY_RUN=false without WEBHOOK_TOKEN: anyone who can reach this port can "
+                "send alerts. Acceptable only on a developer machine."
+            )
+    return warnings
 
 
 def get_settings() -> Settings:

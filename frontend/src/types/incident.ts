@@ -198,4 +198,8 @@ export interface Health {
   /** "fake": built-in demo data. "real": a cluster is being read. */
   kubernetesMode: "fake" | "real";
   watchedNamespaces: string[];
+  /** True when decisions and manual investigations need the access code. */
+  accessCodeRequired: boolean;
+  /** True on the public demo. */
+  demoMode: boolean;
 }

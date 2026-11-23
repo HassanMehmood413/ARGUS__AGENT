@@ -99,3 +99,6 @@ class HealthResponse(CamelModel):
     kubernetes_mode: str
     """``fake`` (built-in demo data) or ``real`` (a cluster is being read)."""
     watched_namespaces: list[str]
+    access_code_required: bool
+    """True when decisions and manual investigations need the access code."""
+    demo_mode: bool

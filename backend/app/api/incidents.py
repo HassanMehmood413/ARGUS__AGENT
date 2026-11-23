@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlmodel import Session, col, select, update
 
 from app.api.agent import resume_agent, run_agent
-from app.api.deps import ClientsDep, RunSlotsDep, SessionDep, SettingsDep
+from app.api.deps import AccessCodeDep, ClientsDep, RunSlotsDep, SessionDep, SettingsDep
 from app.api.schemas import (
     DecisionRequest,
     IncidentEventResponse,
@@ -59,13 +59,11 @@ def _get_or_404(incident_id: str, session: Session) -> Incident:
 @router.get("", response_model=list[IncidentResponse])
 def list_incidents(session: SessionDep) -> list[IncidentResponse]:
     """Return all incidents ordered newest-first."""
-    incidents = session.exec(
-        select(Incident).order_by(col(Incident.created_at).desc())
-    ).all()
+    incidents = session.exec(select(Incident).order_by(col(Incident.created_at).desc())).all()
     return [IncidentResponse.model_validate(inc) for inc in incidents]
 
 
-@router.post("", response_model=IncidentResponse, status_code=201)
+@router.post("", response_model=IncidentResponse, status_code=201, dependencies=[AccessCodeDep])
 def create_incident(
     background_tasks: BackgroundTasks,
     session: SessionDep,
@@ -136,7 +134,9 @@ def list_incident_events(incident_id: str, session: SessionDep) -> list[Incident
     return [IncidentEventResponse.model_validate(event) for event in events]
 
 
-@router.post("/{incident_id}/decision", response_model=IncidentResponse)
+@router.post(
+    "/{incident_id}/decision", response_model=IncidentResponse, dependencies=[AccessCodeDep]
+)
 def post_decision(
     incident_id: str,
     body: DecisionRequest,

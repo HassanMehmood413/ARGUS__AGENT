@@ -161,7 +161,9 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |
 | `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance (`http://` or `https://`) |
 | `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
-| `WEBHOOK_TOKEN` | — | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine |
+| `WEBHOOK_TOKEN` | — | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
+| `ACCESS_CODE` | — | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
+| `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
@@ -242,7 +244,9 @@ like a key.
 ## Safety
 
 - `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
-  `DRY_RUN=false`. Real writes are not implemented yet: with `DRY_RUN=false` a fix
+  `DRY_RUN=false`. Live fixes need the real cluster (`KUBERNETES_MODE=real`) and an
+  `ACCESS_CODE`: without it the backend does not start, and nobody can approve a fix
+  without the code. Real writes are not implemented yet: with `DRY_RUN=false` a fix
   fails with a clear error instead of pretending to succeed.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.

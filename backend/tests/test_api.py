@@ -29,6 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlmodel import Session, select
@@ -36,6 +37,9 @@ from sqlmodel import Session, select
 from app.api.webhooks import AlertmanagerAlert, alert_fingerprint
 from app.config import Settings
 from app.db.models import Incident, IncidentStatus, Severity
+from app.integrations.clients import Clients
+from app.integrations.kubernetes_fake import FakeKubernetesClient
+from app.integrations.prometheus import FakeMetricsClient
 from app.main import create_app
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -735,18 +739,34 @@ class TestHealthEndpoint:
             "llmModel": None,
             "kubernetesMode": "fake",
             "watchedNamespaces": ["default"],
+            "accessCodeRequired": False,
+            "demoMode": False,
         }
 
     def test_reflects_the_settings_the_app_was_created_with(
-        self, db_engine: Any, tmp_settings: Settings
+        self, db_engine: Any, tmp_settings: Settings, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """Live fixes: real mode and an access code (the clients are replaced, so
+        no cluster is needed)."""
         settings = tmp_settings.model_copy(
-            update={"dry_run": False, "watched_namespaces": ["crypt"]}
+            update={
+                "dry_run": False,
+                "kubernetes_mode": "real",
+                "access_code": SecretStr("correct-horse-battery"),
+                "watched_namespaces": ["crypt"],
+            }
+        )
+        monkeypatch.setattr(
+            "app.main.build_clients",
+            lambda s: Clients(kubernetes=FakeKubernetesClient(s), metrics=FakeMetricsClient(s)),
         )
         with TestClient(create_app(settings)) as live_client:
-            body = live_client.get("/api/v1/health").json()
+            response = live_client.get("/api/v1/health")
+        body = response.json()
         assert body["dryRun"] is False
         assert body["watchedNamespaces"] == ["crypt"]
+        assert body["accessCodeRequired"] is True
+        assert "correct-horse-battery" not in response.text
 
     def test_never_exposes_the_api_key(self, db_engine: Any, tmp_settings: Settings) -> None:
         secret = "test-key-that-must-not-leak"

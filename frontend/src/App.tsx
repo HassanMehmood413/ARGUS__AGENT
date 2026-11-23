@@ -1,5 +1,6 @@
 import { Link, Route, Routes } from "react-router-dom";
 
+import { AccessCodeField } from "./components/AccessCodeField";
 import { ApprovalModal } from "./components/ApprovalModal";
 import { GraveyardDashboard } from "./components/GraveyardDashboard";
 import { IncidentDetail } from "./components/IncidentDetail";
@@ -38,6 +39,7 @@ export function App() {
             Watching: {health.watchedNamespaces.join(", ") || "no namespaces"}.
           </p>
         )}
+        {health?.accessCodeRequired && <AccessCodeField />}
       </header>
 
       <main className="flex-1">

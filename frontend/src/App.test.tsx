@@ -77,6 +77,8 @@ beforeEach(() => {
     llmModel: null,
     kubernetesMode: "fake",
     watchedNamespaces: ["crypt"],
+    accessCodeRequired: false,
+    demoMode: false,
   });
   getIncidentEvents.mockResolvedValue([]);
   openEventStream.mockImplementation((handlers) => {
@@ -294,6 +296,8 @@ describe("incident case file", () => {
       llmModel: "openai/gpt-4o-mini",
       kubernetesMode: "real",
       watchedNamespaces: ["crypt"],
+      accessCodeRequired: false,
+      demoMode: false,
     });
     await renderApp();
     const banner = await screen.findByText(/dry-run mode/i);

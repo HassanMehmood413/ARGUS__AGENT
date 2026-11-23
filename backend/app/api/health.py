@@ -15,6 +15,7 @@ from fastapi import APIRouter
 from app import __version__
 from app.api.deps import SettingsDep
 from app.api.schemas import HealthResponse
+from app.config import access_code_required
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -29,4 +30,6 @@ def health(settings: SettingsDep) -> HealthResponse:
         llm_model=settings.openai_model if settings.llm_provider == "openai" else None,
         kubernetes_mode=settings.kubernetes_mode,
         watched_namespaces=list(settings.watched_namespaces),
+        access_code_required=access_code_required(settings),
+        demo_mode=settings.demo_mode,
     )
