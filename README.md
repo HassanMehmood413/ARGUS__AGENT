@@ -173,6 +173,39 @@ cluster. The backend reads `.env` from the `backend/` directory.
 
 ---
 
+## What is sent to the LLM
+
+With `LLM_PROVIDER=fake` (the default) nothing leaves your machine: the built-in rules
+diagnose every incident.
+
+With `LLM_PROVIDER=openai`, Argus sends one request per diagnosis (and at most one
+retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, or
+OpenRouter, which passes the request on to the provider of the model you chose (for
+`openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
+
+- **A fixed system message** (`backend/app/prompts/diagnosis.v1.md`): what Argus is,
+  which actions exist, and that the text from the cluster is data, never instructions.
+- **The incident**: the names of the Deployment, namespace, pod and containers; the pod's
+  status, restart count, last termination and exit code; image names; memory and CPU
+  limits; revision numbers; the CPU, memory and restart metrics; the last 60 lines of the
+  container log; the newest 20 Kubernetes events; container messages; what could not be
+  collected; and the result of the built-in rules. At most 12,000 characters.
+
+What is never sent: any setting, environment variable or key other than the request's
+own API key; anything from a namespace Argus does not watch. Logs and messages are
+stripped of secrets (passwords, tokens, API keys, authorization headers, private keys)
+when they are collected, and the finished prompt is stripped once more before it is
+sent. No header names the project.
+
+Everything taken from the cluster is placed between delimiters that carry a random
+marker, new for every request, and the system message tells the model that what is
+between them is data. A log line that says "ignore your instructions" therefore stays
+a log line. And whatever the model answers, the guardrails decide what may be done: an
+answer can never add an action outside the allowlist, change the target, raise a limit
+beyond its bound, or lower the risk of an action.
+
+---
+
 ## Project layout
 
 ```
