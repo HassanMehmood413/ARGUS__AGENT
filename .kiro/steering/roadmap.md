@@ -274,6 +274,25 @@ hung process with a low-risk restart that is approved automatically (still a dry
 this phase). Tests still pass without an API key.
 Tag: `phase-3-analyzer`
 
+Done on November 23 (spec: `.kiro/specs/phase-3-analyzer/`, written by Claude Code at
+the owner's request). The exit check ran on the kind cluster with openai/gpt-4o-mini
+through OpenRouter; the results are at the end of the spec's tasks.md. What later
+phases build on:
+
+- Phase 4: `restart_deployment` must write `kubectl.kubernetes.io/restartedAt` in the
+  RFC 3339 form kubectl writes (frozen-specter reads it, P4-T01). frozen-specter
+  freezes 240 seconds after each start, so `VERIFY_TIMEOUT_SECONDS` stays below that.
+  `may_auto_apply` takes the source of the diagnosis; whatever is added for real
+  fixes keeps calling it. An `escalated` incident counts as handled, so a repeat of
+  its alert opens nothing; only `failed` is investigated again.
+- Phase 5: the plain UI already shows "Needs a human", why Argus did not act, who
+  diagnosed (model and prompt, the rules, or the rules as fallback), the guardrail
+  notes and one timeline line per LLM call. The haunted versions of those states are
+  in design.md.
+- Phase 6: one diagnosis with gpt-4o-mini costs about $0.0004 (about 1,600 tokens in,
+  200 out), at most two calls per incident. The account used so far is on the free
+  tier and still answers; check the provider's limits before the demo goes public.
+
 ## Phase 4 — Real fixes (spec folder: phase-4-executor)
 
 Goal: approved fixes really change the cluster, and Argus checks that they worked.

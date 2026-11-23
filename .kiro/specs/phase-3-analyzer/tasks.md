@@ -46,7 +46,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
 ## Tasks
 
-- [ ] 1. **P3-T01 — Pattern pre-analysis** *(owner: Claude)*
+- [x] 1. **P3-T01 — Pattern pre-analysis** *(owner: Claude)*
 
   Extend `app/agents/patterns.py`:
   - `is_app_caused_crash_loop(evidence)`: crash loop, termination reason `Error`, exit
@@ -67,7 +67,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R1, R9.4, R9.5*
 
-- [ ] 2. **P3-T02 — OpenAI provider with structured output** *(owner: Claude)*
+- [x] 2. **P3-T02 — OpenAI provider with structured output** *(owner: Claude)*
 
   - `LLMDiagnosis` and `LLMAction` in `app/agents/diagnosis.py`: explicit parameters, no
     risk and no target field, extra fields forbidden. `Diagnosis` gains `escalate`,
@@ -90,7 +90,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R2, R9.6*
 
-- [ ] 3. **P3-T03 — Guardrails** *(owner: Claude)*
+- [x] 3. **P3-T03 — Guardrails** *(owner: Claude)*
 
   Create `app/agents/guardrails.py` with `apply_guardrails(diagnosis, context, settings)`:
   allowlist; memory step limit and `MAX_MEMORY_LIMIT`; no memory fix without a current
@@ -107,7 +107,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R3*
 
-- [ ] 4. **P3-T04 — Prompt safety** *(owner: Claude)*
+- [x] 4. **P3-T04 — Prompt safety** *(owner: Claude)*
 
   - `app/prompts/diagnosis.v1.md`: system message and layout.
   - `app/agents/prompt.py`: `render_prompt(context, hint, marker)` and `fence(text,
@@ -121,7 +121,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R4*
 
-- [ ] 5. **P3-T05 — Reliability and cost** *(owner: Claude)*
+- [x] 5. **P3-T05 — Reliability and cost** *(owner: Claude)*
 
   - Timeout and output limit on every call; SDK retries off; one retry by the provider
     for timeout, connection error, 429 and 5xx; none for 401, 403, 400, 404, 422.
@@ -137,7 +137,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R5, R9.1, R9.2, R9.3, R10.1*
 
-- [ ] 6. **P3-T06 — Escalation** *(owner: Claude; haunted UI state: Kiro in Phase 5)*
+- [x] 6. **P3-T06 — Escalation** *(owner: Claude; haunted UI state: Kiro in Phase 5)*
 
   - `IncidentStatus.escalated`. `summarize` ends `escalated` when no action is left and
     the workload is not healthy, with the reason; `failed` is left for a broken run.
@@ -153,7 +153,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R6, R10.2, R10.3, R10.4*
 
-- [ ] 7. **P3-T07 — Recorded fixtures, no network, exit check** *(owner: Claude)*
+- [x] 7. **P3-T07 — Recorded fixtures, no network, exit check** *(owner: Claude)*
 
   - `scripts/record_llm_fixtures.py`: records the response bodies for the four broken
     victims into `tests/fixtures/llm/`. Prints only the names of the files it wrote.
@@ -169,7 +169,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R7*
 
-- [ ] 8. **P3-T08 — Fifth victim: frozen-specter** *(owner: Claude, cluster files included as in Phase 2)*
+- [x] 8. **P3-T08 — Fifth victim: frozen-specter** *(owner: Claude, cluster files included as in Phase 2)*
 
   - `cluster/victims/frozen-specter.yaml`: serves, stops responding 240 seconds after
     each start, readiness probe, no liveness probe, `Recreate` strategy. A patch that
@@ -226,3 +226,27 @@ With `LLM_PROVIDER=openai` on the kind cluster (`make cluster-up`, `make monitor
    the key appears in no file, log, fixture or commit.
 
 Tag: `phase-3-analyzer`
+
+## Result (November 23)
+
+All eight tasks are done. The tasks were committed one by one, but the boxes were
+ticked only here, at the end of the phase.
+
+Exit check on the kind cluster, `DRY_RUN=true`, through OpenRouter with
+`openai/gpt-4o-mini` and prompt `diagnosis.v4`:
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | memory-zombie: memory fix 64Mi to 128Mi, waits for approval | met; the model wrote the value as `128Mi}],`, the guardrails set 128Mi and said so |
+| 2 | cursed-release: rollback, waits for approval | met (under v3 the model also set `escalate`, and nothing was proposed; v4 fixed the prompt) |
+| 3 | crash-wraith: escalated, "exits by itself", "a restart cannot help" | met; the reason comes from the evidence, not from the model's words |
+| 4 | frozen-specter: hung process, restart approved automatically | met, under a critical alert, and after a node restart had given the pod two restarts |
+| 5 | source, model, prompt version, one `llm_called` event per call | met; one call each |
+| 6 | a key the provider refuses (401): same outcomes from the fallback, frozen-specter waits | met; no retry for 401, every incident says the LLM gave no usable answer |
+| 7 | `LLM_PROVIDER=fake`: same outcomes on the built-in data | met |
+| 8 | gates green, the key in no file, log, fixture or commit | gates green; the API, events and server logs hold no key and no provider text; secret scan and CI at the push |
+
+What the exit check changed: the hung-process rule ("not in a crash loop" instead of
+"never restarted"), prompt v3 and v4, and the evidence-based reason for an app-caused
+crash loop. Each is in the design and has a test.
+

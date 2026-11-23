@@ -183,3 +183,50 @@ pointed at in the repository.
 
 - To fill in: which parts were built conversationally and which from spec tasks, with
   one concrete example of each.
+
+## Phase 3 — AI analyzer
+
+### Spec: written by Claude Code, not by Kiro
+
+- For this phase the owner asked Claude Code to write the spec
+  (`.kiro/specs/phase-3-analyzer/`), in the layout Kiro used for Phases 1 and 2. The
+  commit that added it says so. Kiro did not generate this spec.
+- The owner decided seven points before it was committed: no memory fix without a
+  known current limit; a memory fix at most doubles; a fifth victim, frozen-specter,
+  that a restart really fixes; no crash loop is ever restarted; a fallback is never
+  applied by itself; 1200 output tokens; and a freeze on demand for the chaos panel.
+
+### Built in this order, one commit per task
+
+frozen-specter (P3-T08), escalation (T06), pattern rules (T01), guardrails (T03),
+prompt (T04), structured output (T02), retry and fallback (T05), recorded answers and
+the exit check (T07). Two redaction fixes and two rounds of prompt changes came in
+between, each in its own commit, as they were found.
+
+### What property tests and the real systems caught
+
+- Hypothesis found two ways the Phase 2 redaction let a secret through. "bearer" at
+  the end of one log line made the bearer rule take the next line's key name as its
+  token, so that line's password stayed. "bearer postgres://app:<password>@db" made one
+  rule hide a URL from another. Now no rule crosses a line break, and every rule finds
+  its secrets in the original text.
+- The cluster showed that "never restarted" was the wrong test for a hung process: a
+  node restart (Docker Desktop restarting) had given every container two restarts.
+- The freeze on demand was first built with a 60-second window. A test on the cluster
+  showed that a restart 55 seconds after the freeze froze again. The pod now reads its
+  restart annotation instead.
+- The real model, in four rounds: it escalated the hung process ("needs a developer"),
+  phrased crash-wraith's reason without saying why a restart cannot help, proposed a
+  rollback and escalated at the same time, and twice wrote a memory limit as
+  `128Mi}],`. Each time the guardrails kept Argus safe, and the prompt (v2 to v4) or
+  the guardrails were changed so that the result was also right.
+
+### Numbers at the end of the phase
+
+- 1,191 backend tests (Hypothesis properties among them: guardrails, prompt fences,
+  the call budget, fallback never automatic, severity never changes the route,
+  redaction line by line and side by side), 75 frontend tests, ruff and mypy strict
+  clean.
+- Real LLM calls made during the phase: about 35, all with gpt-4o-mini, together about
+  one cent.
+

@@ -54,6 +54,22 @@
   cluster or approve a change requires ACCESS_CODE, and the app refuses to start
   without one. (Arrives in Phase 4.)
 
+- Every diagnosis passes `apply_guardrails` (`app/agents/guardrails.py`), whoever
+  produced it: the LLM, the rules or the fallback. The guardrails only remove or lower.
+  No crash loop is ever restarted; an app-caused one gets no fix at all. One fix at
+  most doubles a memory limit or a replica count.
+
+- A fallback diagnosis (the LLM gave no usable answer) is never applied without a
+  human, whatever CONFIDENCE_THRESHOLD is. The severity of an incident never changes
+  how a fix is approved.
+
+- The LLM key goes to the endpoint in OPENAI_BASE_URL and nowhere else; a key and an
+  endpoint that do not belong together stop the application. A provider's error text
+  is never logged, stored or returned (kind and HTTP status only): it can quote the key.
+
+- Text from the cluster reaches an LLM only inside the fences of `app/agents/prompt.py`,
+  and the finished prompt is redacted once more. No setting reaches a prompt.
+
 # Demo chaos tools (Phase 5)
 
 The "Summon chaos" buttons break a victim app on purpose so the demo has something to
@@ -105,6 +121,17 @@ tests for every module.
   trailing newline.
 
 - Log messages are ASCII only (a Windows console cannot print arrows).
+
+- Prompt templates are versioned files (`app/prompts/<name>.v<N>.md`). A change of
+  wording is a new file, never an edit: an incident names the version it was asked
+  with. After a change, record the LLM answers again (`scripts/record_llm_fixtures.py`).
+
+- Tests never use the network (a guard in `tests/conftest.py`). LLM answers are
+  replayed from `tests/fixtures/llm/`; the real API is called only by hand.
+
+- Redaction rules find their secrets in the original text, all at once, and none
+  matches across a line break. A rule applied to another rule's output can lose the
+  context it needs (Hypothesis found two such leaks).
 
 # Definition of done
 
