@@ -401,7 +401,7 @@ def test_unreachable_cluster_fails_the_incident_and_the_next_repeat_tries_again(
     assert incident["status"] == "failed"
     assert incident["evidence"] is None
     assert "the cluster could not be reached" in incident["report"]
-    assert "no fix was applied" in incident["report"]
+    assert "No change was made to the cluster." in incident["report"]
 
     # The cluster is back; Alertmanager repeats the very same alert.
     cluster.core.failure = None

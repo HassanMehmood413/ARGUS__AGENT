@@ -611,6 +611,37 @@ class TestLiveFixIsVerified:
         assert "the rollout has not started yet" in reason
 
     @pytest.mark.anyio
+    async def test_an_error_after_the_write_says_what_was_applied(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        live: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The failure note never claims that nothing was changed when the
+        cluster took a write before the error."""
+        cluster = kf.RecordedCluster(heals=True)
+
+        async def _broken(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("the verification broke")
+
+        monkeypatch.setattr(verify_module, "observe", _broken)
+
+        await run_agent(
+            incident_id, "frozen-specter", "crypt", live, clients=self._clients(live, cluster)
+        )
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.failed
+        assert inc.report is not None
+        assert (
+            "The agent run stopped with an error. Applied before the error: Started a rolling "
+            "restart of frozen-specter in crypt."
+        ) in inc.report
+        assert "No change was made" not in inc.report
+        assert "RuntimeError: the verification broke" in inc.report
+
+    @pytest.mark.anyio
     async def test_a_dry_run_is_neither_written_nor_verified(
         self,
         incident_id: str,

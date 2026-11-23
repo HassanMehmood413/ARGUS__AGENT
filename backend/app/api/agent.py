@@ -55,7 +55,7 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlmodel import Session, col, select
 
 import app.db.session as db_session_module
-from app.actions.intents import record_of
+from app.actions.intents import intents_of, record_of
 from app.actions.registry import effective_risk, highest_risk
 from app.agents.graph import APPROVAL_NODE, build_graph, open_checkpointer
 from app.agents.state import AgentState
@@ -252,17 +252,17 @@ def recover_interrupted_incidents() -> list[str]:
     return recovered
 
 
-def _interrupted_note(incident: Incident, intents: Sequence[ActionIntent]) -> str:
-    """Why an incident was closed at startup, and what its fix had done.
+def _fix_notes(intents: Sequence[ActionIntent], before: str) -> list[str]:
+    """What a fix had done, one sentence per action, from its intents.
 
-    An action is claimed before it is written, so an incident without intents
-    had nothing written by its run.
+    An action is claimed before it is written, so actions without an intent
+    were not written.
     """
-    notes = ["Argus was restarted while this incident was being handled, so the run was lost."]
+    notes: list[str] = []
     for intent in intents:
         record = record_of(intent)
         if intent.status is IntentStatus.applied and record is not None:
-            notes.append(f"Applied before the restart: {record.message}")
+            notes.append(f"Applied before {before}: {record.message}")
         elif intent.status in {IntentStatus.started, IntentStatus.uncertain}:
             notes.append(
                 f"{intent.action} may or may not have been applied: check "
@@ -270,6 +270,15 @@ def _interrupted_note(incident: Incident, intents: Sequence[ActionIntent]) -> st
             )
         elif record is not None:
             notes.append(f"Not applied: {record.message}")
+    return notes
+
+
+def _interrupted_note(incident: Incident, intents: Sequence[ActionIntent]) -> str:
+    """Why an incident was closed at startup, and what its fix had done."""
+    notes = [
+        "Argus was restarted while this incident was being handled, so the run was lost.",
+        *_fix_notes(intents, "the restart"),
+    ]
     if not intents:
         notes.append(
             "A fix had been approved, but no change had been made yet."
@@ -581,13 +590,25 @@ async def _on_node_finished(
 
 
 async def _fail(incident_id: str, exc: Exception) -> None:
-    """Mark the incident failed, keep a short failure note, and emit ``error``."""
+    """Mark the incident failed, keep a short failure note, and emit ``error``.
+
+    The note says what the fix had done when the error came: built from the
+    incident's intents, as after a restart.  It never claims that nothing was
+    changed when something may have been.
+    """
     logger.error("Agent run failed for incident_id=%s", incident_id, exc_info=exc)
     message = f"{type(exc).__name__}: {exc}"
+    try:
+        intents = await asyncio.to_thread(intents_of, incident_id)
+    except Exception:  # noqa: BLE001 - the note is still written, more cautiously
+        logger.exception("Could not read the intents of incident_id=%s", incident_id)
+        notes = ["Whether a fix had been applied could not be read: check the Deployment."]
+    else:
+        notes = _fix_notes(intents, "the error") or ["No change was made to the cluster."]
     failure_note = (
         "# Incident Report\n\n"
         "**Final status:** failed  \n\n"
-        "The agent run stopped with an error and no fix was applied:\n\n"
+        f"The agent run stopped with an error. {' '.join(notes)}\n\n"
         f"```\n{message}\n```\n"
     )
     try:
