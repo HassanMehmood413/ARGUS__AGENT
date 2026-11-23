@@ -17,21 +17,33 @@ __all__ = ["NOT_A_DEPLOYMENT", "NO_SAFE_FIX", "summarize"]
 NOT_A_DEPLOYMENT = "The target is not a Deployment, and Argus only changes Deployments."
 
 
+_FIXED = frozenset({"dry_run", "applied"})
+_NOT_FIXED = frozenset({"refused", "uncertain"})
+
+
 def _final_status(state: AgentState) -> str:
     """Terminal status for the incident.
 
-    - ``apply_fix`` ran                      → it already set ``"resolved"``
-    - a human rejected the fix               → ``"rejected"``
-    - the evidence shows a healthy workload  → ``"resolved"``; nothing needed fixing
+    - the fix ran (``fix_outcome`` dry_run or applied)  → ``"resolved"``
+    - it was refused against the live Deployment, or got no answer
+                                                        → ``"escalated"``
+    - the cluster rejected it                           → ``"failed"``
+    - a human rejected the fix                          → ``"rejected"``
+    - the evidence shows a healthy workload             → ``"resolved"``; nothing
+                                                          needed fixing
     - anything else: nothing was proposed, or the diagnosis asks for a human
-                                             → ``"escalated"``
+                                                        → ``"escalated"``
 
     An incident is never reported as resolved because of a fix unless that fix
-    actually ran.  ``"failed"`` is not set here: it means the run itself broke,
-    and the runner sets it.
+    actually ran.
     """
-    if state.get("final_status"):
-        return state["final_status"]
+    outcome = state.get("fix_outcome")
+    if outcome in _FIXED:
+        return "resolved"
+    if outcome in _NOT_FIXED:
+        return "escalated"
+    if outcome == "failed":
+        return "failed"
     if state.get("decision") == "rejected":
         return "rejected"
     diagnosis = state.get("diagnosis") or {}
@@ -40,8 +52,16 @@ def _final_status(state: AgentState) -> str:
     return "escalated"
 
 
+def _last_message(state: AgentState) -> str:
+    """The message of the record that ended the fix."""
+    records = state.get("action_results") or []
+    return str(records[-1].get("message") or "").strip() if records else ""
+
+
 def _escalation_reason(state: AgentState, diagnosis: dict[str, Any]) -> str:
     """Why Argus did not act: the most specific reason that is known."""
+    if state.get("fix_outcome") in _NOT_FIXED and _last_message(state):
+        return _last_message(state)
     if state.get("deployment_missing"):
         return NOT_A_DEPLOYMENT
     return str(diagnosis.get("escalation_reason") or "").strip() or NO_SAFE_FIX
@@ -141,6 +161,7 @@ async def summarize(state: AgentState) -> AgentState:
     escalation_reason = (
         _escalation_reason(state, diagnosis) if final_status == "escalated" else ""
     )
+    failure = _last_message(state) if final_status == "failed" else ""
 
     root_cause = diagnosis.get("root_cause") or state.get("analysis") or "_No analysis available._"
     reasoning = diagnosis.get("reasoning") or ""
@@ -157,6 +178,7 @@ async def summarize(state: AgentState) -> AgentState:
             if escalation_reason
             else ""
         )
+        + (f"## What went wrong\n\n{failure}\n\n" if failure else "")
         + f"## Root cause\n\n"
         f"{root_cause}\n\n"
         + (f"{reasoning}\n\n" if reasoning else "")

@@ -99,8 +99,9 @@ minutes the dashboard at **http://localhost:5173** shows one incident per broken
 `frozen-specter` needs about 7 minutes: it runs for 4 minutes, and the alert waits for 2
 more before it fires.
 
-`DRY_RUN` stays `true`: Argus reads the cluster and changes nothing. Approving a fix
-records what it would do. Real fixes arrive in Phase 4.
+With `DRY_RUN=true` (the default) Argus reads the cluster and changes nothing: approving
+a fix records what it would do. With `DRY_RUN=false` the fix is written to the
+Deployment (see [Safety](#safety)).
 
 The alert rules are in `cluster/monitoring/argus-alert-rules.yaml`, the Alertmanager
 routing in `cluster/monitoring/alertmanager-values.yaml`. Alertmanager reaches the
@@ -246,8 +247,13 @@ like a key.
 - `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
   `DRY_RUN=false`. Live fixes need the real cluster (`KUBERNETES_MODE=real`) and an
   `ACCESS_CODE`: without it the backend does not start, and nobody can approve a fix
-  without the code. Real writes are not implemented yet: with `DRY_RUN=false` a fix
-  fails with a clear error instead of pretending to succeed.
+  without the code.
+- A live fix is one PATCH of the Deployment (field manager `argus-agent`). Right before
+  it, Argus reads the Deployment again and checks the fix against what is running now,
+  not against the evidence, which can be minutes old: a fix that is out of bounds by
+  then is refused and handed to a human. Each fix is recorded with the Deployment
+  before and after, field by field. A write that gets no answer is never sent again:
+  the incident goes to a human, because the change may or may not have been made.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
 - No crash loop is ever restarted: Kubernetes is already restarting the container. A
@@ -257,8 +263,8 @@ like a key.
   ever more memory one fix at a time.
 - Argus never touches namespaces outside `WATCHED_NAMESPACES`. Alerts for any other
   namespace are skipped, and no read reaches the cluster or Prometheus for one.
-- With `KUBERNETES_MODE=real` Argus only reads. Set `KUBERNETES_CONTEXT` so it can only
-  reach the cluster you mean.
+- With `KUBERNETES_MODE=real` and `DRY_RUN=true` Argus only reads. Set
+  `KUBERNETES_CONTEXT` so it can only reach the cluster you mean.
 - Logs and event messages are stripped of secrets (tokens, passwords, API keys,
   authorization headers, private keys) before they are stored or shown.
 - Names taken from alert labels are checked before they are used in a cluster request
@@ -272,4 +278,4 @@ like a key.
   `CONFIDENCE_THRESHOLD` says. An incident never fails because the LLM did.
 - When Argus knows no safe fix, it does nothing and says so: the incident ends
   `escalated` ("Needs a human"), and its report starts with why Argus did not act.
-  `failed` only ever means that the run itself broke.
+  `failed` means that the run itself broke, or that the cluster rejected a fix.

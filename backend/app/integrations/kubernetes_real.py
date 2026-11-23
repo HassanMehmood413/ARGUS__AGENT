@@ -21,8 +21,28 @@ longer than that plus a small margin.  A call that takes longer raises
 ``KubernetesTimeoutError``; one the cluster rejects, or that cannot reach the
 cluster, raises ``KubernetesApiError``.  Connection errors are not retried.
 
-Only reads are implemented.  The write methods are the refusing stubs of the
-base class until Phase 4.
+Writes
+------
+Each fix is one PATCH of the Deployment, with ``fieldManager=argus-agent`` and
+``fieldValidation=Strict`` (an unknown field is an error, never silently
+dropped).  The content type is always named: the installed client sends
+``application/json-patch+json`` for any body unless told otherwise, so a
+dictionary meant as a strategic merge patch would be rejected.
+
+=====================  ==================================================  ===============
+Action                 Patch                                               Content type
+=====================  ==================================================  ===============
+restart_deployment     pod template annotation ``restartedAt`` = now       strategic merge
+rollback_deployment    ``replace /spec/template`` with the template of     JSON patch
+                       the ReplicaSet of that revision, without its
+                       ``pod-template-hash`` label
+scale_deployment       ``spec.replicas``                                   strategic merge
+set_memory_limit       ``resources.limits.memory`` of the named container  strategic merge
+=====================  ==================================================  ===============
+
+A write the cluster rejects raises ``KubernetesApiError`` with its status.  A
+write that gets no answer (a timeout, a lost connection) raises
+``WriteOutcomeUnknownError``: it may or may not have been applied.
 """
 
 from __future__ import annotations
@@ -30,8 +50,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any, TypeVar
 
 import urllib3
@@ -42,6 +63,8 @@ from kubernetes.config.config_exception import ConfigException
 
 from app.config import Settings
 from app.integrations.kubernetes import (
+    FIELD_MANAGER,
+    RESTARTED_AT_ANNOTATION,
     STARTING_REASONS,
     ContainerSpec,
     DeploymentInfo,
@@ -53,6 +76,8 @@ from app.integrations.kubernetes import (
     PodInfo,
     PreviousLogsUnavailableError,
     ReplicaSetInfo,
+    RevisionNotFoundError,
+    WriteOutcomeUnknownError,
     is_valid_object_name,
 )
 
@@ -61,6 +86,11 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
+POD_TEMPLATE_HASH_LABEL = "pod-template-hash"
+"""The label a Deployment adds to each ReplicaSet's template; a rollback drops it."""
+
+STRATEGIC_MERGE_PATCH = "application/strategic-merge-patch+json"
+JSON_PATCH = "application/json-patch+json"
 
 # Seconds added to the request timeout before the awaiting side gives up, so
 # the HTTP client normally reports the timeout itself.
@@ -243,6 +273,8 @@ def _map_container(container: Any) -> ContainerSpec:
 def map_deployment(deployment: Any) -> DeploymentInfo:
     """Convert a ``V1Deployment`` into a ``DeploymentInfo``."""
     meta, spec, status = deployment.metadata, deployment.spec, deployment.status
+    template_meta = spec.template.metadata
+    template_annotations = (template_meta.annotations or {}) if template_meta is not None else {}
     return DeploymentInfo(
         name=meta.name,
         namespace=meta.namespace or "",
@@ -252,6 +284,10 @@ def map_deployment(deployment: Any) -> DeploymentInfo:
         updated_replicas=_int(status.updated_replicas) if status is not None else 0,
         containers=tuple(_map_container(c) for c in spec.template.spec.containers or []),
         labels=dict(meta.labels or {}),
+        generation=_int(meta.generation),
+        observed_generation=_int(status.observed_generation) if status is not None else 0,
+        available_replicas=_int(status.available_replicas) if status is not None else 0,
+        restarted_at=template_annotations.get(RESTARTED_AT_ANNOTATION),
     )
 
 
@@ -270,6 +306,42 @@ def map_replicaset(replicaset: Any) -> ReplicaSetInfo:
         replicas=_int(spec.replicas),
         ready_replicas=_int(status.ready_replicas) if status is not None else 0,
     )
+
+
+# ── Rollback: the template of an earlier revision ─────────────────────────────
+
+
+@cache
+def _serializer() -> Any:
+    """The official client's serializer: model objects to the JSON the API takes.
+
+    Only its ``sanitize_for_serialization`` is used; it opens no connection.
+    """
+    return k8s.ApiClient(k8s.Configuration())
+
+
+def rollback_template(
+    replicasets: Sequence[Any], deployment_name: str, revision: int
+) -> dict[str, Any] | None:
+    """The pod template of *revision* of the Deployment, ready to be patched in.
+
+    The ``pod-template-hash`` label is dropped, as ``kubectl rollout undo``
+    does: the Deployment controller sets it again.  None when no ReplicaSet of
+    the Deployment carries that revision.
+    """
+    for replicaset in replicasets:
+        info = map_replicaset(replicaset)
+        if info.owner_deployment != deployment_name or info.revision != revision:
+            continue
+        template = replicaset.spec.template if replicaset.spec is not None else None
+        if template is None:
+            return None
+        body: dict[str, Any] = _serializer().sanitize_for_serialization(template)
+        metadata = dict(body.get("metadata") or {})
+        labels = metadata.get("labels") or {}
+        metadata["labels"] = {k: v for k, v in labels.items() if k != POD_TEMPLATE_HASH_LABEL}
+        return {**body, "metadata": metadata}
+    return None
 
 
 # ── Error translation ─────────────────────────────────────────────────────────
@@ -306,7 +378,7 @@ def _is_timeout(exc: BaseException) -> bool:
 
 
 class RealKubernetesClient(KubernetesClient):
-    """Reads pods, logs, events, Deployments and ReplicaSets from a cluster."""
+    """Reads pods, logs, events, Deployments and ReplicaSets; patches Deployments."""
 
     def __init__(
         self,
@@ -435,3 +507,78 @@ class RealKubernetesClient(KubernetesClient):
             limit=_LIST_LIMIT,
         )
         return [map_replicaset(rs) for rs in result.items or []]
+
+    # ── Writes ────────────────────────────────────────────────────────────────
+
+    async def _patch(
+        self,
+        operation: str,
+        deployment_name: str,
+        namespace: str,
+        body: dict[str, Any] | list[dict[str, Any]],
+        content_type: str,
+    ) -> DeploymentInfo:
+        """Send one PATCH of the Deployment; return the Deployment the cluster answers."""
+        logger.info(
+            "PATCH deployment %s/%s (%s, %s)", namespace, deployment_name, operation, content_type
+        )
+        try:
+            deployment = await self._call(
+                operation,
+                self._apps.patch_namespaced_deployment,
+                deployment_name,
+                namespace,
+                body,
+                field_manager=FIELD_MANAGER,
+                field_validation="Strict",
+                _content_type=content_type,
+            )
+        except KubernetesTimeoutError as exc:
+            raise WriteOutcomeUnknownError(operation, exc) from exc
+        except KubernetesApiError as exc:
+            if exc.status is None:  # perhaps sent, and no answer came back
+                raise WriteOutcomeUnknownError(operation, exc) from exc
+            raise
+        return map_deployment(deployment)
+
+    async def _restart_deployment(self, deployment_name: str, namespace: str) -> DeploymentInfo:
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        body = {"spec": {"template": {"metadata": {"annotations": {RESTARTED_AT_ANNOTATION: now}}}}}
+        return await self._patch(
+            "restart_deployment", deployment_name, namespace, body, STRATEGIC_MERGE_PATCH
+        )
+
+    async def _rollback_deployment(
+        self, deployment_name: str, namespace: str, revision: int
+    ) -> DeploymentInfo:
+        result = await self._call(
+            "rollback_deployment",
+            self._apps.list_namespaced_replica_set,
+            namespace,
+            limit=_LIST_LIMIT,
+        )
+        template = rollback_template(result.items or [], deployment_name, revision)
+        if template is None:
+            raise RevisionNotFoundError(deployment_name, revision)
+        body = [{"op": "replace", "path": "/spec/template", "value": template}]
+        return await self._patch(
+            "rollback_deployment", deployment_name, namespace, body, JSON_PATCH
+        )
+
+    async def _scale_deployment(
+        self, deployment_name: str, namespace: str, replicas: int
+    ) -> DeploymentInfo:
+        body = {"spec": {"replicas": replicas}}
+        return await self._patch(
+            "scale_deployment", deployment_name, namespace, body, STRATEGIC_MERGE_PATCH
+        )
+
+    async def _set_memory_limit(
+        self, deployment_name: str, namespace: str, container: str, memory_limit: str
+    ) -> DeploymentInfo:
+        # Containers are merged by name: only this container's memory limit changes.
+        patched = {"name": container, "resources": {"limits": {"memory": memory_limit}}}
+        body = {"spec": {"template": {"spec": {"containers": [patched]}}}}
+        return await self._patch(
+            "set_memory_limit", deployment_name, namespace, body, STRATEGIC_MERGE_PATCH
+        )

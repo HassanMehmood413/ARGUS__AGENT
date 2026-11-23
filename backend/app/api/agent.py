@@ -58,8 +58,9 @@ _TERMINAL_STATUS: dict[str, IncidentStatus] = {
     "resolved": IncidentStatus.resolved,
     "rejected": IncidentStatus.rejected,
     "escalated": IncidentStatus.escalated,
+    "failed": IncidentStatus.failed,
 }
-"""Graph ``final_status`` → incident status.  Anything else means ``failed``."""
+"""Graph ``final_status`` → incident status.  Anything else means ``failed`` too."""
 
 _DECISIONS = frozenset({"approved", "rejected"})
 

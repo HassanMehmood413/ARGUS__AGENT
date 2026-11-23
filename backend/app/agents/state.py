@@ -100,14 +100,21 @@ class AgentState(TypedDict, total=False):
 
     # ── Outcome ───────────────────────────────────────────────────────────────
     action_results: list[dict[str, Any]]
-    """Results returned by execute_action for each applied action."""
+    """The record of each action ``apply_fix`` ran (``app.actions.records.
+    ActionRecord`` as plain data): status, message, snapshots and changes."""
+
+    fix_outcome: str
+    """Status of the last record: 'dry_run' | 'applied' | 'refused' | 'failed' |
+    'uncertain'.  Absent when no fix ran.  ``summarize`` derives the final
+    status from it."""
 
     report: str
     """Markdown incident report written by the summarize node."""
 
     final_status: str
-    """Terminal incident status: 'resolved' | 'rejected' | 'escalated'.
-    ('failed' is never set by the graph: it means the run itself broke.)"""
+    """Terminal incident status: 'resolved' | 'rejected' | 'escalated' |
+    'failed'.  The graph sets 'failed' only when the cluster rejected a write;
+    the runner sets it when the run itself broke."""
 
     escalation_reason: str
     """Set by summarize when the status is 'escalated': why Argus did not act."""

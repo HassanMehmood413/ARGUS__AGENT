@@ -15,7 +15,7 @@ export type IncidentStatus =
   | "rejected"
   /** Argus did not act: no safe fix is known. A human has to look at it. */
   | "escalated"
-  /** The run itself broke. */
+  /** The run itself broke, or the cluster rejected a fix. */
   | "failed";
 
 export type Severity = "low" | "medium" | "high" | "critical";

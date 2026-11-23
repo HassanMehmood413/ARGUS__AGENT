@@ -8,9 +8,10 @@ Covers:
   each showing its own failure, plus a generic crash loop for unknown workloads.
 - Namespace guard blocks reads for any namespace outside WATCHED_NAMESPACES.
 - Namespace guard blocks writes for any namespace outside WATCHED_NAMESPACES.
-- Write stubs raise DryRunError (last-resort backstop) when DRY_RUN=true.
-- Write stubs raise NotImplementedError ("real writes arrive in Phase 4") when
-  DRY_RUN=false and the namespace is watched — they never report a fake success.
+- Writes raise DryRunError (last-resort backstop) when DRY_RUN=true.
+- The fake client cannot change a cluster: with DRY_RUN=false and a watched
+  namespace its writes raise ReadOnlyClusterError — they never report a fake
+  success.  (The real writes are in test_kubernetes_writes.py.)
 
 Hypothesis property test:
 - For ANY namespace string not in WATCHED_NAMESPACES, every read method and
@@ -35,6 +36,7 @@ from app.integrations.kubernetes import (
     NamespaceNotWatchedError,
     PodEvent,
     PodInfo,
+    ReadOnlyClusterError,
     deployment_name_for,
 )
 from app.integrations.kubernetes_fake import FakeKubernetesClient
@@ -275,7 +277,7 @@ class TestNamespaceGuardWrites:
         self, client_live: KubernetesClient
     ) -> None:
         with pytest.raises(NamespaceNotWatchedError):
-            await client_live.rollback_deployment("my-app", "prod")
+            await client_live.rollback_deployment("my-app", "prod", 1)
 
     @pytest.mark.anyio
     async def test_scale_deployment_unwatched_raises(
@@ -314,7 +316,7 @@ class TestDryRunBackstop:
     @pytest.mark.anyio
     async def test_rollback_dry_run_raises(self, client_dry: KubernetesClient) -> None:
         with pytest.raises(DryRunError):
-            await client_dry.rollback_deployment("ghost-app", "default")
+            await client_dry.rollback_deployment("ghost-app", "default", 1)
 
     @pytest.mark.anyio
     async def test_scale_dry_run_raises(self, client_dry: KubernetesClient) -> None:
@@ -331,67 +333,59 @@ class TestDryRunBackstop:
             )
 
 
-# ── DRY_RUN=false — real writes are not implemented yet ───────────────────────
+# ── DRY_RUN=false — the fake client cannot change a cluster ────────────────────
 
 
-class TestLiveWritesNotImplemented:
-    """With DRY_RUN=false the stubs must refuse loudly, never fake a success."""
+class TestLiveWritesOnTheFake:
+    """With DRY_RUN=false the fake must refuse loudly, never fake a success."""
 
-    MESSAGE = "real writes arrive in Phase 4"
+    MESSAGE = "FakeKubernetesClient cannot change a cluster"
 
     @pytest.mark.anyio
-    async def test_restart_live_raises_not_implemented(
-        self, client_live: KubernetesClient
-    ) -> None:
-        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+    async def test_restart_is_refused(self, client_live: KubernetesClient) -> None:
+        with pytest.raises(ReadOnlyClusterError, match=self.MESSAGE) as exc_info:
             await client_live.restart_deployment("ghost-app", "default")
         assert "restart_deployment" in str(exc_info.value)
 
     @pytest.mark.anyio
-    async def test_rollback_live_raises_not_implemented(
-        self, client_live: KubernetesClient
-    ) -> None:
-        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
-            await client_live.rollback_deployment("ghost-app", "default")
+    async def test_rollback_is_refused(self, client_live: KubernetesClient) -> None:
+        with pytest.raises(ReadOnlyClusterError, match=self.MESSAGE) as exc_info:
+            await client_live.rollback_deployment("ghost-app", "default", 1)
         assert "rollback_deployment" in str(exc_info.value)
 
     @pytest.mark.anyio
-    async def test_scale_live_raises_not_implemented(
-        self, client_live: KubernetesClient
-    ) -> None:
-        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+    async def test_scale_is_refused(self, client_live: KubernetesClient) -> None:
+        with pytest.raises(ReadOnlyClusterError, match=self.MESSAGE) as exc_info:
             await client_live.scale_deployment("ghost-app", "default", replicas=2)
         assert "scale_deployment" in str(exc_info.value)
 
     @pytest.mark.anyio
-    async def test_set_memory_limit_live_raises_not_implemented(
-        self, client_live: KubernetesClient
-    ) -> None:
-        with pytest.raises(NotImplementedError, match=self.MESSAGE) as exc_info:
+    async def test_set_memory_limit_is_refused(self, client_live: KubernetesClient) -> None:
+        with pytest.raises(ReadOnlyClusterError, match=self.MESSAGE) as exc_info:
             await client_live.set_memory_limit("ghost-app", "default", "app", "512Mi")
         assert "set_memory_limit" in str(exc_info.value)
 
     @pytest.mark.anyio
-    async def test_live_refusal_applies_in_every_watched_namespace(
+    async def test_refusal_applies_in_every_watched_namespace(
         self, client_live: KubernetesClient
     ) -> None:
         for ns in WATCHED:
-            with pytest.raises(NotImplementedError, match=self.MESSAGE):
+            with pytest.raises(ReadOnlyClusterError, match=self.MESSAGE):
                 await client_live.restart_deployment("ghost-app", ns)
 
     @pytest.mark.anyio
-    async def test_namespace_guard_checked_before_not_implemented(
+    async def test_namespace_guard_checked_before_the_refusal(
         self, client_live: KubernetesClient
     ) -> None:
-        """An unwatched namespace is refused as such, not as 'not implemented'."""
+        """An unwatched namespace is refused as such, not as a read-only cluster."""
         with pytest.raises(NamespaceNotWatchedError):
             await client_live.scale_deployment("ghost-app", "prod", replicas=2)
 
     @pytest.mark.anyio
-    async def test_dry_run_backstop_checked_before_not_implemented(
+    async def test_dry_run_backstop_checked_before_the_refusal(
         self, client_dry: KubernetesClient
     ) -> None:
-        """DRY_RUN=true still raises DryRunError, not NotImplementedError."""
+        """DRY_RUN=true still raises DryRunError, not ReadOnlyClusterError."""
         with pytest.raises(DryRunError):
             await client_dry.set_memory_limit("ghost-app", "default", "app", "512Mi")
 
@@ -444,7 +438,7 @@ def test_any_unwatched_namespace_refused_writes(namespace: str) -> None:
         with pytest.raises(NamespaceNotWatchedError):
             await client.restart_deployment("app", namespace)
         with pytest.raises(NamespaceNotWatchedError):
-            await client.rollback_deployment("app", namespace)
+            await client.rollback_deployment("app", namespace, 1)
         with pytest.raises(NamespaceNotWatchedError):
             await client.scale_deployment("app", namespace, replicas=1)
         with pytest.raises(NamespaceNotWatchedError):

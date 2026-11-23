@@ -134,11 +134,53 @@ class TestSummarize:
 
     @pytest.mark.anyio
     async def test_an_applied_fix_is_resolved_not_escalated(self) -> None:
-        state = AgentState(final_status="resolved", diagnosis=_diagnosis(escalate=True))
+        state = AgentState(
+            fix_outcome="applied",
+            action_results=[_record("applied", "Started a rolling restart of web in crypt.")],
+            diagnosis=_diagnosis(escalate=True),
+        )
         assert (await summarize(state))["final_status"] == "resolved"
 
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("outcome", ["refused", "uncertain"])
+    async def test_a_fix_that_could_not_be_made_is_escalated_with_its_reason(
+        self, outcome: str
+    ) -> None:
+        message = "The memory limit of container app of web is already 128Mi. Nothing was changed."
+        state = AgentState(
+            fix_outcome=outcome,
+            action_results=[_record(outcome, message)],
+            diagnosis=_diagnosis(),
+        )
+        result = await summarize(state)
 
-# ── Hypothesis: escalated exactly when nothing was done and nothing is healthy ──
+        assert result["final_status"] == "escalated"
+        assert result["escalation_reason"] == message
+        assert f"## Why Argus did not act\n\n{message}" in result["report"]
+        assert result["diagnosis"]["escalation_reason"] == message
+
+    @pytest.mark.anyio
+    async def test_a_write_the_cluster_rejected_has_failed_and_says_why(self) -> None:
+        message = "set_memory_limit was not applied: Kubernetes call failed (HTTP 422): invalid"
+        state = AgentState(
+            fix_outcome="failed",
+            action_results=[_record("failed", message)],
+            diagnosis=_diagnosis(),
+        )
+        result = await summarize(state)
+
+        assert result["final_status"] == "failed"
+        assert f"## What went wrong\n\n{message}" in result["report"]
+        assert "Why Argus did not act" not in result["report"]
+        assert f"`failed`: {message}" in result["report"]
+
+
+def _record(status: str, message: str) -> dict[str, Any]:
+    """An action record as apply_fix stores it (only what summarize reads)."""
+    return {"name": "set_memory_limit", "status": status, "message": message}
+
+
+# ── Hypothesis: the final status follows what Argus did ───────────────────────
 
 _categories = st.sampled_from(
     ["crash_loop", "oom", "bad_release", "not_responding", "healthy", "unknown"]
@@ -150,38 +192,48 @@ _categories = st.sampled_from(
     escalate=st.booleans(),
     reason=st.sampled_from(["", "  ", REASON]),
     decision=st.sampled_from([None, "approved", "rejected"]),
-    applied=st.booleans(),
+    outcome=st.sampled_from([None, "dry_run", "applied", "refused", "failed", "uncertain"]),
     deployment_missing=st.booleans(),
 )
 @pytest.mark.anyio
-async def test_escalated_exactly_when_argus_did_nothing_and_nothing_is_healthy(
+async def test_the_final_status_follows_what_argus_did(
     category: str,
     escalate: bool,
     reason: str,
     decision: str | None,
-    applied: bool,
+    outcome: str | None,
     deployment_missing: bool,
 ) -> None:
+    """Resolved when the fix ran (or nothing needed one); escalated when Argus
+    could not act, with a reason; failed only when the cluster rejected the
+    write; rejected when a human said no."""
     state = AgentState(
         diagnosis=_diagnosis(category=category, escalate=escalate, escalation_reason=reason),
         decision=decision,
         deployment_missing=deployment_missing,
     )
-    if applied:
-        state["final_status"] = "resolved"
+    if outcome is not None:
+        state["fix_outcome"] = outcome
+        state["action_results"] = [_record(outcome, f"What the {outcome} write said.")]
     result = await summarize(state)
 
-    nothing_done = not applied and decision != "rejected"
+    fixed = outcome in {"dry_run", "applied"}
+    stopped = outcome in {"refused", "uncertain"}
+    nothing_done = outcome is None and decision != "rejected"
     healthy = category == "healthy" and not escalate
-    expected_escalated = nothing_done and not healthy
+    expected_escalated = stopped or (nothing_done and not healthy)
     assert (result["final_status"] == "escalated") == expected_escalated
+    assert (result["final_status"] == "failed") == (outcome == "failed")
+    if fixed:
+        assert result["final_status"] == "resolved"
+    if stopped:
+        assert result["escalation_reason"] == f"What the {outcome} write said."
     if expected_escalated:
         assert result["escalation_reason"].strip()
         assert f"## Why Argus did not act\n\n{result['escalation_reason']}" in result["report"]
         assert result["diagnosis"]["escalate"] is True
     else:
         assert "Why Argus did not act" not in result["report"]
-    assert result["final_status"] != "failed"
 
 
 # ── Through the application ───────────────────────────────────────────────────

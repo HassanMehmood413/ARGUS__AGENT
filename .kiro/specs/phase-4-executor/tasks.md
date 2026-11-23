@@ -66,14 +66,17 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R9, R1.7*
 
-- [ ] 1. **P4-T01 — Real writes** *(owner: Claude)*
+- [x] 1. **P4-T01 — Real writes** *(owner: Claude)*
 
   - `DeploymentSnapshot`, `read_snapshot`, `snapshot_changes`.
   - The four writes as final template methods; `RealKubernetesClient` patches with an
     explicit content type and the field manager `argus-agent`; the fake client refuses.
   - `app/actions/bounds.py`: `check_bounds` against the live Deployment.
   - `execute_action` returns an `ActionRecord`: dry run (no cluster call), applied,
-    refused or failed.
+    refused, failed or uncertain.
+  - `apply_fix` sets `fix_outcome`; `summarize` ends a refused or uncertain fix
+    `escalated` with its reason and a rejected write `failed`, so no build reports a
+    fix that was not made as resolved.
 
   Tests: `tests/test_kubernetes_writes.py`, `tests/test_bounds.py`, `tests/test_actions.py`.
   Property 2; Property 1 for `execute_action`.
@@ -108,8 +111,8 @@ first, so that no build of this phase can apply a real fix without it.
     `VERIFY_STABLE_SECONDS`; `Incident.verification`.
   - Statuses `fixing` and `verifying` from task-start events
     (`stream_mode=["updates", "tasks"]`).
-  - `summarize`: `resolved` only when verified; `escalated` when not recovered; `failed`
-    when the cluster rejected a write.
+  - `summarize`: `resolved` only when verified; `escalated` when not recovered (a
+    rejected write is already `failed`, since P4-T01).
   - Plain UI: the two statuses and the verification result.
 
   Tests: `tests/test_verify.py`, `tests/test_agent_graph.py`, `tests/test_agent_runner.py`.
@@ -168,7 +171,7 @@ first, so that no build of this phase can apply a real fix without it.
 
 - Tests changed on purpose: those that expect `execute_action` to return
   `{"status": "dry_run", ...}` now read the record; those that expect `apply_fix` to set
-  `resolved` now go through `verify`.
+  `resolved` now read `fix_outcome` (P4-T01) and go through `verify` (P4-T03).
 - `make db-reset` is needed once after this phase (schema version 3).
 
 ## Exit criteria

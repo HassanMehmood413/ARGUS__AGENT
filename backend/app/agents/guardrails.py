@@ -35,8 +35,8 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
 
+from app.actions.bounds import as_int
 from app.actions.registry import ACTIONS
 from app.agents.diagnosis import NO_SAFE_FIX, Diagnosis, IncidentContext, ProposedFix
 from app.agents.evidence import Evidence
@@ -83,19 +83,6 @@ class _Review:
         self.drop(action, reason)
         if self.escalation is None:
             self.escalation = reason
-
-
-def _as_int(value: Any) -> int | None:
-    """An integer from a proposal, or None.  ``True`` is not a number here."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, int):
-        return value
-    if isinstance(value, float) and value.is_integer():
-        return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
-    return None
 
 
 # ── One check per action type ─────────────────────────────────────────────────
@@ -219,7 +206,7 @@ def _scale(
             "and no number meets all of these.",
         )
         return None
-    replicas = _as_int(fix.parameters.get("replicas"))
+    replicas = as_int(fix.parameters.get("replicas"))
     if replicas is None:
         review.drop(fix.type, "No readable replica count was proposed.")
         return None
@@ -256,7 +243,7 @@ def _rollback(fix: ProposedFix, evidence: Evidence, review: _Review) -> Proposed
     if not older:
         review.drop(fix.type, "The Deployment has no earlier revision to return to.")
         return None
-    revision = _as_int(requested)
+    revision = as_int(requested)
     if requested is not None and (revision is None or revision not in older):
         review.change(
             fix.type,

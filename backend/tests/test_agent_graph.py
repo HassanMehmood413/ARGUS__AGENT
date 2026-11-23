@@ -63,7 +63,7 @@ from app.agents.state import AgentState, ProposedAction
 from app.config import Settings
 from app.db.models import Severity
 from app.integrations.clients import build_clients
-from app.integrations.kubernetes import NamespaceNotWatchedError
+from app.integrations.kubernetes import NamespaceNotWatchedError, ReadOnlyClusterError
 from app.integrations.llm import LLMCall, LLMProvider
 
 Graph = CompiledStateGraph[Any, Any, Any, Any]
@@ -394,15 +394,24 @@ class TestProposeFix:
         assert result["proposed_actions"][0]["params"]["deployment_name"] == "web"
 
 
+def _outcomes(final: dict[str, Any]) -> list[tuple[str, str]]:
+    """Status and message of each action record."""
+    return [(record["status"], record["message"]) for record in final["action_results"]]
+
+
 class TestApplyFix:
     @pytest.mark.anyio
     async def test_low_risk_high_confidence_runs_without_decision(self) -> None:
         state = AgentState(proposed_actions=[_low_action()], confidence=1.0)
         result = await apply_fix(state, _default_settings())
-        assert result["final_status"] == "resolved"
-        assert result["action_results"] == [
-            {"status": "dry_run", "message": "would restart_deployment app in default"}
-        ]
+        assert result["fix_outcome"] == "dry_run"
+        assert "final_status" not in result  # summarize decides it
+        (record,) = result["action_results"]
+        assert (record["name"], record["status"], record["message"]) == (
+            "restart_deployment",
+            "dry_run",
+            "would restart_deployment app in default",
+        )
 
     @pytest.mark.anyio
     async def test_medium_risk_without_approval_is_refused(self) -> None:
@@ -431,7 +440,7 @@ class TestApplyFix:
             proposed_actions=[_medium_action()], confidence=1.0, decision="approved"
         )
         result = await apply_fix(state, _default_settings())
-        assert result["final_status"] == "resolved"
+        assert result["fix_outcome"] == "dry_run"
         assert result["action_results"][0]["status"] == "dry_run"
 
     @pytest.mark.anyio
@@ -450,7 +459,7 @@ class TestSummarize:
     async def test_resolved_after_fix(self) -> None:
         state = AgentState(
             incident_id="inc-1",
-            final_status="resolved",
+            fix_outcome="dry_run",
             action_results=[{"status": "dry_run", "message": "would restart_deployment app"}],
         )
         result = await summarize(state)
@@ -588,8 +597,8 @@ class TestLowRiskPath:
             )
 
         assert final["deployment_name"] == "frozen-specter"
-        assert final["action_results"] == [
-            {"status": "dry_run", "message": "would restart_deployment frozen-specter in default"}
+        assert _outcomes(final) == [
+            ("dry_run", "would restart_deployment frozen-specter in default")
         ]
 
     @pytest.mark.anyio
@@ -687,9 +696,7 @@ class TestScenarios:
             final = (await graph.aget_state(config)).values
 
         assert final["final_status"] == "resolved"
-        assert final["action_results"] == [
-            {"status": "dry_run", "message": "would set_memory_limit memory-zombie in default"}
-        ]
+        assert _outcomes(final) == [("dry_run", "would set_memory_limit memory-zombie in default")]
         assert "`set_memory_limit` (medium risk)" in final["report"]
 
     @pytest.mark.anyio
@@ -753,8 +760,8 @@ class TestApprovalPath:
         assert snapshot.next == ()
         final = snapshot.values
         assert final["final_status"] == "resolved"
-        assert final["action_results"] == [
-            {"status": "dry_run", "message": "would rollback_deployment frozen-specter in default"}
+        assert _outcomes(final) == [
+            ("dry_run", "would rollback_deployment frozen-specter in default")
         ]
         assert "Human decision: approved" in final["report"]
         assert "Looks safe to me." in final["report"]
@@ -854,14 +861,17 @@ class TestFailurePaths:
                 )
 
     @pytest.mark.anyio
-    async def test_dry_run_off_fails_instead_of_faking_a_fix(self, tmp_settings: Settings) -> None:
-        """Until Phase 4 a live run must fail, never report 'resolved'."""
+    async def test_a_live_run_on_the_fake_cluster_fails_instead_of_faking_a_fix(
+        self, tmp_settings: Settings
+    ) -> None:
+        """The built-in data cannot be changed: a live run on it must fail, never
+        report 'resolved'.  (Startup refuses this setup; this is the backstop.)"""
         live = tmp_settings.model_copy(update={"dry_run": False})
         incident_id = str(uuid.uuid4())
         config = _config(incident_id)
         async with open_checkpointer(live) as cp:
             graph = build_graph(live, cp)
-            with pytest.raises(NotImplementedError, match="real writes arrive in Phase 4"):
+            with pytest.raises(ReadOnlyClusterError, match="cannot change a cluster"):
                 await graph.ainvoke(_initial_state(incident_id), config=config)
             snapshot = await graph.aget_state(config)
 

@@ -1,14 +1,18 @@
 """Tests for app.actions.registry.
 
 Covers:
-- execute_action returns a dry-run dict when DRY_RUN=true (never raises).
+- execute_action returns a dry-run record when DRY_RUN=true (never raises,
+  never calls the cluster, not even to read).
 - execute_action raises ActionNotAllowedError for unknown action names.
 - execute_action raises NamespaceNotWatchedError for unwatched namespaces.
 - Namespace guard is checked before the dry-run short-circuit.
-- With DRY_RUN=false, execute_action dispatches to the matching
-  KubernetesClient write method with the right arguments, and — because the
-  real client's writes are stubs in this phase — fails with
-  NotImplementedError instead of reporting a fix that was never made.
+- With DRY_RUN=false, on the recorded cluster: each action reads the live
+  Deployment, is checked against it, and is written once; the record carries
+  the snapshots before and after and the changes.  A Deployment that is gone
+  or out of bounds is ``refused``, a read or a write the cluster rejects is
+  ``failed``, a write without an answer is ``uncertain``; none of these
+  writes anything twice, and cluster errors are redacted.  Missing or
+  unreadable parameters raise before any cluster call.
 - should_auto_approve respects the confidence threshold, the configured risk
   levels and the hard "low only" floor.
 - effective_risk / highest_risk / may_auto_apply take risk from the registry,
@@ -17,9 +21,9 @@ Covers:
 Hypothesis property tests:
 - (a) For any action whose risk is NOT in AUTO_APPROVE_RISK_LEVELS,
       should_auto_approve returns False regardless of confidence.
-- (b) With DRY_RUN=true, execute_action on any allowlisted action with a
-      watched namespace returns a dry-run dict and never calls a Kubernetes
-      write method.
+- (b) Property 1 for execute_action: with DRY_RUN=true, any allowlisted
+      action with a watched namespace and any parameters returns a dry-run
+      record and makes no call to the cluster at all.
 - (c) Any proposal list containing a medium-risk allowlisted action, an
       unknown action, or a declared medium/high risk is never auto-applied.
 
@@ -32,11 +36,13 @@ import asyncio
 from typing import Any
 
 import pytest
+import urllib3
 from hypothesis import given
 from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from app.actions.records import ActionRecord
 from app.actions.registry import (
     ACTIONS,
     ActionNotAllowedError,
@@ -48,13 +54,18 @@ from app.actions.registry import (
     should_auto_approve,
 )
 from app.config import Settings
-from app.integrations.kubernetes import NamespaceNotWatchedError
-from app.integrations.kubernetes_fake import FakeKubernetesClient
+from app.integrations.kubernetes import (
+    FieldChange,
+    NamespaceNotWatchedError,
+    ReadOnlyClusterError,
+)
+from app.integrations.kubernetes_real import RealKubernetesClient
+from tests import kube_fixtures as kf
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
 
-WATCHED = ["default", "staging"]
-PHASE_4 = "real writes arrive in Phase 4"
+WATCHED = ["default", "staging", "crypt"]
+PATCH = "patch_namespaced_deployment"
 
 
 def _dry_settings(**kwargs: Any) -> Settings:
@@ -78,36 +89,29 @@ def _full_params(namespace: str = "default") -> dict[str, Any]:
     return _params(namespace=namespace, replicas=2, container="app", memory_limit="512Mi")
 
 
-class SpyClient(FakeKubernetesClient):
-    """Kubernetes client whose writes are recorded instead of performed."""
+class Recorded:
+    """The recorded cluster (tests.kube_fixtures) behind the real client.
 
-    def __init__(self, settings: Settings) -> None:
-        super().__init__(settings)
-        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+    Its stand-in API applies patches and records every call, read or write.
+    """
 
-    async def restart_deployment(self, deployment_name: str, namespace: str) -> dict[str, Any]:
-        self.calls.append(("restart_deployment", (deployment_name, namespace)))
-        return {"status": "spy"}
+    def __init__(self, settings: Settings, apps: kf.FakeAppsApi | None = None) -> None:
+        self.core = kf.FakeCoreApi()
+        self.apps = apps or kf.FakeAppsApi()
+        self.client = RealKubernetesClient(settings, core_api=self.core, apps_api=self.apps)
 
-    async def rollback_deployment(
-        self, deployment_name: str, namespace: str, revision: int = 0
-    ) -> dict[str, Any]:
-        self.calls.append(("rollback_deployment", (deployment_name, namespace, revision)))
-        return {"status": "spy"}
+    @property
+    def calls(self) -> list[str]:
+        """The name of every API call, in order."""
+        return [name for name, _, _ in self.core.calls + self.apps.calls]
 
-    async def scale_deployment(
-        self, deployment_name: str, namespace: str, replicas: int
-    ) -> dict[str, Any]:
-        self.calls.append(("scale_deployment", (deployment_name, namespace, replicas)))
-        return {"status": "spy"}
+    @property
+    def patches(self) -> list[Any]:
+        return self.apps.bodies()
 
-    async def set_memory_limit(
-        self, deployment_name: str, namespace: str, container: str, memory_limit: str
-    ) -> dict[str, Any]:
-        self.calls.append(
-            ("set_memory_limit", (deployment_name, namespace, container, memory_limit))
-        )
-        return {"status": "spy"}
+
+def _live(namespace: str = "crypt", **params: Any) -> dict[str, Any]:
+    return {"namespace": namespace, **params}
 
 
 # ── Allowlist ─────────────────────────────────────────────────────────────────
@@ -159,36 +163,43 @@ class TestAllowlist:
 
 class TestDryRun:
     @pytest.mark.anyio
-    async def test_dry_run_returns_dict_not_raises(self) -> None:
-        result = await execute_action("restart_deployment", _params(), _dry_settings())
-        assert isinstance(result, dict)
-
-    @pytest.mark.anyio
-    async def test_dry_run_status_is_dry_run(self) -> None:
-        result = await execute_action("restart_deployment", _params(), _dry_settings())
-        assert result["status"] == "dry_run"
+    async def test_dry_run_returns_a_record_not_raises(self) -> None:
+        record = await execute_action("restart_deployment", _params(), _dry_settings())
+        assert isinstance(record, ActionRecord)
+        assert (record.name, record.status) == ("restart_deployment", "dry_run")
+        assert record.params == _params()
+        assert (record.before, record.after, record.changes) == (None, None, [])
+        assert record.started_at <= record.finished_at
 
     @pytest.mark.anyio
     async def test_dry_run_message_names_action_target_and_namespace(self) -> None:
-        result = await execute_action(
+        record = await execute_action(
             "restart_deployment", _params(deployment="my-app", namespace="staging"), _dry_settings()
         )
-        assert result["message"] == "would restart_deployment my-app in staging"
+        assert record.message == "would restart_deployment my-app in staging"
 
     @pytest.mark.anyio
     async def test_dry_run_all_allowlisted_actions(self) -> None:
         for action_name in ACTIONS:
             # Must not raise, even for medium-risk actions or missing extra params.
-            result = await execute_action(action_name, _params(), _dry_settings())
-            assert result["status"] == "dry_run", f"{action_name} did not return dry_run"
+            record = await execute_action(action_name, _params(), _dry_settings())
+            assert record.status == "dry_run", f"{action_name} did not return dry_run"
 
     @pytest.mark.anyio
-    async def test_dry_run_never_touches_the_client(self) -> None:
+    async def test_dry_run_never_touches_the_cluster_not_even_to_read(self) -> None:
         settings = _dry_settings()
-        spy = SpyClient(settings)
+        cluster = Recorded(settings)
         for action_name in ACTIONS:
-            await execute_action(action_name, _full_params(), settings, client=spy)
-        assert spy.calls == []
+            await execute_action(
+                action_name, _full_params(namespace="crypt"), settings, client=cluster.client
+            )
+        assert cluster.calls == []
+
+    @pytest.mark.anyio
+    async def test_the_record_is_json_in_camel_case(self) -> None:
+        record = await execute_action("restart_deployment", _params(), _dry_settings())
+        data = record.model_dump(mode="json", by_alias=True)
+        assert {"startedAt", "finishedAt", "changes", "before", "after"} <= set(data)
 
 
 # ── execute_action — error cases ──────────────────────────────────────────────
@@ -212,10 +223,12 @@ class TestErrorCases:
     @pytest.mark.anyio
     async def test_unknown_action_never_reaches_the_client_when_live(self) -> None:
         settings = _live_settings()
-        spy = SpyClient(settings)
+        cluster = Recorded(settings)
         with pytest.raises(ActionNotAllowedError):
-            await execute_action("delete_deployment", _full_params(), settings, client=spy)
-        assert spy.calls == []
+            await execute_action(
+                "delete_deployment", _full_params("crypt"), settings, client=cluster.client
+            )
+        assert cluster.calls == []
 
     @pytest.mark.anyio
     async def test_unwatched_namespace_raises(self) -> None:
@@ -236,12 +249,15 @@ class TestErrorCases:
     @pytest.mark.anyio
     async def test_unwatched_namespace_never_reaches_the_client_when_live(self) -> None:
         settings = _live_settings()
-        spy = SpyClient(settings)
+        cluster = Recorded(settings)
         with pytest.raises(NamespaceNotWatchedError):
             await execute_action(
-                "restart_deployment", _full_params(namespace="prod"), settings, client=spy
+                "restart_deployment",
+                _full_params(namespace="prod"),
+                settings,
+                client=cluster.client,
             )
-        assert spy.calls == []
+        assert cluster.calls == []
 
     @pytest.mark.anyio
     @pytest.mark.parametrize("namespace", [None, "", 42, ["default"]])
@@ -266,78 +282,290 @@ class TestErrorCases:
 # ── execute_action — DRY_RUN=false ────────────────────────────────────────────
 
 
-class TestLiveDispatch:
-    """With DRY_RUN=false the registry hands the action to the Kubernetes client."""
+class TestLiveWrites:
+    """With DRY_RUN=false: read the live Deployment, check it, write once."""
 
     @pytest.mark.anyio
-    @pytest.mark.parametrize("action_name", sorted(ACTIONS))
-    async def test_live_action_fails_loudly_until_phase_4(self, action_name: str) -> None:
-        """No stub may report success for a change it did not make."""
-        with pytest.raises(NotImplementedError, match=PHASE_4) as exc_info:
-            await execute_action(action_name, _full_params(), _live_settings())
-        assert action_name in str(exc_info.value)
-
-    @pytest.mark.anyio
-    async def test_restart_dispatches_to_client(self) -> None:
-        settings = _live_settings()
-        spy = SpyClient(settings)
-        result = await execute_action("restart_deployment", _params(), settings, client=spy)
-        assert result == {"status": "spy"}
-        assert spy.calls == [("restart_deployment", ("ghost-app", "default"))]
-
-    @pytest.mark.anyio
-    async def test_rollback_dispatches_with_revision(self) -> None:
-        settings = _live_settings()
-        spy = SpyClient(settings)
-        await execute_action("rollback_deployment", _params(revision=3), settings, client=spy)
-        assert spy.calls == [("rollback_deployment", ("ghost-app", "default", 3))]
-
-    @pytest.mark.anyio
-    async def test_rollback_defaults_to_previous_revision(self) -> None:
-        settings = _live_settings()
-        spy = SpyClient(settings)
-        await execute_action("rollback_deployment", _params(), settings, client=spy)
-        assert spy.calls == [("rollback_deployment", ("ghost-app", "default", 0))]
-
-    @pytest.mark.anyio
-    async def test_scale_dispatches_with_replicas(self) -> None:
-        settings = _live_settings()
-        spy = SpyClient(settings)
-        await execute_action(
-            "scale_deployment", _params(namespace="staging", replicas=3), settings, client=spy
+    async def test_restart(self) -> None:
+        cluster = Recorded(_live_settings())
+        record = await execute_action(
+            "restart_deployment",
+            _live(deployment_name="frozen-specter"),
+            _live_settings(),
+            client=cluster.client,
         )
-        assert spy.calls == [("scale_deployment", ("ghost-app", "staging", 3))]
+
+        assert record.status == "applied"
+        assert record.message == "Started a rolling restart of frozen-specter in crypt."
+        assert record.params == {"deployment_name": "frozen-specter", "namespace": "crypt"}
+        assert record.before is not None and record.after is not None
+        stamp = record.after.restarted_at
+        assert stamp is not None and record.before.restarted_at is None
+        assert record.changes == [FieldChange(field="restarted at", before=None, after=stamp)]
+        assert cluster.calls == ["read_namespaced_deployment", PATCH]
 
     @pytest.mark.anyio
-    async def test_set_memory_limit_dispatches_with_container_and_limit(self) -> None:
-        settings = _live_settings()
-        spy = SpyClient(settings)
-        await execute_action(
+    async def test_set_memory_limit(self) -> None:
+        cluster = Recorded(_live_settings())
+        record = await execute_action(
             "set_memory_limit",
-            _params(container="app", memory_limit="512Mi"),
-            settings,
-            client=spy,
+            _live(deployment_name="memory-zombie", container="app", memory_limit="128Mi"),
+            _live_settings(),
+            client=cluster.client,
         )
-        assert spy.calls == [("set_memory_limit", ("ghost-app", "default", "app", "512Mi"))]
+
+        assert record.status == "applied"
+        assert record.message == (
+            "Raised the memory limit of container app of memory-zombie in crypt from 64Mi "
+            "to 128Mi."
+        )
+        assert record.changes == [
+            FieldChange(field="container app memory limit", before="64Mi", after="128Mi")
+        ]
+        assert len(cluster.patches) == 1
+
+    @pytest.mark.anyio
+    async def test_scale(self) -> None:
+        cluster = Recorded(_live_settings())
+        record = await execute_action(
+            "scale_deployment",
+            _live(deployment_name="healthy-ghost", replicas=2),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "applied"
+        assert record.message == "Scaled healthy-ghost in crypt from 1 to 2 replicas."
+        assert record.changes == [FieldChange(field="replicas", before="1", after="2")]
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize("revision", [None, 1])
+    async def test_rollback_to_the_previous_or_a_named_revision(self, revision: int | None) -> None:
+        cluster = Recorded(_live_settings())
+        params = _live(deployment_name="cursed-release")
+        if revision is not None:
+            params["revision"] = revision
+
+        record = await execute_action(
+            "rollback_deployment", params, _live_settings(), client=cluster.client
+        )
+
+        assert record.status == "applied"
+        assert record.params["revision"] == 1
+        assert record.message == (
+            "Rolled cursed-release in crypt back to the pod template of revision 1."
+        )
+        assert record.changes == [
+            FieldChange(
+                field="container app image", before="busybox:2.0-cursed", after="busybox:1.36"
+            )
+        ]
+        assert cluster.calls == [
+            "read_namespaced_deployment",
+            "list_namespaced_replica_set",
+            "list_namespaced_replica_set",
+            PATCH,
+        ]
+
+    @pytest.mark.anyio
+    async def test_a_deployment_that_is_gone_is_refused(self) -> None:
+        cluster = Recorded(_live_settings())
+        record = await execute_action(
+            "restart_deployment",
+            _live(deployment_name="ghost-app"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "refused"
+        assert record.message == (
+            "Deployment ghost-app no longer exists in crypt; nothing was changed."
+        )
+        assert cluster.patches == []
+
+    @pytest.mark.anyio
+    async def test_out_of_bounds_against_the_live_deployment_is_refused(self) -> None:
+        cluster = Recorded(_live_settings())
+        record = await execute_action(
+            "set_memory_limit",
+            _live(deployment_name="memory-zombie", container="app", memory_limit="512Mi"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "refused"
+        assert "more than twice" in record.message
+        assert record.message.endswith("Nothing was changed.")
+        assert record.before is not None and record.after is None
+        assert record.changes == []
+        assert cluster.patches == []
+
+    @pytest.mark.anyio
+    async def test_the_live_state_wins_over_the_evidence(self) -> None:
+        """128Mi was a safe step from the 64Mi in the evidence; someone already
+        raised the limit to 128Mi since, so the fix would change nothing."""
+        apps = kf.FakeAppsApi()
+        live = apps.deployment_named("memory-zombie").spec.template.spec.containers[0]
+        live.resources.limits = {"memory": "128Mi"}
+        cluster = Recorded(_live_settings(), apps)
+
+        record = await execute_action(
+            "set_memory_limit",
+            _live(deployment_name="memory-zombie", container="app", memory_limit="128Mi"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "refused"
+        assert "already 128Mi" in record.message
+        assert cluster.patches == []
+
+    @pytest.mark.anyio
+    async def test_a_revision_that_vanishes_before_the_write_is_refused(self) -> None:
+        class Vanishing(kf.FakeAppsApi):
+            def list_namespaced_replica_set(self, namespace: str, **kwargs: Any) -> Any:
+                result = super().list_namespaced_replica_set(namespace, **kwargs)
+                self.replica_sets = []  # gone right after the bounds saw them
+                return result
+
+        cluster = Recorded(_live_settings(), Vanishing())
+        record = await execute_action(
+            "rollback_deployment",
+            _live(deployment_name="cursed-release"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "refused"
+        assert "has no revision 1 any more" in record.message
+        assert cluster.patches == []
+
+    @pytest.mark.anyio
+    async def test_a_failed_read_writes_nothing(self) -> None:
+        apps = kf.FakeAppsApi()
+        apps.failing_calls["read_namespaced_deployment"] = kf.api_error(
+            403, 'deployments.apps "memory-zombie" is forbidden', reason="Forbidden"
+        )
+        cluster = Recorded(_live_settings(), apps)
+
+        record = await execute_action(
+            "restart_deployment",
+            _live(deployment_name="memory-zombie"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "failed"
+        assert record.message.startswith(
+            "Could not read memory-zombie in crypt before changing it, so nothing was changed:"
+        )
+        assert "forbidden" in record.message
+        assert record.before is None
+        assert cluster.patches == []
+
+    @pytest.mark.anyio
+    async def test_a_write_the_cluster_rejects_has_failed(self) -> None:
+        apps = kf.FakeAppsApi()
+        apps.failing_calls[PATCH] = kf.api_error(
+            422, 'Deployment.apps "memory-zombie" is invalid: spec.template: Invalid value'
+        )
+        cluster = Recorded(_live_settings(), apps)
+
+        record = await execute_action(
+            "set_memory_limit",
+            _live(deployment_name="memory-zombie", container="app", memory_limit="128Mi"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "failed"
+        assert record.message.startswith("set_memory_limit was not applied:")
+        assert "HTTP 422" in record.message
+        assert record.before is not None and record.after is None
+        assert len(cluster.patches) == 1  # sent once, never retried
+
+    @pytest.mark.anyio
+    async def test_a_write_without_an_answer_is_uncertain(self) -> None:
+        apps = kf.FakeAppsApi()
+        apps.failing_calls[PATCH] = urllib3.exceptions.ProtocolError("Connection aborted.")
+        cluster = Recorded(_live_settings(), apps)
+
+        record = await execute_action(
+            "restart_deployment",
+            _live(deployment_name="frozen-specter"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "uncertain"
+        assert "may or may not have been made" in record.message
+        assert record.message.endswith(
+            "Check frozen-specter in crypt before changing it again."
+        )
+        assert len(cluster.patches) == 1
+
+    @pytest.mark.anyio
+    async def test_a_secret_in_a_cluster_error_is_redacted(self) -> None:
+        apps = kf.FakeAppsApi()
+        apps.failing_calls[PATCH] = kf.api_error(
+            422, "admission webhook denied: password=hunter2 is not allowed"
+        )
+        cluster = Recorded(_live_settings(), apps)
+
+        record = await execute_action(
+            "restart_deployment",
+            _live(deployment_name="frozen-specter"),
+            _live_settings(),
+            client=cluster.client,
+        )
+
+        assert record.status == "failed"
+        assert "hunter2" not in record.message
+
+    @pytest.mark.anyio
+    async def test_without_a_client_the_one_for_the_settings_is_used(self) -> None:
+        """The fake cluster cannot be changed (and startup refuses this setup)."""
+        with pytest.raises(ReadOnlyClusterError):
+            await execute_action(
+                "restart_deployment", _live(deployment_name="frozen-specter"), _live_settings()
+            )
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(
         ("action_name", "params", "missing"),
         [
-            ("restart_deployment", {"namespace": "default"}, "deployment_name"),
-            ("scale_deployment", _params(), "replicas"),
-            ("set_memory_limit", _params(memory_limit="512Mi"), "container"),
-            ("set_memory_limit", _params(container="app"), "memory_limit"),
+            ("restart_deployment", {"namespace": "crypt"}, "deployment_name"),
+            ("scale_deployment", _params("healthy-ghost", "crypt"), "replicas"),
+            (
+                "set_memory_limit",
+                _params("memory-zombie", "crypt", memory_limit="512Mi"),
+                "container",
+            ),
+            (
+                "set_memory_limit",
+                _params("memory-zombie", "crypt", container="app"),
+                "memory_limit",
+            ),
+            ("restart_deployment", _params("Not A Name", "crypt"), "deployment_name"),
+            ("scale_deployment", _params("healthy-ghost", "crypt", replicas="many"), "replicas"),
+            ("scale_deployment", _params("healthy-ghost", "crypt", replicas=-1), "replicas"),
+            (
+                "set_memory_limit",
+                _params("memory-zombie", "crypt", container="app", memory_limit="lots"),
+                "memory_limit",
+            ),
+            ("rollback_deployment", _params("cursed-release", "crypt", revision="x"), "revision"),
+            ("rollback_deployment", _params("cursed-release", "crypt", revision=-2), "revision"),
         ],
     )
-    async def test_missing_parameter_is_rejected_before_any_write(
+    async def test_missing_or_unreadable_parameters_are_refused_before_any_call(
         self, action_name: str, params: dict[str, Any], missing: str
     ) -> None:
         settings = _live_settings()
-        spy = SpyClient(settings)
+        cluster = Recorded(settings)
         with pytest.raises(InvalidActionParamsError, match=missing):
-            await execute_action(action_name, params, settings, client=spy)
-        assert spy.calls == []
+            await execute_action(action_name, params, settings, client=cluster.client)
+        assert cluster.calls == []
 
 
 # ── should_auto_approve ───────────────────────────────────────────────────────
@@ -486,24 +714,36 @@ def test_non_auto_risk_always_requires_approval(risk: str, confidence: float) ->
     )
 
 
+_any_param_value = st.one_of(
+    st.none(), st.integers(-5, 10), st.text(max_size=12), st.sampled_from(["128Mi", "app"])
+)
+
+
 @h_settings(max_examples=200)
-@given(action_name=_allowlisted_actions, namespace=_watched_namespaces)
-def test_dry_run_never_calls_the_write_client(action_name: str, namespace: str) -> None:
+@given(
+    action_name=_allowlisted_actions,
+    namespace=_watched_namespaces,
+    extra=st.dictionaries(
+        st.sampled_from(["deployment_name", "replicas", "container", "memory_limit", "revision"]),
+        _any_param_value,
+    ),
+)
+def test_property_1_a_dry_run_never_calls_the_cluster(
+    action_name: str, namespace: str, extra: dict[str, Any]
+) -> None:
     """With DRY_RUN=true, execute_action on any allowlisted action in a
-    watched namespace always returns a dry-run dict and never calls a
-    Kubernetes write method."""
+    watched namespace, with any parameters, returns a dry-run record and makes
+    no call to the cluster: no write, and not even a read."""
     settings = _dry_settings()
-    spy = SpyClient(settings)
+    cluster = Recorded(settings)
 
     # Must not raise under any circumstances.
-    result = asyncio.run(
-        execute_action(action_name, _full_params(namespace=namespace), settings, client=spy)
-    )
+    params = {**extra, "namespace": namespace}
+    record = asyncio.run(execute_action(action_name, params, settings, client=cluster.client))
 
-    assert spy.calls == [], "A Kubernetes write was attempted during a dry run"
-    assert result["status"] == "dry_run", "Status must be 'dry_run'"
-    assert isinstance(result["message"], str), "Message must be a string"
-    assert action_name in result["message"]
+    assert cluster.calls == [], "The cluster was called during a dry run"
+    assert record.status == "dry_run"
+    assert action_name in record.message
 
 
 @h_settings(max_examples=300)

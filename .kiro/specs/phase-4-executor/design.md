@@ -66,21 +66,29 @@ namespace guard, then the `DRY_RUN` backstop (`DryRunError`), then the implement
 | `restart_deployment` | `spec.template.metadata.annotations["kubectl.kubernetes.io/restartedAt"]` = now, RFC 3339 | strategic merge |
 | `rollback_deployment(revision)` | `replace /spec/template` with the template of the ReplicaSet of that revision, its `pod-template-hash` label removed | JSON patch |
 | `scale_deployment(replicas)` | `spec.replicas` | strategic merge |
-| `set_memory_limit(container, limit)` | `spec.template.spec.containers[name=container].resources.limits.memory`, and `requests.memory` lowered to the limit if it was above | strategic merge |
+| `set_memory_limit(container, limit)` | `spec.template.spec.containers[name=container].resources.limits.memory`; the request is not touched (the bounds only allow a limit above the current one, which is at least the request) | strategic merge |
 
 - **The content type is always set explicitly.** In the installed client (37.0.3),
   `patch_namespaced_deployment` picks `application/json-patch+json` for any body unless
   `_content_type` is given, so a dictionary patch would be sent as a JSON patch and
   rejected. A test checks the header of every write.
-- Every write passes `field_manager="argus-agent"`.
+- Every write passes `field_manager="argus-agent"` and `field_validation="Strict"`
+  (an unknown field is an error, never silently dropped).
 - The response of the patch is the snapshot after.
-- `FakeKubernetesClient` cannot be written: the built-in data is fixed, and
-  `DRY_RUN=false` requires `KUBERNETES_MODE=real` (checked at startup).
+- `rollback_deployment` takes the revision explicitly; `check_bounds` resolves "the
+  previous revision" to a number first.
+- A write that gets no answer (a timeout, a lost connection) raises
+  `WriteOutcomeUnknownError`; the record is `uncertain` and the write is never sent
+  again.
+- `FakeKubernetesClient` cannot be written (`ReadOnlyClusterError`): the built-in data
+  is fixed, and `DRY_RUN=false` requires `KUBERNETES_MODE=real` (checked at startup).
 
 ### Bounds against the live state
 
 `check_bounds(action, params, before, revisions, settings)` repeats the guardrails'
-bounds on the snapshot read just before the write, and raises `ActionRefusedError(reason)`:
+bounds on the snapshot read just before the write, returns the parameters to write
+with (for a rollback without a revision, the revision it returns to), and raises
+`ActionRefusedError(reason)`:
 
 | Action | Refused when, against the live Deployment |
 |---|---|
@@ -269,7 +277,7 @@ class DeploymentSnapshot(CamelModel):
     updated_replicas: int
     available_replicas: int
     restarted_at: str | None          # pod template annotation
-    containers: list[ContainerEvidence]
+    containers: list[ContainerSnapshot]  # the fields of ContainerEvidence, which extends it
 
 class FieldChange(CamelModel):
     field: str                        # "replicas", "container app memory limit", ...
@@ -372,6 +380,8 @@ investigation is accepted only when the header equals `ACCESS_CODE`.
 | Situation | Handling |
 |---|---|
 | The cluster rejects a write | Intent `failed`; incident `failed` with the cluster's reason; no retry |
+| A write gets no answer | Record `uncertain`; incident `escalated`: the change may or may not have been made; no retry |
+| The Deployment cannot be read before the write | Record `failed`; nothing written; incident `failed` |
 | The live Deployment is out of bounds | Intent `refused`; incident `escalated` with the reason |
 | The Deployment no longer exists | `refused`; `escalated` |
 | An intent for the action exists | No write; reuse (`applied`), or `escalated` (`started`), or nothing (`refused`, `failed`) |

@@ -21,6 +21,7 @@ from typing import Literal
 
 from app.integrations.kubernetes import (
     DEFAULT_TAIL_LINES,
+    ContainerSnapshot,
     DeploymentInfo,
     PodEvent,
     PodInfo,
@@ -75,15 +76,12 @@ class EventEvidence(CamelModel):
     last_time: str
 
 
-class ContainerEvidence(CamelModel):
-    """One container of the Deployment's pod template, with its resources."""
+class ContainerEvidence(ContainerSnapshot):
+    """One container of the Deployment's pod template, with its resources.
 
-    name: str
-    image: str
-    memory_limit: str | None = None
-    memory_request: str | None = None
-    cpu_limit: str | None = None
-    cpu_request: str | None = None
+    The same fields as the container of a ``DeploymentSnapshot``, so the
+    evidence and the record of a fix describe a container the same way.
+    """
 
 
 class RevisionEvidence(CamelModel):
@@ -227,17 +225,7 @@ def _deployment_evidence(
         replicas=deployment.replicas,
         ready_replicas=deployment.ready_replicas,
         updated_replicas=deployment.updated_replicas,
-        containers=[
-            ContainerEvidence(
-                name=c.name,
-                image=c.image,
-                memory_limit=c.memory_limit,
-                memory_request=c.memory_request,
-                cpu_limit=c.cpu_limit,
-                cpu_request=c.cpu_request,
-            )
-            for c in deployment.containers
-        ],
+        containers=[ContainerEvidence.from_spec(c) for c in deployment.containers],
         revisions=[
             RevisionEvidence(
                 revision=rs.revision,

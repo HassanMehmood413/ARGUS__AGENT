@@ -15,7 +15,7 @@ Covers:
 - Names from alert labels are validated before they reach a selector.
 - Credentials: a missing kubeconfig raises ``KubernetesConfigError``.
 - Namespace guard: no API call is made for an unwatched namespace.
-- Writes are still refused (real writes arrive in Phase 4).
+- The writes are in test_kubernetes_writes.py.
 """
 
 from __future__ import annotations
@@ -663,14 +663,10 @@ class TestGuards:
         assert apps.calls == []
 
     @pytest.mark.anyio
-    async def test_writes_are_still_refused(self) -> None:
-        dry, _, _ = _client()
+    async def test_a_dry_run_write_makes_no_api_call(self) -> None:
+        dry, core, apps = _client()
         with pytest.raises(DryRunError):
             await dry.restart_deployment("memory-zombie", "crypt")
-
-        live, core, apps = _client(dry_run=False)
-        with pytest.raises(NotImplementedError, match="real writes arrive in Phase 4"):
-            await live.set_memory_limit("memory-zombie", "crypt", "app", "256Mi")
         assert core.calls == []
         assert apps.calls == []
 

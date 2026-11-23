@@ -18,27 +18,33 @@ provides, so no implementation can forget it.
 
 Writes
 ------
-The four write methods exist with their final signatures, but no real write is
-implemented in either client yet.  They raise ``DryRunError`` when
-``DRY_RUN=true`` — a last-resort safety net, because ``execute_action`` in the
-actions registry returns a dry-run result before it ever reaches a client —
-and ``NotImplementedError`` when ``DRY_RUN=false`` (real writes arrive in
-Phase 4).  A stub never reports a success it did not perform.
+The four write methods are final as well, and run the same steps in this
+order: the namespace guard, the ``DRY_RUN`` backstop (``DryRunError``: normal
+flow never gets here, because ``execute_action`` returns a dry-run record
+before it calls a client), a check of the arguments, and then the
+implementation's ``_``-prefixed method.  Each returns the Deployment as the
+cluster answered the write: the snapshot after.
+
+Only ``RealKubernetesClient`` can write.  The default implementation refuses
+with ``ReadOnlyClusterError``, so the fake client, whose built-in data never
+changes, cannot report a fix it did not make.  (``DRY_RUN=false`` with
+``KUBERNETES_MODE=fake`` is also refused at startup.)
+
+``read_snapshot`` reads what a fix can change; ``snapshot_changes`` lists the
+differences between two snapshots, field by field.
 """
 
 from __future__ import annotations
 
-import logging
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, NoReturn, final
+from typing import NoReturn, Self, final
 
 from app.config import Settings
-
-logger = logging.getLogger(__name__)
+from app.schemas import CamelModel
 
 DEFAULT_TAIL_LINES = 200
 """How many log lines a read returns unless the caller asks for fewer."""
@@ -60,7 +66,7 @@ class NamespaceNotWatchedError(Exception):
 
 
 class DryRunError(Exception):
-    """Last-resort guard raised by write stubs when DRY_RUN=true.
+    """Last-resort guard raised by the write methods when DRY_RUN=true.
 
     Normal flow must never reach this — ``execute_action`` handles dry-run
     before calling the Kubernetes client.  If this exception is raised in
@@ -102,6 +108,46 @@ class KubernetesApiError(KubernetesError):
         self.status = status
         code = f" (HTTP {status})" if status is not None else ""
         super().__init__(f"Kubernetes call '{operation}' failed{code}: {detail}")
+
+
+class WriteOutcomeUnknownError(KubernetesError):
+    """A write was sent and no answer came back.
+
+    The change may or may not have been made: a timeout or a lost connection
+    says nothing about what the API server did with the request.
+    """
+
+    def __init__(self, operation: str, cause: KubernetesError) -> None:
+        self.operation = operation
+        self.cause = cause
+        super().__init__(
+            f"No answer to the Kubernetes write '{operation}' ({cause}); "
+            "the change may or may not have been made."
+        )
+
+
+class RevisionNotFoundError(KubernetesError):
+    """A rollback names a revision the Deployment no longer has."""
+
+    def __init__(self, deployment_name: str, revision: int) -> None:
+        self.deployment_name = deployment_name
+        self.revision = revision
+        super().__init__(
+            f"Deployment '{deployment_name}' has no revision {revision} any more "
+            "(no ReplicaSet of it carries that revision)."
+        )
+
+
+class ReadOnlyClusterError(KubernetesError):
+    """The client cannot change a cluster (the fake's built-in data is fixed)."""
+
+    def __init__(self, client: str, action: str) -> None:
+        self.client = client
+        self.action = action
+        super().__init__(
+            f"{client} cannot change a cluster, so '{action}' was not made. "
+            "Real fixes need KUBERNETES_MODE=real."
+        )
 
 
 class PreviousLogsUnavailableError(KubernetesError):
@@ -206,6 +252,15 @@ class DeploymentInfo:
     updated_replicas: int
     containers: tuple[ContainerSpec, ...] = ()
     labels: dict[str, str] = field(default_factory=dict)
+    generation: int = 0
+    """``metadata.generation``: raised by the API server on every spec change."""
+
+    observed_generation: int = 0
+    """``status.observedGeneration``: the generation the controller has acted on."""
+
+    available_replicas: int = 0
+    restarted_at: str | None = None
+    """The pod template's ``kubectl.kubernetes.io/restartedAt`` annotation."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +274,128 @@ class ReplicaSetInfo:
     images: tuple[str, ...] = ()
     replicas: int = 0
     ready_replicas: int = 0
+
+
+# ── Snapshots: what a fix can change ──────────────────────────────────────────
+
+RESTARTED_AT_ANNOTATION = "kubectl.kubernetes.io/restartedAt"
+"""The pod template annotation a rolling restart sets, as ``kubectl rollout restart`` does."""
+
+FIELD_MANAGER = "argus-agent"
+"""The field manager of every write, so the cluster records who changed what."""
+
+
+class ContainerSnapshot(CamelModel):
+    """One container of a Deployment's pod template, with its resources."""
+
+    name: str
+    image: str
+    memory_limit: str | None = None
+    memory_request: str | None = None
+    cpu_limit: str | None = None
+    cpu_request: str | None = None
+
+    @classmethod
+    def from_spec(cls, spec: ContainerSpec) -> Self:
+        return cls(
+            name=spec.name,
+            image=spec.image,
+            memory_limit=spec.memory_limit,
+            memory_request=spec.memory_request,
+            cpu_limit=spec.cpu_limit,
+            cpu_request=spec.cpu_request,
+        )
+
+
+class DeploymentSnapshot(CamelModel):
+    """A Deployment at one moment: read just before a fix, or answered by the write."""
+
+    name: str
+    namespace: str
+    revision: int
+    generation: int
+    observed_generation: int
+    replicas: int
+    ready_replicas: int
+    updated_replicas: int
+    available_replicas: int
+    restarted_at: str | None = None
+    containers: list[ContainerSnapshot] = []
+
+    @classmethod
+    def from_info(cls, info: DeploymentInfo) -> Self:
+        return cls(
+            name=info.name,
+            namespace=info.namespace,
+            revision=info.revision,
+            generation=info.generation,
+            observed_generation=info.observed_generation,
+            replicas=info.replicas,
+            ready_replicas=info.ready_replicas,
+            updated_replicas=info.updated_replicas,
+            available_replicas=info.available_replicas,
+            restarted_at=info.restarted_at,
+            containers=[ContainerSnapshot.from_spec(spec) for spec in info.containers],
+        )
+
+    def container(self, name: str) -> ContainerSnapshot | None:
+        """The container called *name*, or None."""
+        return next((c for c in self.containers if c.name == name), None)
+
+
+class FieldChange(CamelModel):
+    """One field a fix changed, in words: ``container app memory limit``, 64Mi → 128Mi."""
+
+    field: str
+    before: str | None
+    after: str | None
+
+
+_CONTAINER_FIELDS: tuple[tuple[str, str], ...] = (
+    ("image", "image"),
+    ("memory_limit", "memory limit"),
+    ("memory_request", "memory request"),
+    ("cpu_limit", "CPU limit"),
+    ("cpu_request", "CPU request"),
+)
+
+
+def snapshot_changes(
+    before: DeploymentSnapshot | None, after: DeploymentSnapshot | None
+) -> list[FieldChange]:
+    """The fields of the Deployment's spec that differ between two snapshots.
+
+    Only what a fix can set is compared: the replica count, the restart
+    annotation and each container's image and resources.  Status fields
+    (ready replicas, the revision the controller assigns) change on their own
+    and are left to the verification.  A container present in only one of the
+    snapshots is listed by its image.  Without both snapshots there is nothing
+    to compare.
+    """
+    if before is None or after is None:
+        return []
+    changes: list[FieldChange] = []
+
+    def note(name: str, old: str | None, new: str | None) -> None:
+        if old != new:
+            changes.append(FieldChange(field=name, before=old, after=new))
+
+    note("replicas", str(before.replicas), str(after.replicas))
+    note("restarted at", before.restarted_at, after.restarted_at)
+    old = {c.name: c for c in before.containers}
+    new = {c.name: c for c in after.containers}
+    for name in [*old, *(n for n in new if n not in old)]:
+        was, now = old.get(name), new.get(name)
+        if was is None or now is None:
+            note(
+                f"container {name}",
+                was.image if was is not None else None,
+                now.image if now is not None else None,
+            )
+            continue
+        for attribute, words in _CONTAINER_FIELDS:
+            note(f"container {name} {words}", getattr(was, attribute), getattr(now, attribute))
+    return changes
 
 
 # ── Names ─────────────────────────────────────────────────────────────────────
@@ -469,6 +646,19 @@ class KubernetesClient(ABC):
             replicasets = [rs for rs in replicasets if rs.owner_deployment == deployment_name]
         return sorted(replicasets, key=lambda rs: (rs.revision, rs.name), reverse=True)
 
+    @final
+    async def read_snapshot(
+        self, deployment_name: str, namespace: str
+    ) -> DeploymentSnapshot | None:
+        """Return the Deployment as it is now, or None when it does not exist.
+
+        Read right before a write, so the bounds are checked against the live
+        state and not against evidence that can be minutes old.
+        """
+        self._check_namespace(namespace)
+        info = await self._get_deployment(deployment_name, namespace)
+        return DeploymentSnapshot.from_info(info) if info is not None else None
+
     # ── What an implementation provides ───────────────────────────────────────
 
     @abstractmethod
@@ -497,51 +687,96 @@ class KubernetesClient(ABC):
     @abstractmethod
     async def _get_replicasets(self, namespace: str) -> list[ReplicaSetInfo]: ...
 
-    # ── Write stubs ───────────────────────────────────────────────────────────
-    # The signatures are final; the bodies are not.  Every write runs the same
-    # three steps, in this order:
-    #   1. namespace guard          → NamespaceNotWatchedError
-    #   2. DRY_RUN=true backstop    → DryRunError (execute_action normally
-    #                                 returns a dry-run result before this)
-    #   3. DRY_RUN=false            → NotImplementedError, because no real
-    #                                 Kubernetes write exists yet.  A stub must
-    #                                 never report a success it did not perform.
+    # ── Writes ────────────────────────────────────────────────────────────────
+    # Every write runs the same steps, in this order:
+    #   1. namespace guard        → NamespaceNotWatchedError
+    #   2. DRY_RUN=true backstop  → DryRunError (execute_action returns a
+    #                               dry-run record before it calls a client)
+    #   3. the arguments          → ValueError for a call no fix can make
+    #   4. the implementation     → the Deployment as the cluster answered
+    # The bounds against the live Deployment are not checked here but in
+    # execute_action (app.actions.bounds), which reads the snapshot first.
 
-    def _refuse_write(self, action: str, namespace: str) -> NoReturn:
-        """Run the write guards, then refuse: no real write is implemented."""
+    def _check_write(self, action: str, deployment_name: str, namespace: str) -> None:
         self._check_namespace(namespace)
         self._check_dry_run(action)
-        logger.error(
-            "%s requested in namespace=%s with DRY_RUN=false, but real writes "
-            "are not implemented yet",
-            action,
-            namespace,
-        )
-        raise NotImplementedError(
-            f"Kubernetes write '{action}' is not implemented: "
-            "real writes arrive in Phase 4"
-        )
+        if not is_valid_object_name(deployment_name):
+            raise ValueError(f"{action}: {deployment_name!r} is not a valid Deployment name")
 
-    async def restart_deployment(
-        self, deployment_name: str, namespace: str
-    ) -> dict[str, Any]:
-        self._refuse_write("restart_deployment", namespace)
+    @final
+    async def restart_deployment(self, deployment_name: str, namespace: str) -> DeploymentSnapshot:
+        """Rolling restart: stamp the pod template with the time, as
+        ``kubectl rollout restart`` does.  Nothing else changes."""
+        self._check_write("restart_deployment", deployment_name, namespace)
+        info = await self._restart_deployment(deployment_name, namespace)
+        return DeploymentSnapshot.from_info(info)
 
+    @final
     async def rollback_deployment(
-        self, deployment_name: str, namespace: str, revision: int = 0
-    ) -> dict[str, Any]:
-        self._refuse_write("rollback_deployment", namespace)
+        self, deployment_name: str, namespace: str, revision: int
+    ) -> DeploymentSnapshot:
+        """Put the pod template of an earlier *revision* back, as ``kubectl
+        rollout undo --to-revision`` does.  ``check_bounds`` resolves "the
+        previous revision" to a number before this is called."""
+        self._check_write("rollback_deployment", deployment_name, namespace)
+        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
+            raise ValueError(f"rollback_deployment: revision must be 1 or more, not {revision!r}")
+        info = await self._rollback_deployment(deployment_name, namespace, revision)
+        return DeploymentSnapshot.from_info(info)
 
+    @final
     async def scale_deployment(
         self, deployment_name: str, namespace: str, replicas: int
-    ) -> dict[str, Any]:
-        self._refuse_write("scale_deployment", namespace)
+    ) -> DeploymentSnapshot:
+        """Set the number of replicas."""
+        self._check_write("scale_deployment", deployment_name, namespace)
+        if isinstance(replicas, bool) or not isinstance(replicas, int) or replicas < 0:
+            raise ValueError(f"scale_deployment: replicas must be 0 or more, not {replicas!r}")
+        info = await self._scale_deployment(deployment_name, namespace, replicas)
+        return DeploymentSnapshot.from_info(info)
 
+    @final
     async def set_memory_limit(
         self,
         deployment_name: str,
         namespace: str,
         container: str,
         memory_limit: str,
-    ) -> dict[str, Any]:
-        self._refuse_write("set_memory_limit", namespace)
+    ) -> DeploymentSnapshot:
+        """Set the memory limit of one container.  Its request is not touched:
+        the bounds only allow a limit above the current one, which is at
+        least the request."""
+        self._check_write("set_memory_limit", deployment_name, namespace)
+        if not container:
+            raise ValueError("set_memory_limit: no container was named")
+        amount = parse_memory_quantity(memory_limit)
+        if amount is None or amount <= 0:
+            raise ValueError(
+                f"set_memory_limit: {memory_limit!r} is not a memory quantity above zero"
+            )
+        info = await self._set_memory_limit(deployment_name, namespace, container, memory_limit)
+        return DeploymentSnapshot.from_info(info)
+
+    # An implementation that can change a cluster overrides these four.  By
+    # default a client is read-only, and says so.
+
+    def _read_only(self, action: str) -> NoReturn:
+        raise ReadOnlyClusterError(type(self).__name__, action)
+
+    async def _restart_deployment(self, deployment_name: str, namespace: str) -> DeploymentInfo:
+        self._read_only("restart_deployment")
+
+    async def _rollback_deployment(
+        self, deployment_name: str, namespace: str, revision: int
+    ) -> DeploymentInfo:
+        self._read_only("rollback_deployment")
+
+    async def _scale_deployment(
+        self, deployment_name: str, namespace: str, replicas: int
+    ) -> DeploymentInfo:
+        self._read_only("scale_deployment")
+
+    async def _set_memory_limit(
+        self, deployment_name: str, namespace: str, container: str, memory_limit: str
+    ) -> DeploymentInfo:
+        self._read_only("set_memory_limit")

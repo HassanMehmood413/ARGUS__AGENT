@@ -190,7 +190,7 @@ class TestEventLog:
 
         last = self._stored(db_engine, incident_id)[-1]
         assert last.type == "error"
-        assert "real writes arrive in Phase 4" in json.loads(last.payload)["message"]
+        assert "cannot change a cluster" in json.loads(last.payload)["message"]
 
     @pytest.mark.anyio
     async def test_event_is_stored_before_it_is_broadcast(
@@ -439,9 +439,11 @@ class TestRunAgentFailures:
         assert "NamespaceNotWatchedError" in events[-1].payload["message"]
 
     @pytest.mark.anyio
-    async def test_dry_run_off_fails_instead_of_reporting_a_fake_fix(
+    async def test_a_live_run_on_the_fake_cluster_fails_instead_of_reporting_a_fake_fix(
         self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
     ) -> None:
+        """The built-in data cannot be changed (startup refuses this setup; this
+        is the backstop)."""
         live = tmp_settings.model_copy(update={"dry_run": False})
 
         await run_agent(incident_id, "frozen-specter", "default", live)
@@ -449,7 +451,7 @@ class TestRunAgentFailures:
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.failed
         assert inc.report is not None
-        assert "real writes arrive in Phase 4" in inc.report
+        assert "FakeKubernetesClient cannot change a cluster" in inc.report
 
         types = _types(published_events())
         assert types[-1] == "error"

@@ -5,10 +5,17 @@ copy what the kind cluster reported for the five demo victims on 2026-11-22
 (names, container states, events).  ``FakeCoreApi`` and ``FakeAppsApi`` stand
 in for ``CoreV1Api`` and ``AppsV1Api``: they answer from this data and record
 every call, so no test opens a network connection.
+
+``FakeAppsApi`` also takes a PATCH of a Deployment the way the API server
+does: a strategic merge patch (lists of named items merged by name), a JSON
+patch, or a merge patch, chosen by the content type, and with the content type
+the official client sends when none is given.  A patch that changes the spec
+raises the generation; the status is left as it was.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -170,6 +177,7 @@ def deployment(
     updated: int | None = 1,
     containers: list[k8s.V1Container] | None = None,
     namespace: str = NAMESPACE,
+    generation: int = 1,
 ) -> k8s.V1Deployment:
     return k8s.V1Deployment(
         metadata=k8s.V1ObjectMeta(
@@ -177,15 +185,22 @@ def deployment(
             namespace=namespace,
             labels={"app": name, "argus.dev/victim": "true"},
             annotations={REVISION: str(revision)},
+            generation=generation,
         ),
         spec=k8s.V1DeploymentSpec(
             replicas=replicas,
             selector=k8s.V1LabelSelector(match_labels={"app": name}),
             template=k8s.V1PodTemplateSpec(
-                spec=k8s.V1PodSpec(containers=containers or [container()])
+                metadata=k8s.V1ObjectMeta(labels={"app": name}),
+                spec=k8s.V1PodSpec(containers=containers or [container()]),
             ),
         ),
-        status=k8s.V1DeploymentStatus(ready_replicas=ready, updated_replicas=updated),
+        status=k8s.V1DeploymentStatus(
+            ready_replicas=ready,
+            updated_replicas=updated,
+            available_replicas=ready,
+            observed_generation=generation,
+        ),
     )
 
 
@@ -209,7 +224,15 @@ def replica_set(
         spec=k8s.V1ReplicaSetSpec(
             replicas=replicas,
             selector=k8s.V1LabelSelector(match_labels={"app": deployment_name or name}),
-            template=k8s.V1PodTemplateSpec(spec=k8s.V1PodSpec(containers=[container(image=image)])),
+            template=k8s.V1PodTemplateSpec(
+                metadata=k8s.V1ObjectMeta(
+                    labels={
+                        "app": deployment_name or name,
+                        "pod-template-hash": name.rsplit("-", 1)[-1],
+                    }
+                ),
+                spec=k8s.V1PodSpec(containers=[container(image=image)]),
+            ),
         ),
         status=k8s.V1ReplicaSetStatus(replicas=replicas, ready_replicas=ready),
     )
@@ -470,6 +493,93 @@ class FakeCoreApi:
         )
 
 
+_SERIALIZER = k8s.ApiClient(k8s.Configuration())
+
+STRATEGIC_MERGE_PATCH = "application/strategic-merge-patch+json"
+JSON_PATCH = "application/json-patch+json"
+MERGE_PATCH = "application/merge-patch+json"
+CLIENT_DEFAULT_PATCH = JSON_PATCH
+"""What the official client (37.0.3) sends for a PATCH when no content type is given."""
+
+
+def as_json(obj: Any) -> Any:
+    """A model object as the JSON the API server would see (camelCase, no nulls)."""
+    return _SERIALIZER.sanitize_for_serialization(obj)
+
+
+def _named_list(value: Any) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(item, dict) and "name" in item for item in value
+    )
+
+
+def strategic_merge(target: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """The parts of a strategic merge patch Argus uses: maps merge, null removes,
+    and a list of named items (containers) is merged item by item by name."""
+    result = copy.deepcopy(target)
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        elif isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = strategic_merge(result[key], value)
+        elif _named_list(value) and _named_list(result.get(key)):
+            merged = {item["name"]: item for item in result[key]}
+            for item in value:
+                old = merged.get(item["name"])
+                merged[item["name"]] = (
+                    strategic_merge(old, item) if old is not None else copy.deepcopy(item)
+                )
+            result[key] = list(merged.values())
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def merge_patch(target: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """RFC 7386: maps merge, null removes, anything else (lists too) replaces."""
+    result = copy.deepcopy(target)
+    for key, value in patch.items():
+        if value is None:
+            result.pop(key, None)
+        elif isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = merge_patch(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def json_patch(target: dict[str, Any], operations: list[dict[str, Any]]) -> dict[str, Any]:
+    """RFC 6902 ``replace``, ``add``, ``remove`` and ``test`` on object members."""
+    result = copy.deepcopy(target)
+    for operation in operations:
+        parts = [
+            part.replace("~1", "/").replace("~0", "~")
+            for part in str(operation["path"]).lstrip("/").split("/")
+        ]
+        parent = result
+        for part in parts[:-1]:
+            if not isinstance(parent, dict) or part not in parent:
+                raise api_error(422, f"the server rejected our request: path {operation['path']}")
+            parent = parent[part]
+        last, op = parts[-1], operation["op"]
+        if op in {"replace", "remove", "test"} and last not in parent:
+            raise api_error(
+                422, f"the server rejected our request: {op} of a missing {operation['path']}"
+            )
+        if op == "test":
+            if parent[last] != operation["value"]:
+                raise api_error(
+                    422, f"the server rejected our request: test of {operation['path']}"
+                )
+        elif op == "remove":
+            del parent[last]
+        elif op in {"replace", "add"}:
+            parent[last] = copy.deepcopy(operation["value"])
+        else:
+            raise api_error(422, f"the server rejected our request: unknown op {op!r}")
+    return result
+
+
 class FakeAppsApi:
     """Answers like ``AppsV1Api`` from in-memory objects and records each call."""
 
@@ -500,3 +610,57 @@ class FakeAppsApi:
         return SimpleNamespace(
             items=[rs for rs in self.replica_sets if rs.metadata.namespace == namespace]
         )
+
+    def patch_namespaced_deployment(
+        self, name: str, namespace: str, body: Any, **kwargs: Any
+    ) -> Any:
+        """Apply the patch to the stored Deployment and answer with the result."""
+        self._record("patch_namespaced_deployment", (name, namespace, body), kwargs)
+        index = next(
+            (
+                i
+                for i, item in enumerate(self.deployments)
+                if item.metadata.name == name and item.metadata.namespace == namespace
+            ),
+            None,
+        )
+        if index is None:
+            raise api_error(404, f'deployments.apps "{name}" not found', reason="Not Found")
+        current = as_json(self.deployments[index])
+        content_type = kwargs.get("_content_type") or CLIENT_DEFAULT_PATCH
+        if content_type == JSON_PATCH:
+            if not isinstance(body, list):
+                raise api_error(
+                    400,
+                    "json: cannot unmarshal object into Go value of type []handlers.jsonPatchOp",
+                    reason="Bad Request",
+                )
+            patched = json_patch(current, body)
+        elif content_type in {STRATEGIC_MERGE_PATCH, MERGE_PATCH}:
+            if not isinstance(body, dict):
+                raise api_error(400, "the patch must be an object", reason="Bad Request")
+            merge = strategic_merge if content_type == STRATEGIC_MERGE_PATCH else merge_patch
+            patched = merge(current, body)
+        else:
+            raise api_error(415, f"unsupported media type {content_type!r}")
+        if patched.get("spec") != current.get("spec"):
+            metadata = patched.setdefault("metadata", {})
+            metadata["generation"] = int(metadata.get("generation") or 0) + 1
+        result = k8s.V1Deployment.from_dict(patched)
+        self.deployments[index] = result
+        return result
+
+    def deployment_named(self, name: str, namespace: str = NAMESPACE) -> Any:
+        """The stored Deployment, without recording a call."""
+        return next(
+            item
+            for item in self.deployments
+            if item.metadata.name == name and item.metadata.namespace == namespace
+        )
+
+    def called(self, name: str) -> list[dict[str, Any]]:
+        return [kwargs for call, _, kwargs in self.calls if call == name]
+
+    def bodies(self, name: str = "patch_namespaced_deployment") -> list[Any]:
+        """The bodies of the recorded calls to *name* (the third argument)."""
+        return [args[2] for call, args, _ in self.calls if call == name]

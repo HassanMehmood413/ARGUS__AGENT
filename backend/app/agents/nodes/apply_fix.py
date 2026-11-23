@@ -1,10 +1,10 @@
-"""apply_fix node — executes the proposed remediation actions."""
+"""apply_fix node — runs the proposed remediation actions, one record each."""
 
 from __future__ import annotations
 
 import logging
-from typing import Any
 
+from app.actions.records import ActionRecord
 from app.actions.registry import ApprovalRequiredError, execute_action, may_auto_apply
 from app.agents.state import AgentState
 from app.config import Settings
@@ -12,11 +12,14 @@ from app.integrations.clients import Clients
 
 logger = logging.getLogger(__name__)
 
+_DONE = frozenset({"dry_run", "applied"})
+"""Record statuses after which the next action of the fix may run."""
+
 
 async def apply_fix(
     state: AgentState, settings: Settings, clients: Clients | None = None
 ) -> AgentState:
-    """Execute every proposed action via the actions registry.
+    """Run every proposed action through the actions registry.
 
     Writes go to the Kubernetes client the graph was built with; without one
     ``execute_action`` builds the client for *settings*.
@@ -26,10 +29,14 @@ async def apply_fix(
     qualifies for auto-approval.  This keeps the rule "medium and high risk
     always require human approval" true even if an edge is ever wired wrongly.
 
-    When DRY_RUN=true, ``execute_action`` returns a dry-run result dict
-    without calling the Kubernetes client; the node treats it as success and
-    sets ``final_status="resolved"``.  Any exception from ``execute_action``
-    propagates, which fails the run (incident status ``failed``).
+    ``execute_action`` returns a record for each action (``dry_run``,
+    ``applied``, ``refused``, ``failed`` or ``uncertain``).  The node stops at
+    the first action that was neither dry-run nor applied: a fix is one unit,
+    and its next step is not run on a Deployment that did not take the
+    previous one.  It sets ``action_results`` (the records) and
+    ``fix_outcome`` (the status of the last record); ``summarize`` turns the
+    outcome into the final status.  An exception from ``execute_action`` (a
+    programming error, never a state of the cluster) fails the run.
     """
     logger.info("apply_fix: incident_id=%s", state.get("incident_id"))
 
@@ -41,16 +48,21 @@ async def apply_fix(
     ):
         raise ApprovalRequiredError([action["name"] for action in proposed_actions])
 
-    results: list[dict[str, Any]] = []
+    records: list[ActionRecord] = []
     for action in proposed_actions:
         logger.info("apply_fix: executing %s", action["name"])
-        result = await execute_action(
+        record = await execute_action(
             action["name"],
             action["params"],
             settings,
             client=clients.kubernetes if clients is not None else None,
         )
-        results.append(result)
-        logger.info("apply_fix: result=%s", result)
+        records.append(record)
+        if record.status not in _DONE:
+            break
 
-    return AgentState(action_results=results, final_status="resolved")
+    result = AgentState(action_results=[r.model_dump(mode="json") for r in records])
+    if records:
+        result["fix_outcome"] = records[-1].status
+    logger.info("apply_fix: outcome=%s", result.get("fix_outcome"))
+    return result
