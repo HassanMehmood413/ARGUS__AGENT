@@ -39,7 +39,9 @@ function describeEvent(event: IncidentEvent): string {
     case "analysis_complete":
       return `Diagnosis: ${String(payload.root_cause ?? "analysis complete")}`;
     case "fix_proposed":
-      return "A fix was proposed";
+      return payload.held_back
+        ? `A fix was proposed. ${String(payload.held_back)}`
+        : "A fix was proposed";
     case "awaiting_approval":
       return "Waiting for a human to approve the fix";
     case "fix_started":
@@ -224,6 +226,7 @@ export function IncidentDetail() {
             <> · Handled in {formatDuration(incident.createdAt, incident.updatedAt)}</>
           )}
         </p>
+        {incident.heldBack && <p className="text-sm">{incident.heldBack.note}</p>}
         {incident.status === "awaiting_approval" && (
           <div>
             <button

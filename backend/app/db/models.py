@@ -165,6 +165,10 @@ class Incident(SQLModel, table=True):
     verification: str | None = Field(default=None)
     """JSON of the verification after an applied fix (P4-T03)."""
 
+    held_back: str | None = Field(default=None)
+    """JSON of why the fix was not applied automatically: the Deployment was
+    fixed by another incident within FIX_COOLDOWN_MINUTES (P4-T04)."""
+
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(
         default_factory=_utcnow,

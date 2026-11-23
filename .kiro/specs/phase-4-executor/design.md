@@ -168,15 +168,17 @@ intent had nothing written, because an action is claimed before it is written.)
 
 ### Cooldown
 
-`propose_fix` asks `last_applied_fix(namespace, deployment, since)`: the newest intent
-with status `applied` for the same Deployment, of another incident, finished within
-`FIX_COOLDOWN_MINUTES`. If there is one, the state gets
-`held_back = {"fixed_at": ..., "incident_id": ..., "until": ...}`, and
-`may_auto_apply(..., held_back=True)` returns False. The report and the case file say:
+`propose_fix` asks `last_applied_fix(namespace, deployment, since, other_than)`: the
+newest intent with status `applied` for the same Deployment, of another incident,
+finished within `FIX_COOLDOWN_MINUTES`. If there is one, the state gets
+`held_back = {"fixed_at", "incident_id", "action", "until", "minutes", "note"}`, and
+`may_auto_apply(..., held_back=True)` returns False. The incident stores it
+(`Incident.held_back`), the API returns it, and the approval dialog shows the note. The report and the case file say:
 "Not applied automatically: frozen-specter was fixed at 10:42 (incident ...); within
 30 minutes of a fix a human decides."
 
-A dry run writes no intent, so it starts no cooldown.
+A dry run writes no intent, so it starts no cooldown; it also reads no history,
+because nothing it routes is written.
 
 ### Audit trail
 
@@ -268,7 +270,7 @@ P6-T03 folds the manifest into `install.yaml`.
 | `graph.py`: `apply_fix → summarize` | `apply_fix → verify → summarize` |
 | `summarize` never reports `failed` | Reports `failed` when the cluster rejected a write; otherwise as before |
 | `IncidentStatus` | Gains `fixing`, `verifying`; `OPEN_STATUSES` too |
-| `Incident` | Gains `decided_by`, `decided_at`, `actions` (JSON), `verification` (JSON); `SCHEMA_VERSION` 3 |
+| `Incident` | Gains `decided_by`, `decided_at`, `actions` (JSON), `verification` (JSON) (`SCHEMA_VERSION` 3), and `held_back` (JSON) (`SCHEMA_VERSION` 4) |
 | `DecisionRequest` | Gains `approver` |
 | `recover_interrupted_incidents` | Also closes `fixing` and `verifying`, naming the applied actions |
 | `Clients` | Gains `notifier` |
@@ -311,11 +313,12 @@ class Verification(CamelModel):
     detail: str                       # what the last poll saw, in words
 ```
 
-`Incident` gains `decided_by`, `decided_at`, `actions` (JSON list of ActionRecord) and
-`verification` (JSON). `AgentState` gains `fix_outcome` (`dry_run`, `applied`,
-`refused`, `failed`, `uncertain`, or absent), `verification`, `held_back` and
-`approver`. The schema version becomes 3: an old database file is refused at startup
-with the message to run `make db-reset`.
+`Incident` gains `decided_by`, `decided_at`, `actions` (JSON list of ActionRecord),
+`verification` (JSON) and `held_back` (JSON). `AgentState` gains `fix_outcome`
+(`dry_run`, `applied`, `refused`, `failed`, `uncertain`, or absent), `verification`,
+`held_back` and `approver`. The schema version becomes 4 (3 with P4-T05, 4 with
+P4-T04): an old database file is refused at startup with the message to run
+`make db-reset`.
 
 ### Settings
 
@@ -358,8 +361,9 @@ crash between claim and completion), each action is written at most once.
 
 ### Property 4: The cooldown holds
 
-For any history of applied fixes and any new fix, a fix of a Deployment that was fixed
-less than `FIX_COOLDOWN_MINUTES` ago is never routed to `apply_fix` without a human.
+For any history of applied fixes and any new fix, with `DRY_RUN=false`, a fix of a
+Deployment that was fixed less than `FIX_COOLDOWN_MINUTES` ago is never routed to
+`apply_fix` without a human.
 
 **Validates: Requirements 4.1, 4.3**
 

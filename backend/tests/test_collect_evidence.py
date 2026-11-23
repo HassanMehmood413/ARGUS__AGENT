@@ -548,7 +548,7 @@ class TestTargetWithoutDeployment:
             deployment_missing=True,
             diagnosis={"proposed_actions": [{"type": "restart_deployment", "parameters": {}}]},
         )
-        assert (await propose_fix(state))["proposed_actions"] == []
+        assert (await propose_fix(state, Settings()))["proposed_actions"] == []
 
     @pytest.mark.anyio
     async def test_same_diagnosis_with_a_deployment_is_proposed(self) -> None:
@@ -560,7 +560,7 @@ class TestTargetWithoutDeployment:
             deployment_missing=False,
             diagnosis={"proposed_actions": [{"type": "restart_deployment", "parameters": {}}]},
         )
-        (action,) = (await propose_fix(state))["proposed_actions"]
+        (action,) = (await propose_fix(state, Settings()))["proposed_actions"]
         assert action["name"] == "restart_deployment"
 
 

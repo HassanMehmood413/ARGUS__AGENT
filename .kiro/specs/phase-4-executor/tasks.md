@@ -125,10 +125,12 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R3, R11.1*
 
-- [ ] 4. **P4-T04 — Cooldown** *(owner: Claude)*
+- [x] 4. **P4-T04 — Cooldown** *(owner: Claude)*
 
   - `last_applied_fix`; `propose_fix` sets `held_back`; `may_auto_apply(...,
     held_back)`; setting `FIX_COOLDOWN_MINUTES`; the report and the case file say why.
+  - `Incident.held_back`, returned by the API and shown in the approval dialog.
+    Schema version 4.
 
   Tests: `tests/test_cooldown.py`. Property 4.
 
@@ -177,7 +179,7 @@ first, so that no build of this phase can apply a real fix without it.
 - Tests changed on purpose: those that expect `execute_action` to return
   `{"status": "dry_run", ...}` now read the record; those that expect `apply_fix` to set
   `resolved` now read `fix_outcome` (P4-T01) and go through `verify` (P4-T03).
-- `make db-reset` is needed once after this phase (schema version 3).
+- `make db-reset` is needed once after this phase (schema version 4).
 
 ## Exit criteria
 

@@ -40,6 +40,18 @@ def _parse_json_list(value: Any) -> Any:
     return [] if value is None else _parse_json(value)
 
 
+class HeldBack(CamelModel):
+    """The cooldown: the Deployment was fixed by another incident a short while ago."""
+
+    fixed_at: datetime
+    incident_id: str
+    action: str
+    until: datetime
+    minutes: int
+    note: str
+    """The reason in one sentence, as the report gives it."""
+
+
 class IncidentResponse(CamelModel):
     """Incident as returned by the API."""
 
@@ -65,11 +77,16 @@ class IncidentResponse(CamelModel):
     verification: Verification | None
     """What Argus saw while it watched the app after an applied fix."""
 
+    held_back: HeldBack | None
+    """Why the fix waits for a human although it could run by itself."""
+
     created_at: datetime
     updated_at: datetime
 
     _utc = field_validator("created_at", "updated_at")(as_utc)
-    _json = field_validator("evidence", "diagnosis", "verification", mode="before")(_parse_json)
+    _json = field_validator(
+        "evidence", "diagnosis", "verification", "held_back", mode="before"
+    )(_parse_json)
     _json_list = field_validator("actions", mode="before")(_parse_json_list)
 
 

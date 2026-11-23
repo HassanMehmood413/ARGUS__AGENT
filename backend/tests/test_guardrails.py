@@ -661,7 +661,7 @@ def _proposed(diagnosis: Diagnosis, namespace: str = "crypt") -> list[dict[str, 
         deployment_name="web",
         diagnosis=diagnosis.model_dump(),
     )
-    result = asyncio.run(propose_fix(state))
+    result = asyncio.run(propose_fix(state, Settings()))
     return [dict(action) for action in result["proposed_actions"]]
 
 

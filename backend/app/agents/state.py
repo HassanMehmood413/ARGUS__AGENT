@@ -91,6 +91,11 @@ class AgentState(TypedDict, total=False):
     proposed_actions: list[ProposedAction]
     """Ordered list of remediation actions.  Routing checks all entries."""
 
+    held_back: dict[str, Any]
+    """Set by ``propose_fix`` when the Deployment was fixed by another incident
+    within FIX_COOLDOWN_MINUTES: ``fixed_at``, ``incident_id``, ``action``,
+    ``until``, ``minutes`` and ``note``.  The fix then waits for a human."""
+
     # ── Human decision (set ONLY by /decision endpoint) ──────────────────────
     decision: str | None
     """'approved' | 'rejected' | None.  Never pre-set in initial state."""

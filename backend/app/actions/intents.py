@@ -42,7 +42,14 @@ import app.db.session as db_session_module
 from app.actions.records import ActionRecord
 from app.db.models import ActionIntent, IntentStatus
 
-__all__ = ["Claim", "claim_intent", "complete_intent", "intents_of", "record_of"]
+__all__ = [
+    "Claim",
+    "claim_intent",
+    "complete_intent",
+    "intents_of",
+    "last_applied_fix",
+    "record_of",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -151,3 +158,28 @@ def intents_of(incident_id: str) -> list[ActionIntent]:
                 .order_by(col(ActionIntent.id))
             ).all()
         )
+
+
+def last_applied_fix(
+    namespace: str, deployment_name: str, since: datetime, other_than: str
+) -> ActionIntent | None:
+    """The newest action applied to the Deployment since *since* by an incident
+    other than *other_than*, or None.
+
+    The history the cooldown reads.  Only applied actions count: a refused,
+    failed or uncertain one changed nothing that could need a pause, and a dry
+    run claims nothing.
+    """
+    with Session(db_session_module.engine) as session:
+        return session.exec(
+            select(ActionIntent)
+            .where(
+                col(ActionIntent.status) == IntentStatus.applied,
+                col(ActionIntent.namespace) == namespace,
+                col(ActionIntent.deployment_name) == deployment_name,
+                col(ActionIntent.incident_id) != other_than,
+                col(ActionIntent.finished_at) >= since,
+            )
+            .order_by(col(ActionIntent.finished_at).desc())
+            .limit(1)
+        ).first()

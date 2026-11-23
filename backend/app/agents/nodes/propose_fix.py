@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from app.actions.intents import last_applied_fix
 from app.actions.registry import ACTIONS
 from app.agents.state import AgentState, ProposedAction
+from app.config import Settings
+from app.db.models import ActionIntent
 from app.integrations.kubernetes import deployment_name_for
 
 logger = logging.getLogger(__name__)
@@ -16,7 +21,50 @@ logger = logging.getLogger(__name__)
 _TARGET_KEYS = frozenset({"deployment_name", "namespace"})
 
 
-async def propose_fix(state: AgentState) -> AgentState:
+def _as_utc(value: datetime) -> datetime:
+    """SQLite returns stored UTC times without a zone."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+def _held_back(deployment: str, minutes: int, last: ActionIntent) -> dict[str, Any]:
+    fixed_at = _as_utc(last.finished_at or last.created_at)
+    return {
+        "fixed_at": fixed_at.isoformat(),
+        "incident_id": last.incident_id,
+        "action": last.action,
+        "until": (fixed_at + timedelta(minutes=minutes)).isoformat(),
+        "minutes": minutes,
+        "note": (
+            f"Not applied automatically: {deployment} was fixed at {fixed_at:%H:%M} UTC "
+            f"({last.action}, incident {last.incident_id}); within {minutes} minutes of a "
+            "fix a human decides."
+        ),
+    }
+
+
+async def _cooldown(
+    state: AgentState, settings: Settings, deployment: str, namespace: str
+) -> dict[str, Any] | None:
+    """Why the fix must wait for a human, or None: the Deployment was fixed by
+    another incident within FIX_COOLDOWN_MINUTES.
+
+    Checked only when fixes are real: a dry run writes nothing, so it neither
+    starts a cooldown nor needs one.
+    """
+    minutes = settings.fix_cooldown_minutes
+    if minutes == 0 or settings.dry_run:
+        return None
+    since = datetime.now(UTC) - timedelta(minutes=minutes)
+    incident_id = str(state.get("incident_id", ""))
+    last = await asyncio.to_thread(last_applied_fix, namespace, deployment, since, incident_id)
+    if last is None:
+        return None
+    held_back = _held_back(deployment, minutes, last)
+    logger.info("propose_fix: held back by the cooldown: %s", held_back["note"])
+    return held_back
+
+
+async def propose_fix(state: AgentState, settings: Settings) -> AgentState:
     """Build the list of proposed actions from the diagnosis.
 
     A diagnosis is a suggestion from an LLM or a rule engine, so nothing in it
@@ -34,6 +82,11 @@ async def propose_fix(state: AgentState) -> AgentState:
     to an empty list; the graph then goes straight to ``summarize`` and no fix
     is attempted.  Unless the workload is healthy, the incident then ends
     ``escalated``: a human has to look at it.
+
+    Cooldown: when the Deployment was fixed by another incident within
+    FIX_COOLDOWN_MINUTES, the state gets ``held_back`` (when, by which
+    incident, until when, and a sentence saying so).  ``may_auto_apply`` then
+    refuses, so a human decides, whatever the risk.
     """
     logger.info("propose_fix: incident_id=%s", state.get("incident_id"))
 
@@ -78,4 +131,9 @@ async def propose_fix(state: AgentState) -> AgentState:
         [a["name"] for a in proposed_actions],
     )
 
-    return AgentState(proposed_actions=proposed_actions)
+    result = AgentState(proposed_actions=proposed_actions)
+    if proposed_actions:
+        held_back = await _cooldown(state, settings, deployment_name, namespace)
+        if held_back is not None:
+            result["held_back"] = held_back
+    return result

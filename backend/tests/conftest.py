@@ -249,7 +249,7 @@ def medium_risk_proposal(monkeypatch: pytest.MonkeyPatch) -> None:
     graph really pauses before `await_approval`.
     """
 
-    async def _propose_rollback(state: AgentState) -> AgentState:
+    async def _propose_rollback(state: AgentState, settings: Settings | None = None) -> AgentState:
         return AgentState(
             proposed_actions=[
                 ProposedAction(

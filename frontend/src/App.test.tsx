@@ -504,6 +504,31 @@ describe("incident case file", () => {
     expect(screen.queryByRole("button", { name: /review fix/i })).toBeNull();
   });
 
+  it("says why a fix waits for a human during the cooldown", async () => {
+    const incident = makeIncident({ heldBack: {
+      fixedAt: "2026-11-23T10:42:00+00:00",
+      incidentId: "inc-0",
+      action: "restart_deployment",
+      until: "2026-11-23T11:12:00+00:00",
+      minutes: 30,
+      note: "Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.",
+    } });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({
+        id: 1,
+        type: "fix_proposed",
+        payload: { held_back: "Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides." },
+      }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(await screen.findByText("Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.")).toBeVisible();
+    expect(await screen.findByText("— A fix was proposed. Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.")).toBeVisible();
+  });
+
   it("does not show what Argus changed before a fix ran", async () => {
     const incident = makeIncident();
     serverHas(incident);

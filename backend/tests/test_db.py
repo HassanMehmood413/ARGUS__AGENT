@@ -66,7 +66,7 @@ class TestSchema:
             "id", "pod_name", "namespace", "status", "severity",
             "proposed_action", "risk", "confidence", "decision",
             "decision_reason", "report", "created_at", "updated_at",
-            "decided_by", "decided_at", "actions", "verification",
+            "decided_by", "decided_at", "actions", "verification", "held_back",
         }
         assert expected <= cols
 

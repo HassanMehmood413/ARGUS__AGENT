@@ -145,6 +145,13 @@ class Settings(BaseSettings):
     """How long the app must stay healthy, without a restart, to count as
     recovered.  Below VERIFY_TIMEOUT_SECONDS."""
 
+    # ── Cooldown ──────────────────────────────────────────────────────────────
+
+    fix_cooldown_minutes: int = Field(default=30, ge=0, le=1440)
+    """For this long after a fix was applied to a Deployment, a new fix of the
+    same Deployment is never applied automatically: a human decides.  0 turns
+    the cooldown off."""
+
     # ── Integrations ──────────────────────────────────────────────────────────
 
     kubernetes_mode: str = "fake"

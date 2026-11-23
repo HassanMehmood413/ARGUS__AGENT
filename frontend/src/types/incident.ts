@@ -191,6 +191,17 @@ export interface Verification {
   detail: string;
 }
 
+/** The cooldown: the Deployment was fixed by another incident a short while ago. */
+export interface HeldBack {
+  fixedAt: string;
+  incidentId: string;
+  action: string;
+  until: string;
+  minutes: number;
+  /** The reason in one sentence, as the report gives it. */
+  note: string;
+}
+
 export interface Incident {
   id: string;
   podName: string;
@@ -210,6 +221,8 @@ export interface Incident {
   /** What the fix did, one record per action. Empty until a fix ran. */
   actions: ActionRecord[];
   verification: Verification | null;
+  /** Why the fix waits for a human although it could run by itself. */
+  heldBack: HeldBack | null;
   createdAt: string;
   updatedAt: string;
 }

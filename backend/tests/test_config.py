@@ -358,6 +358,16 @@ class TestVerification:
         with pytest.raises(ValueError, match="verify_stable_seconds"):
             Settings(verify_timeout_seconds=60, verify_stable_seconds=stable)
 
+    def test_the_cooldown_defaults_to_30_minutes_and_0_turns_it_off(self) -> None:
+        assert Settings().fix_cooldown_minutes == 30
+        assert Settings(fix_cooldown_minutes=0).fix_cooldown_minutes == 0
+        assert Settings(fix_cooldown_minutes=1440).fix_cooldown_minutes == 1440
+
+    @pytest.mark.parametrize("minutes", [-1, 1441])
+    def test_the_cooldown_out_of_range_is_rejected(self, minutes: int) -> None:
+        with pytest.raises(ValueError, match="fix_cooldown_minutes"):
+            Settings(fix_cooldown_minutes=minutes)
+
     def test_a_window_just_below_the_timeout_is_allowed(self) -> None:
         settings = Settings(verify_timeout_seconds=60, verify_stable_seconds=59)
         assert settings.verify_stable_seconds == 59

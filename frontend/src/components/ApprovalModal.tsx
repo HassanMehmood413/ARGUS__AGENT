@@ -98,6 +98,12 @@ export function ApprovalModal({ incident, onClose, onDecided }: ApprovalModalPro
           </p>
         </section>
 
+        {incident.heldBack && (
+          <p className="mt-4 rounded border border-ghost-white p-2 text-sm">
+            {incident.heldBack.note}
+          </p>
+        )}
+
         <section className="mt-4" aria-label="Proposed fix">
           <h3 className="font-semibold">Proposed fix</h3>
           <div className="flex flex-wrap items-center gap-2">

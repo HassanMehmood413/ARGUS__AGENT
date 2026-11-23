@@ -143,6 +143,7 @@ class TestRunAgentLowRisk:
         assert by_type["fix_proposed"] == {
             "proposed_actions": [{"name": "restart_deployment", "risk": "low"}],
             "risk": "low",
+            "held_back": None,
         }
         assert by_type["fix_applied"]["results"][0]["status"] == "dry_run"
         assert by_type["report_written"]["status"] == "resolved"

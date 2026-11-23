@@ -37,6 +37,29 @@ describe("ApprovalModal", () => {
     expect(screen.getByText("Confidence: 100%")).toBeVisible();
   });
 
+  it("says why a fix that could run by itself waits for a human", () => {
+    const incident = makeIncident({
+      proposedAction: "restart_deployment",
+      risk: "low",
+      heldBack: {
+      fixedAt: "2026-11-23T10:42:00+00:00",
+      incidentId: "inc-0",
+      action: "restart_deployment",
+      until: "2026-11-23T11:12:00+00:00",
+      minutes: 30,
+      note: "Not applied automatically: frozen-specter was fixed at 10:42 UTC (restart_deployment, incident inc-0); within 30 minutes of a fix a human decides.",
+    },
+    });
+    render(<ApprovalModal incident={incident} onClose={vi.fn()} onDecided={vi.fn()} />);
+
+    expect(screen.getByText(/Not applied automatically: frozen-specter was fixed/)).toBeVisible();
+  });
+
+  it("says nothing about a cooldown when there is none", () => {
+    renderModal();
+    expect(screen.queryByText(/Not applied automatically/)).toBeNull();
+  });
+
   it("says in plain words what each button does", () => {
     renderModal();
 

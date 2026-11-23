@@ -29,6 +29,8 @@ nothing was applied).  Every path ends at ``summarize``.
 Routing rule (single source of truth: ``app.actions.registry.may_auto_apply``)
 ----------------------------------------------------------------------------
 Auto-approve iff:
+  - the Deployment was not fixed within FIX_COOLDOWN_MINUTES (``held_back``)
+  AND
   - the diagnosis is not a fallback (the LLM failed; the rules stood in)
   AND
   - state["confidence"] >= settings.CONFIDENCE_THRESHOLD
@@ -123,7 +125,9 @@ def route_after_propose(state: AgentState, settings: Settings) -> str:
         return "summarize"
 
     source = (state.get("diagnosis") or {}).get("source")
-    route = "apply_fix" if may_auto_apply(actions, confidence, settings, source) else APPROVAL_NODE
+    held_back = bool(state.get("held_back"))
+    auto = may_auto_apply(actions, confidence, settings, source, held_back)
+    route = "apply_fix" if auto else APPROVAL_NODE
     logger.info(
         # Log text is kept ASCII: a Windows console cannot encode an arrow.
         "route_after_propose: confidence=%.2f actions=%s -> %s",
@@ -204,7 +208,7 @@ def build_graph(
         partial(collect_evidence, settings=settings, clients=resolved_clients),
     )
     builder.add_node("analyze", partial(analyze, settings=settings, clients=resolved_clients))
-    builder.add_node("propose_fix", propose_fix)
+    builder.add_node("propose_fix", partial(propose_fix, settings=settings))
     builder.add_node(APPROVAL_NODE, await_approval)
     builder.add_node("apply_fix", partial(apply_fix, settings=settings, clients=resolved_clients))
     builder.add_node("verify", partial(verify, settings=settings, clients=resolved_clients))

@@ -162,8 +162,11 @@ def _verification_text(state: AgentState) -> str:
 
 def _decision_text(state: AgentState, final_status: str) -> str:
     decision = state.get("decision")
+    held_back = state.get("held_back")
     if decision:
         text = f"Human decision: {decision}"
+        if held_back:
+            text = f"{held_back.get('note', '')}\n{text}"
     elif state.get("action_results"):
         text = "Auto-approved (low risk, confidence above threshold)."
     elif final_status == "resolved":

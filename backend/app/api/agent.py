@@ -425,13 +425,19 @@ async def _on_node_finished(
     elif node_name == "propose_fix":
         actions = node_output.get("proposed_actions", [])
         risk = highest_risk(actions)
+        held_back = node_output.get("held_back")
         fields = {
             "proposed_action": ", ".join(str(a.get("name", "")) for a in actions) or None,
             "risk": Risk(risk) if risk else None,
+            "held_back": json.dumps(held_back) if held_back else None,
         }
         typed_event = (
             "fix_proposed",
-            {"proposed_actions": _action_summaries(actions), "risk": risk},
+            {
+                "proposed_actions": _action_summaries(actions),
+                "risk": risk,
+                "held_back": held_back.get("note") if held_back else None,
+            },
         )
 
     elif node_name == "apply_fix":

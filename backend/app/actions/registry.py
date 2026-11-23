@@ -476,17 +476,20 @@ def may_auto_apply(
     confidence: float,
     settings: Settings,
     source: str | None = None,
+    held_back: bool = False,
 ) -> bool:
     """Return True only when EVERY proposed action may run without a human.
 
-    False when the diagnosis is a fallback (the LLM failed and the built-in
-    rules stood in: a human approves, whatever CONFIDENCE_THRESHOLD is), when
-    the list is empty, when any action is not allowlisted, or when any
-    action's effective risk fails ``should_auto_approve``.
+    False when the fix is held back by the cooldown (the Deployment was fixed
+    within FIX_COOLDOWN_MINUTES: a human decides), when the diagnosis is a
+    fallback (the LLM failed and the built-in rules stood in: a human
+    approves, whatever CONFIDENCE_THRESHOLD is), when the list is empty, when
+    any action is not allowlisted, or when any action's effective risk fails
+    ``should_auto_approve``.
 
     The severity of the incident is not an argument: it never changes the route.
     """
-    if source == "fallback":
+    if held_back or source == "fallback":
         return False
     if not proposed_actions:
         return False

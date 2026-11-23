@@ -315,7 +315,7 @@ class TestProposeFix:
                 }
             ),
         )
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
 
         (action,) = result["proposed_actions"]
         assert action["name"] == "set_memory_limit"
@@ -339,7 +339,7 @@ class TestProposeFix:
                 {"type": "exec_shell", "parameters": {"cmd": "rm -rf /"}},
             ),
         )
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
         assert [a["name"] for a in result["proposed_actions"]] == ["restart_deployment"]
 
     @pytest.mark.anyio
@@ -356,7 +356,7 @@ class TestProposeFix:
                 }
             ),
         )
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
         assert result["proposed_actions"][0]["params"] == {
             "deployment_name": "web",
             "namespace": "default",
@@ -370,7 +370,7 @@ class TestProposeFix:
             deployment_name="web",
             diagnosis=_diagnosis({"type": "rollback_deployment", "parameters": {}, "risk": "low"}),
         )
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
         assert result["proposed_actions"][0]["risk"] == "medium"
 
     @pytest.mark.anyio
@@ -381,7 +381,7 @@ class TestProposeFix:
         state = AgentState(pod_name="web", namespace="default", deployment_name="web")
         if diagnosis is not None:
             state["diagnosis"] = diagnosis
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
         assert result["proposed_actions"] == []
 
     @pytest.mark.anyio
@@ -391,7 +391,7 @@ class TestProposeFix:
             namespace="default",
             diagnosis=_diagnosis({"type": "restart_deployment", "parameters": {}}),
         )
-        result = await propose_fix(state)
+        result = await propose_fix(state, Settings())
         assert result["proposed_actions"][0]["params"]["deployment_name"] == "web"
 
 
