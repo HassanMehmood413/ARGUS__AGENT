@@ -306,9 +306,11 @@ Goal: approved fixes really change the cluster, and Argus checks that they worke
 - P4-T02 [Claude] Snapshot the deployment before and after every action and store both
   in the incident (shown in the UI and the report).
 - P4-T03 [Claude] Verify node: after a fix, poll rollout status and pod health for up
-  to `VERIFY_TIMEOUT_SECONDS`. Healthy → resolved. Not healthy → failed, with
-  evidence. New statuses `fixing` and `verifying`. At most one fix attempt per
-  incident. Never retry a fix automatically.
+  to `VERIFY_TIMEOUT_SECONDS`. Healthy → resolved. Not healthy → escalated, with
+  evidence ("the fix was applied, but the app did not recover"; since Phase 3 `failed`
+  means only that the run itself broke, and an escalated incident is not re-fixed by
+  the next repeat of its alert). New statuses `fixing` and `verifying`. At most one fix
+  attempt per incident. Never retry a fix automatically.
 - P4-T04 [Claude] Cooldown: the same deployment cannot be auto-fixed again within
   `FIX_COOLDOWN_MINUTES`; such incidents always require approval. frozen-specter is
   the test of it: it freezes again a few minutes after its automatic restart, and that

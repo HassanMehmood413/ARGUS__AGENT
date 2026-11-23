@@ -1,0 +1,193 @@
+# Implementation Plan: Phase 4 — Real fixes
+
+## Overview
+
+A task is done only when `make backend-check` passes (ruff, mypy strict, full pytest
+suite) for backend tasks, and `make frontend-check` for the plain UI parts.
+
+Task IDs and owners follow `.kiro/steering/roadmap.md`. `DRY_RUN` stays true by default;
+the tests that write use the recorded cluster, never a real one. The access code comes
+first, so that no build of this phase can apply a real fix without it.
+
+## Task Dependency Graph
+
+```json
+{
+  "waves": [
+    {
+      "id": 1,
+      "tasks": ["10"],
+      "note": "The access code and the startup checks exist before any real write"
+    },
+    {
+      "id": 2,
+      "tasks": ["1"],
+      "note": "Real writes, snapshots and the bounds against the live state"
+    },
+    {
+      "id": 3,
+      "tasks": ["5", "2"],
+      "note": "Intents around every write; the action records in the incident"
+    },
+    {
+      "id": 4,
+      "tasks": ["3", "4", "6"],
+      "note": "Verification, cooldown and the audit trail use the intents and records"
+    },
+    {
+      "id": 5,
+      "tasks": ["8", "7"],
+      "note": "Notifications and RBAC do not depend on each other"
+    },
+    {
+      "id": 6,
+      "tasks": ["9"],
+      "note": "The early hosted deploy, by the owner"
+    }
+  ]
+}
+```
+
+## Tasks
+
+- [ ] 10. **P4-T10 — Access code and startup checks** *(owner: Claude)*
+
+  - Settings `ACCESS_CODE`, `DEMO_MODE`; `validate_safety_settings` at startup:
+    `DRY_RUN=false` needs `KUBERNETES_MODE=real`; `DRY_RUN=false` or `DEMO_MODE=true`
+    needs an access code of 12 or more characters; `DEMO_MODE=true` needs
+    `WEBHOOK_TOKEN`; a warning for `DRY_RUN=false` without `WEBHOOK_TOKEN`.
+  - `require_access_code` on the manual trigger and the decision endpoint (header
+    `X-Access-Code`, constant-time comparison, one 401 body).
+  - Health: `accessCodeRequired`, `demoMode`.
+  - Plain UI: a field for the code, kept for the browser session, sent with decisions
+    and manual investigations.
+
+  Tests: `tests/test_access_code.py`, frontend tests. Property 7.
+
+  *Covers: R9, R1.7*
+
+- [ ] 1. **P4-T01 — Real writes** *(owner: Claude)*
+
+  - `DeploymentSnapshot`, `read_snapshot`, `snapshot_changes`.
+  - The four writes as final template methods; `RealKubernetesClient` patches with an
+    explicit content type and the field manager `argus-agent`; the fake client refuses.
+  - `app/actions/bounds.py`: `check_bounds` against the live Deployment.
+  - `execute_action` returns an `ActionRecord`: dry run (no cluster call), applied,
+    refused or failed.
+
+  Tests: `tests/test_kubernetes_writes.py`, `tests/test_bounds.py`, `tests/test_actions.py`.
+  Property 2; Property 1 for `execute_action`.
+
+  *Covers: R1, R2.1, R2.4*
+
+- [ ] 5. **P4-T05 — A fix runs at most once** *(owner: Claude)*
+
+  - Table `action_intent`; `claim_intent`, `complete_intent`, `intents_of`.
+  - `apply_fix` claims before each write and completes after it; reuses an applied
+    record; ends `uncertain` for a started one.
+  - Startup recovery closes `fixing` and `verifying` incidents, naming the applied
+    actions. Schema version 3.
+
+  Tests: `tests/test_intents.py`, `tests/test_hardening.py`. Property 3.
+
+  *Covers: R5*
+
+- [ ] 2. **P4-T02 — Snapshots in the incident** *(owner: Claude)*
+
+  - `Incident.actions` (JSON list of ActionRecord); the API returns them; the report
+    lists the changes field by field.
+  - Plain UI: "What Argus changed" in the case file.
+
+  Tests: `tests/test_agent_runner.py`, `tests/test_api.py`, frontend tests.
+
+  *Covers: R2.2, R2.3, R11.2*
+
+- [ ] 3. **P4-T03 — Verification** *(owner: Claude)*
+
+  - Node `verify` after `apply_fix`; settings `VERIFY_TIMEOUT_SECONDS`,
+    `VERIFY_STABLE_SECONDS`; `Incident.verification`.
+  - Statuses `fixing` and `verifying` from task-start events
+    (`stream_mode=["updates", "tasks"]`).
+  - `summarize`: `resolved` only when verified; `escalated` when not recovered; `failed`
+    when the cluster rejected a write.
+  - Plain UI: the two statuses and the verification result.
+
+  Tests: `tests/test_verify.py`, `tests/test_agent_graph.py`, `tests/test_agent_runner.py`.
+  Property 5.
+
+  *Covers: R3, R11.1*
+
+- [ ] 4. **P4-T04 — Cooldown** *(owner: Claude)*
+
+  - `last_applied_fix`; `propose_fix` sets `held_back`; `may_auto_apply(...,
+    held_back)`; setting `FIX_COOLDOWN_MINUTES`; the report and the case file say why.
+
+  Tests: `tests/test_cooldown.py`. Property 4.
+
+  *Covers: R4*
+
+- [ ] 6. **P4-T06 — Audit trail** *(owner: Claude)*
+
+  - `DecisionRequest.approver`; `Incident.decided_by`, `decided_at`.
+  - Events `decision_recorded`, `fix_started`, `action_finished`,
+    `verification_started`, `verification_finished`.
+  - Plain UI: the approver's name in the approval dialog; the events in the timeline.
+  - README: the name is a record, not an authentication.
+
+  Tests: `tests/test_api.py`, `tests/test_agent_runner.py`, frontend tests.
+
+  *Covers: R6*
+
+- [ ] 8. **P4-T08 — Notifications** *(owner: Claude)*
+
+  - `app/integrations/notify.py`, `Clients.notifier`; settings
+    `NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`, `PUBLIC_BASE_URL`.
+  - The runner notifies on `awaiting_approval`, `escalated` and `failed`, with a 5-second
+    limit; events `notification_sent` and `notification_failed`.
+
+  Tests: `tests/test_notify.py` (mocked HTTP). Property 6.
+
+  *Covers: R8*
+
+- [ ] 7. **P4-T07 — RBAC** *(owner: Claude, manifest review by Kiro)*
+
+  - `deploy/argus-rbac.yaml` (no ClusterRoleBinding), `cluster/rbac/rolebinding-crypt.yaml`,
+    `make rbac-check`.
+
+  Tests: `tests/test_rbac_manifest.py` (the manifest, parsed); `make rbac-check` on the
+  kind cluster.
+
+  *Covers: R7*
+
+- [ ] 9. **P4-T09 — Early hosted deploy** *(owner: the project owner, with Kiro manifests
+  and the backend image)*
+
+  Needs the hosting decision. Not part of the code of this phase.
+
+## Notes
+
+- Tests changed on purpose: those that expect `execute_action` to return
+  `{"status": "dry_run", ...}` now read the record; those that expect `apply_fix` to set
+  `resolved` now go through `verify`.
+- `make db-reset` is needed once after this phase (schema version 3).
+
+## Exit criteria
+
+On the kind cluster with `DRY_RUN=false`, `ACCESS_CODE` set, `LLM_PROVIDER=openai`
+through OpenRouter:
+
+1. memory-zombie: approved (with a name and the access code), the memory limit becomes
+   128Mi, the verification sees it healthy, `resolved`; it stays up.
+2. cursed-release: approved, rolled back to the healthy revision, verified, `resolved`.
+3. crash-wraith: `escalated` with no action, as in Phase 3.
+4. frozen-specter: restarted automatically, verified healthy, `resolved`; when it freezes
+   again a few minutes later, the new incident waits for approval (cooldown).
+5. Each fix shows its snapshots and changes; the timeline shows every step, with the
+   approver's name.
+6. A message arrives on the configured webhook with a working link to the incident.
+7. Without the access code, a decision is refused with 401.
+8. With `DRY_RUN=true` (the default) nothing is written, as before.
+9. `make backend-check`, `make frontend-check`, `make secret-scan` and `make rbac-check`
+   pass; CI is green.
+
+Tag: `phase-4-executor`
