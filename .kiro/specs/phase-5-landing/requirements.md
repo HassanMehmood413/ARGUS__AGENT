@@ -1,0 +1,104 @@
+# Requirements Document
+
+## Introduction
+
+The owner asked for one landing page before any other UI work: "one single landing
+page in a very perfect way, very attractive, with a pitch line", built with Magic UI
+components. It is the first thing a judge or a visitor sees at the root of the app,
+and it leads them to the dashboard.
+
+The page tells the story of Argus as it really works, with what the Phase 4 exit
+check showed on the kind cluster: an app breaks at night, Argus finds the cause,
+fixes what is safe by itself, asks in Telegram before anything major, and checks that
+the fix worked. Every number and message on the page is true of the code.
+
+The dashboard moves from `/` to `/dashboard`; `/incidents/:id`, which every
+notification links to, stays where it is. The haunted graveyard dashboard itself
+remains Phase 5's other work.
+
+This spec was written by Claude Code, at the owner's request, in the layout Kiro uses.
+
+## Glossary
+
+- **Landing page**: the page at `/`, outside the dashboard's frame.
+- **Pitch line**: the one sentence that says what Argus is for, the page's `h1`.
+- **Magic UI**: the component collection at magicui.design (MIT License), whose
+  components are copied into the project, not installed as a package.
+- **Reduced motion**: the visitor's `prefers-reduced-motion: reduce` setting.
+
+## Requirements
+
+### R1 — Where it lives
+
+**User Story:** As a visitor, I want the app's address to open the landing page, so
+that I learn what Argus is before I see its dashboard.
+
+#### Acceptance Criteria
+
+1. `/` SHALL show the landing page, without the dashboard's header.
+2. The dashboard SHALL be at `/dashboard`; `/incidents/:id` SHALL stay unchanged, so
+   every link in a notification keeps working.
+3. The page SHALL link to the dashboard from its navigation, its hero and its end.
+4. The dashboard's header SHALL link back to the landing page.
+
+### R2 — The pitch
+
+**User Story:** As a judge, I want to understand Argus in one sentence.
+
+#### Acceptance Criteria
+
+1. The hero SHALL carry the pitch line as the page's only `h1`: "Your cluster breaks
+   at 3 AM. Argus fixes it before you wake up."
+2. Under it, one paragraph SHALL say what Argus does: finds the root cause, fixes
+   what is safe by itself, asks in Telegram before anything major, checks every fix.
+3. The hero SHALL name the failures Argus handles (out of memory, a bad release, a
+   crash loop, a hung process).
+
+### R3 — The story
+
+**User Story:** As a visitor, I want to see how it works and why I can trust it.
+
+#### Acceptance Criteria
+
+1. A "How it works" section SHALL show the pipeline: Detect, Investigate, Approve,
+   Fix, Verify, and how Alertmanager, the model, Kubernetes and Telegram connect.
+2. A Telegram section SHALL show, in a phone, the conversation of the exit check: a
+   fix applied by itself, a request with Approve and Reject, the answer, the result.
+3. A terminal SHALL show one incident from alert to verified fix, as the log said.
+4. A safety section SHALL state the rules that make live fixes safe (four actions
+   only, medium and high risk always ask, no restart of a crash loop or of a ready
+   pod, bounded fixes, at most once, secrets redacted, dry run by default, least
+   privilege).
+5. A row of numbers SHALL state only measured or counted facts.
+6. The page SHALL name the technology Argus is built on.
+
+### R4 — Quality
+
+**User Story:** As any visitor, I want the page to work for me.
+
+#### Acceptance Criteria
+
+1. WITH reduced motion, nothing SHALL move: no particles, no shimmer, no rotation,
+   no typing; every number and message SHALL be shown in its final state.
+2. Text SHALL meet a contrast of 4.5:1 against its background; focus SHALL be
+   visible; the headings SHALL run from `h1` down without gaps; decorative motion
+   SHALL be hidden from screen readers.
+3. The page SHALL work from 375 px wide upwards without horizontal scrolling.
+4. Icons SHALL be SVG (Lucide), not emoji.
+5. The page SHALL ship as its own chunk of JavaScript, so the dashboard does not
+   load it.
+
+### R5 — Magic UI, honestly
+
+**User Story:** As the owner, I want Magic UI components, used correctly.
+
+#### Acceptance Criteria
+
+1. The page SHALL use Magic UI components, copied into
+   `frontend/src/components/magicui/`, each changed only where this project needs it
+   (reduced motion, accessibility, types), and say so at the top of the file.
+2. The MIT License of Magic UI SHALL be kept with the copied components.
+3. New npm packages SHALL be only what the components need: `motion`, `clsx`,
+   `tailwind-merge`, and `lucide-react` for the icons.
+4. The lockfile SHALL be written on Linux (`make frontend-lock`), as for every
+   dependency change.
