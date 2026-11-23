@@ -173,6 +173,8 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `MAX_MEMORY_LIMIT` | `1Gi` | Highest memory limit a fix may set (a Kubernetes quantity). One fix also never more than doubles the current limit, and without a known current limit there is no memory fix |
 | `MIN_REPLICAS` | `1` | Fewest replicas a scaling fix may set (at least 1, at most `MAX_REPLICAS`) |
 | `MAX_REPLICAS` | `5` | Most replicas a scaling fix may set (at most 50). One fix at most doubles the count |
+| `VERIFY_TIMEOUT_SECONDS` | `120` | How long Argus watches the app after a fix (30–600). If it has not recovered by then, the incident goes to a human |
+| `VERIFY_STABLE_SECONDS` | `20` | How long the app must stay healthy, without a restart, to count as recovered (0–120, below the timeout) |
 
 Copy `backend/.env.example` to `backend/.env` and edit it before running with a real
 cluster. The backend reads `.env` from the `backend/` directory.
@@ -254,6 +256,10 @@ like a key.
   then is refused and handed to a human. Each fix is recorded with the Deployment
   before and after, field by field. A write that gets no answer is never sent again:
   the incident goes to a human, because the change may or may not have been made.
+- A live fix counts as done only when Argus has seen the app recover: the rollout
+  complete and every new pod running and ready, without a break or a restart, for
+  `VERIFY_STABLE_SECONDS`. If that does not happen within `VERIFY_TIMEOUT_SECONDS`,
+  the incident goes to a human with what Argus saw last.
 - Each action of a fix is claimed in the database before it is written, so it is
   written at most once per incident, even when Argus restarts in the middle of a fix.
   After such a restart the incident says which changes were made and which may or

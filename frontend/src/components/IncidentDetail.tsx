@@ -42,8 +42,18 @@ function describeEvent(event: IncidentEvent): string {
       return "A fix was proposed";
     case "awaiting_approval":
       return "Waiting for a human to approve the fix";
+    case "fix_started":
+      return `Applying the fix: ${
+        Array.isArray(payload.actions) ? payload.actions.map(String).join(", ") : "the fix"
+      }`;
     case "fix_applied":
       return describeFix(payload.results);
+    case "verification_started":
+      return `Watching the app recover (up to ${String(payload.timeout_seconds ?? "?")} s)`;
+    case "verification_finished":
+      return payload.outcome === "healthy"
+        ? `The app is healthy again (checked for ${String(payload.seconds ?? "?")} s)`
+        : `The app did not recover within ${String(payload.seconds ?? "?")} s`;
     case "escalated":
       return `Handed to a human: ${String(payload.reason ?? "no safe fix is known")}`;
     case "report_written":
@@ -289,6 +299,17 @@ export function IncidentDetail() {
           <p>Argus has not diagnosed this incident yet.</p>
         )}
       </Section>
+
+      {incident.verification && (
+        <Section title="Verification">
+          <p className="font-semibold">
+            {incident.verification.outcome === "healthy"
+              ? `The app recovered: healthy and stable ${incident.verification.seconds} s after the fix.`
+              : `The app did not recover within ${incident.verification.seconds} s of the fix.`}
+          </p>
+          <p className="text-sm">Last look: {incident.verification.detail}</p>
+        </Section>
+      )}
 
       {incident.actions.length > 0 && (
         <Section title="What Argus changed">

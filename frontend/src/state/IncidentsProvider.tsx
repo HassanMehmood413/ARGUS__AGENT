@@ -90,6 +90,8 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
       const id = event.incident_id;
       switch (event.type) {
         case "node_entered":
+        case "fix_started":
+        case "verification_started":
           setInvestigatingId(id);
           break;
         case "awaiting_approval":

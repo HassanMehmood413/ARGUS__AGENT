@@ -133,8 +133,11 @@ refusal, a failure) it returns at once. Otherwise it polls every 5 seconds until
 3. Stable: 1 and 2 held without a break for `VERIFY_STABLE_SECONDS`, and no container
    of those pods restarted during that time.
 
-Healthy → `resolved`. Time up → `escalated`: "The fix was applied, but the app did not
-recover within N seconds", with what the last poll saw (for example "1 of 1 replicas
+Each poll compares the restart count of every current pod with the start of the
+window: a restart, or a pod replaced by another, starts the window again. A poll
+never sleeps past the timeout. Healthy → `resolved`. Time up → `escalated`: "The fix
+was applied, but the app did not recover within N seconds", with what the last poll
+saw (for example "1 of 1 replicas
 updated, 0 ready; pod memory-zombie-...: CrashLoopBackOff, 3 restarts"). A read that
 fails during verification counts as "not yet healthy"; the error is noted.
 

@@ -108,12 +108,14 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R2.2, R2.3, R11.2*
 
-- [ ] 3. **P4-T03 — Verification** *(owner: Claude)*
+- [x] 3. **P4-T03 — Verification** *(owner: Claude)*
 
   - Node `verify` after `apply_fix`; settings `VERIFY_TIMEOUT_SECONDS`,
     `VERIFY_STABLE_SECONDS`; `Incident.verification`.
   - Statuses `fixing` and `verifying` from task-start events
-    (`stream_mode=["updates", "tasks"]`); startup recovery closes them too.
+    (`stream_mode=["updates", "tasks"]`); startup recovery closes them too. The
+    events that announce them (`fix_started`, `verification_started`) and
+    `verification_finished` come with them.
   - `summarize`: `resolved` only when verified; `escalated` when not recovered (a
     rejected write is already `failed`, since P4-T01).
   - Plain UI: the two statuses and the verification result.
@@ -135,8 +137,8 @@ first, so that no build of this phase can apply a real fix without it.
 - [ ] 6. **P4-T06 — Audit trail** *(owner: Claude)*
 
   - `DecisionRequest.approver`; `Incident.decided_by`, `decided_at`.
-  - Events `decision_recorded`, `fix_started`, `action_finished`,
-    `verification_started`, `verification_finished`.
+  - Events `decision_recorded` and `action_finished` (`fix_started`,
+    `verification_started` and `verification_finished` since P4-T03).
   - Plain UI: the approver's name in the approval dialog; the events in the timeline.
   - README: the name is a record, not an authentication.
 

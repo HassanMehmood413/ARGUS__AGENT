@@ -37,6 +37,10 @@ class IncidentStatus(enum.StrEnum):
     pending = "pending"
     investigating = "investigating"
     awaiting_approval = "awaiting_approval"
+    fixing = "fixing"
+    """The fix is being applied."""
+    verifying = "verifying"
+    """The fix was applied; Argus is watching the app recover."""
     resolved = "resolved"
     rejected = "rejected"
     escalated = "escalated"
@@ -84,7 +88,13 @@ class IntentStatus(enum.StrEnum):
 
 
 OPEN_STATUSES: frozenset[IncidentStatus] = frozenset(
-    {IncidentStatus.pending, IncidentStatus.investigating, IncidentStatus.awaiting_approval}
+    {
+        IncidentStatus.pending,
+        IncidentStatus.investigating,
+        IncidentStatus.awaiting_approval,
+        IncidentStatus.fixing,
+        IncidentStatus.verifying,
+    }
 )
 """Statuses of an incident that Argus is still working on."""
 

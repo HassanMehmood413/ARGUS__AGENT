@@ -11,14 +11,20 @@ llm_called          — one call to the LLM: model, prompt version, attempt,
 analysis_complete   — the analyze node finished
 fix_proposed        — the propose_fix node chose actions
 awaiting_approval   — the graph paused before await_approval; a human must decide
+fix_started         — apply_fix starts (status ``fixing``); payload: the action names
 fix_applied         — the apply_fix node completed
+verification_started  — verify starts after an applied fix (status ``verifying``)
+verification_finished — verify completed: outcome, seconds, detail
 escalated           — Argus did not act; the payload says why (status ``escalated``)
 report_written      — the summarize node completed; incident is terminal
 error               — the run failed; incident status is ``failed``
 
 Ordering guarantee
 ------------------
-The incident row is always updated BEFORE the matching event is broadcast.
+The graph is streamed with ``stream_mode=["updates", "tasks"]``: a task-start
+event sets the statuses of work in progress (``fixing``, ``verifying``), an
+update stores what a node produced.  The incident row is always updated BEFORE
+the matching event is broadcast.
 The dashboard re-fetches incidents on every event, so it must never be told
 about a change the database does not show yet.
 
@@ -37,7 +43,7 @@ import logging
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
@@ -113,7 +119,7 @@ async def run_agent(
             await _publish("node_entered", incident_id, {"node": "start"})
             async with open_checkpointer(resolved) as checkpointer:
                 graph = build_graph(resolved, checkpointer, clients)
-                await _stream_run(graph, initial, incident_id)
+                await _stream_run(graph, initial, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
 
@@ -159,7 +165,7 @@ async def resume_agent(
             await graph.aupdate_state(
                 config, {"decision": decision, "decision_reason": reason}
             )
-            await _stream_run(graph, None, incident_id)
+            await _stream_run(graph, None, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
 
@@ -168,11 +174,12 @@ def recover_interrupted_incidents() -> list[str]:
     """Close incidents that a previous process left in the middle of a run.
 
     Called once at startup.  A run lives in the process that started it, so an
-    incident still ``pending`` or ``investigating`` when Argus starts can never
-    finish; without this it would look busy forever.  Such incidents become
-    ``failed`` with a note saying why, and what the fix had done: built from
-    the incident's intents, it names each action that was applied, each one
-    that may or may not have been, and each one that was not made.  Incidents
+    incident still ``pending``, ``investigating``, ``fixing`` or ``verifying``
+    when Argus starts can never finish; without this it would look busy
+    forever.  Such incidents become ``failed`` with a note saying why, and what
+    the fix had done: built from the incident's intents, it names each action
+    that was applied, each one that may or may not have been, and each one
+    that was not made, and says when a verification did not finish.  Incidents
     in ``awaiting_approval`` are left alone: their run is checkpointed and
     resumes when a human decides.
 
@@ -183,7 +190,12 @@ def recover_interrupted_incidents() -> list[str]:
         stuck = session.exec(
             select(Incident).where(
                 col(Incident.status).in_(
-                    [IncidentStatus.pending, IncidentStatus.investigating]
+                    [
+                        IncidentStatus.pending,
+                        IncidentStatus.investigating,
+                        IncidentStatus.fixing,
+                        IncidentStatus.verifying,
+                    ]
                 )
             )
         ).all()
@@ -241,6 +253,8 @@ def _interrupted_note(incident: Incident, intents: Sequence[ActionIntent]) -> st
             if incident.decision == "approved"
             else "No fix was applied by that run."
         )
+    if incident.status is IncidentStatus.verifying:
+        notes.append("The verification of the fix did not finish.")
     return " ".join(notes)
 
 
@@ -305,17 +319,27 @@ async def _stream_run(
     graph: CompiledStateGraph[Any, Any, Any, Any],
     graph_input: AgentState | None,
     incident_id: str,
+    settings: Settings,
 ) -> None:
     """Drive the graph until it finishes or pauses, publishing each step.
 
     *graph_input* is the initial state for a new run, or ``None`` to continue
-    a paused run from its checkpoint.
+    a paused run from its checkpoint.  A task-start event marks work in
+    progress; an update is what a node produced.
     """
     config = _config(incident_id)
     finished = False
 
-    async for chunk in graph.astream(graph_input, config=config, stream_mode="updates"):
-        for node_name, node_output in chunk.items():
+    async for mode, chunk in graph.astream(
+        graph_input, config=config, stream_mode=["updates", "tasks"]
+    ):
+        if mode == "tasks":
+            task = cast(Mapping[str, Any], chunk)
+            if "input" in task:  # a task starts; its result arrives as an update
+                state = cast(Mapping[str, Any], task["input"] or {})
+                await _on_node_started(incident_id, str(task["name"]), state, settings)
+            continue
+        for node_name, node_output in cast(Mapping[str, Any], chunk).items():
             if node_name.startswith("__"):
                 # Internal markers such as "__interrupt__" carry no node output.
                 continue
@@ -343,6 +367,23 @@ async def _stream_run(
         f"Agent run for incident {incident_id} stopped before the report was written "
         f"(next nodes: {tuple(snapshot.next)!r})."
     )
+
+
+async def _on_node_started(
+    incident_id: str, node_name: str, state: Mapping[str, Any], settings: Settings
+) -> None:
+    """Statuses of work in progress, set when a node starts (before its events)."""
+    if node_name == "apply_fix":
+        await _update_incident(incident_id, status=IncidentStatus.fixing)
+        names = [str(action.get("name", "")) for action in state.get("proposed_actions", [])]
+        await _publish("fix_started", incident_id, {"actions": names})
+    elif node_name == "verify" and state.get("fix_outcome") == "applied":
+        await _update_incident(incident_id, status=IncidentStatus.verifying)
+        await _publish(
+            "verification_started",
+            incident_id,
+            {"timeout_seconds": settings.verify_timeout_seconds},
+        )
 
 
 async def _on_node_finished(
@@ -397,6 +438,19 @@ async def _on_node_finished(
         results = node_output.get("action_results", [])
         fields = {"actions": json.dumps(results)}
         typed_event = ("fix_applied", {"results": results})
+
+    elif node_name == "verify":
+        verification = node_output.get("verification")
+        if verification:
+            fields = {"verification": json.dumps(verification)}
+            typed_event = (
+                "verification_finished",
+                {
+                    "outcome": verification.get("outcome"),
+                    "seconds": verification.get("seconds"),
+                    "detail": verification.get("detail"),
+                },
+            )
 
     elif node_name == "summarize":
         status = _TERMINAL_STATUS.get(

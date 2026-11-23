@@ -17,11 +17,14 @@ Graph topology
     │                │          │                  │
     └────────────────┘          │                  │
          │                      │                  │
+       verify                   │                  │
+         │                      │                  │
        summarize ←──────────────┴──────────────────┘
 
 ``propose_fix`` calls ``route_after_propose`` to decide the edge.
 ``await_approval`` calls ``route_after_decision`` after the interrupt resumes.
-Every path ends at ``summarize``.
+``verify`` watches the app after an applied fix (it returns at once when
+nothing was applied).  Every path ends at ``summarize``.
 
 Routing rule (single source of truth: ``app.actions.registry.may_auto_apply``)
 ----------------------------------------------------------------------------
@@ -83,6 +86,7 @@ from app.agents.nodes.await_approval import await_approval
 from app.agents.nodes.collect_evidence import collect_evidence
 from app.agents.nodes.propose_fix import propose_fix
 from app.agents.nodes.summarize import summarize
+from app.agents.nodes.verify import verify
 from app.agents.state import AgentState
 from app.config import Settings
 from app.integrations.clients import Clients, build_clients
@@ -203,6 +207,7 @@ def build_graph(
     builder.add_node("propose_fix", propose_fix)
     builder.add_node(APPROVAL_NODE, await_approval)
     builder.add_node("apply_fix", partial(apply_fix, settings=settings, clients=resolved_clients))
+    builder.add_node("verify", partial(verify, settings=settings, clients=resolved_clients))
     builder.add_node("summarize", summarize)
 
     builder.set_entry_point("collect_evidence")
@@ -224,7 +229,8 @@ def build_graph(
         {"apply_fix": "apply_fix", "summarize": "summarize"},
     )
 
-    builder.add_edge("apply_fix", "summarize")
+    builder.add_edge("apply_fix", "verify")
+    builder.add_edge("verify", "summarize")
     builder.add_edge("summarize", END)
 
     return builder.compile(

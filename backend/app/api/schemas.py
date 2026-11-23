@@ -14,6 +14,7 @@ from pydantic import BaseModel, field_validator
 from app.actions.records import ActionRecord
 from app.agents.diagnosis import Diagnosis
 from app.agents.evidence import Evidence
+from app.agents.nodes.verify import Verification
 from app.db.models import IncidentSource, IncidentStatus, Risk, Severity
 from app.schemas import CamelModel
 
@@ -61,11 +62,14 @@ class IncidentResponse(CamelModel):
     """What the fix did, one record per action, with the Deployment before and
     after and the changes field by field.  Empty until a fix ran."""
 
+    verification: Verification | None
+    """What Argus saw while it watched the app after an applied fix."""
+
     created_at: datetime
     updated_at: datetime
 
     _utc = field_validator("created_at", "updated_at")(as_utc)
-    _json = field_validator("evidence", "diagnosis", mode="before")(_parse_json)
+    _json = field_validator("evidence", "diagnosis", "verification", mode="before")(_parse_json)
     _json_list = field_validator("actions", mode="before")(_parse_json_list)
 
 

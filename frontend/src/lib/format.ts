@@ -19,6 +19,8 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   pending: "Waiting to start",
   investigating: "Investigating",
   awaiting_approval: "Waiting for approval",
+  fixing: "Applying the fix",
+  verifying: "Checking the fix",
   resolved: "Resolved",
   rejected: "Fix rejected",
   escalated: "Needs a human",
@@ -196,6 +198,14 @@ export function formatDuration(fromIso: string, toIso: string): string {
   return seconds < 90 ? `${seconds.toFixed(1)} s` : `${(seconds / 60).toFixed(1)} min`;
 }
 
+const OPEN_STATUSES: ReadonlySet<IncidentStatus> = new Set([
+  "pending",
+  "investigating",
+  "awaiting_approval",
+  "fixing",
+  "verifying",
+]);
+
 export function isOpen(status: IncidentStatus): boolean {
-  return status === "pending" || status === "investigating" || status === "awaiting_approval";
+  return OPEN_STATUSES.has(status);
 }

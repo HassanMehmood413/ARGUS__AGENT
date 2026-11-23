@@ -13,6 +13,9 @@ Covers:
   paused run, an invalid decision and an unknown incident all end in a
   controlled 'failed' state with an `error` event — never 'resolved', never an
   unhandled exception.
+- A live fix on the recorded cluster (P4-T03): the statuses ``fixing`` and
+  ``verifying`` are stored before the events that announce them; the incident
+  ends 'resolved' only when the app recovered, 'escalated' when it did not.
 
 Uses the per-test temporary database for both incidents and checkpoints.
 """
@@ -26,11 +29,16 @@ import pytest
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
+from app.agents.nodes import verify as verify_module
 from app.api import agent as agent_module
 from app.api.agent import resume_agent, run_agent
 from app.api.stream import AgentEvent
 from app.config import Settings
 from app.db.models import Incident, IncidentEvent, IncidentStatus, Risk
+from app.integrations.clients import Clients
+from app.integrations.kubernetes_real import RealKubernetesClient
+from app.integrations.prometheus import FakeMetricsClient
+from tests import kube_fixtures as kf
 
 Drain = Callable[[], list[AgentEvent]]
 
@@ -107,13 +115,16 @@ class TestRunAgentLowRisk:
             "analysis_complete",
             "node_entered",       # propose_fix
             "fix_proposed",
+            "fix_started",        # apply_fix starts (status fixing)
             "node_entered",       # apply_fix
             "fix_applied",
+            "node_entered",       # verify (a dry run: nothing to verify)
             "node_entered",       # summarize
             "report_written",
         ]
         assert _nodes(events) == [
-            "start", "collect_evidence", "analyze", "propose_fix", "apply_fix", "summarize",
+            "start", "collect_evidence", "analyze", "propose_fix", "apply_fix", "verify",
+            "summarize",
         ]
         assert {event.incident_id for event in events} == {incident_id}
 
@@ -316,7 +327,7 @@ class TestResumeAgent:
         assert "go ahead" in inc.report
 
         events = published_events()
-        assert _nodes(events) == ["await_approval", "apply_fix", "summarize"]
+        assert _nodes(events) == ["await_approval", "apply_fix", "verify", "summarize"]
         assert _types(events)[-1] == "report_written"
 
     @pytest.mark.anyio
@@ -488,3 +499,128 @@ class TestRunAgentFailures:
         self, db_engine: Engine, tmp_settings: Settings
     ) -> None:
         await run_agent("does-not-exist", "frozen-specter", "default", tmp_settings)
+
+
+# ── A live fix, verified (P4-T03) ─────────────────────────────────────────────
+
+
+class TestLiveFixIsVerified:
+    """frozen-specter on the recorded cluster with DRY_RUN=false: the rules
+    restart it automatically (low risk, certain)."""
+
+    @pytest.fixture()
+    def live(self, tmp_settings: Settings) -> Settings:
+        return tmp_settings.model_copy(
+            update={
+                "dry_run": False,
+                "kubernetes_mode": "real",
+                "watched_namespaces": ["crypt"],
+                "verify_stable_seconds": 0,
+            }
+        )
+
+    @staticmethod
+    def _clients(settings: Settings, cluster: kf.RecordedCluster) -> Clients:
+        client = RealKubernetesClient(settings, core_api=cluster.core, apps_api=cluster.apps)
+        return Clients(kubernetes=client, metrics=FakeMetricsClient(settings))
+
+    @staticmethod
+    def _status_at_each_event(
+        monkeypatch: pytest.MonkeyPatch, engine: Engine
+    ) -> list[tuple[str, str]]:
+        seen: list[tuple[str, str]] = []
+        original = agent_module.broadcaster.broadcast
+
+        async def _record(event: AgentEvent) -> None:
+            seen.append((event.type, _load(engine, event.incident_id).status.value))
+            await original(event)
+
+        monkeypatch.setattr(agent_module.broadcaster, "broadcast", _record)
+        return seen
+
+    @pytest.mark.anyio
+    async def test_a_fix_that_works_is_resolved(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        live: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        cluster = kf.RecordedCluster(heals=True)
+        seen = self._status_at_each_event(monkeypatch, db_engine)
+
+        await run_agent(
+            incident_id, "frozen-specter", "crypt", live, clients=self._clients(live, cluster)
+        )
+
+        status_at = dict(seen)
+        assert status_at["fix_started"] == "fixing"
+        assert status_at["fix_applied"] == "fixing"
+        assert status_at["verification_started"] == "verifying"
+        assert status_at["verification_finished"] == "verifying"
+        assert status_at["report_written"] == "resolved"
+        types = [event_type for event_type, _ in seen]
+        assert types.index("fix_started") < types.index("fix_applied")
+        assert types.index("fix_applied") < types.index("verification_started")
+        assert types.index("verification_finished") < types.index("report_written")
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.resolved
+        assert len(cluster.apps.bodies()) == 1
+        (record,) = json.loads(inc.actions or "[]")
+        assert (record["name"], record["status"]) == ("restart_deployment", "applied")
+        verification = json.loads(inc.verification or "{}")
+        assert verification["outcome"] == "healthy"
+        assert verification["detail"].endswith("every pod running and ready")
+        assert inc.report is not None
+        assert "## Verification" in inc.report
+
+    @pytest.mark.anyio
+    async def test_a_fix_after_which_the_app_does_not_recover_goes_to_a_human(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        live: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        cluster = kf.RecordedCluster(heals=False)
+        clock = {"now": 0.0}
+
+        async def _pause(seconds: float) -> None:
+            clock["now"] += seconds
+
+        monkeypatch.setattr(verify_module, "_now", lambda: clock["now"])
+        monkeypatch.setattr(verify_module, "_pause", _pause)
+
+        await run_agent(
+            incident_id, "frozen-specter", "crypt", live, clients=self._clients(live, cluster)
+        )
+
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.escalated
+        verification = json.loads(inc.verification or "{}")
+        assert (verification["outcome"], verification["seconds"]) == ("not_recovered", 120.0)
+        assert inc.diagnosis is not None
+        reason = json.loads(inc.diagnosis)["escalation_reason"]
+        assert reason.startswith(
+            "The fix was applied, but the app did not recover within 120 seconds: "
+        )
+        assert "the rollout has not started yet" in reason
+
+    @pytest.mark.anyio
+    async def test_a_dry_run_is_neither_written_nor_verified(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
+
+        types = _types(published_events())
+        assert "fix_started" in types
+        assert "verification_started" not in types
+        assert "verification_finished" not in types
+        inc = _load(db_engine, incident_id)
+        assert inc.status is IncidentStatus.resolved
+        assert inc.verification is None

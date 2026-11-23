@@ -17,14 +17,19 @@ __all__ = ["NOT_A_DEPLOYMENT", "NO_SAFE_FIX", "summarize"]
 NOT_A_DEPLOYMENT = "The target is not a Deployment, and Argus only changes Deployments."
 
 
-_FIXED = frozenset({"dry_run", "applied"})
 _NOT_FIXED = frozenset({"refused", "uncertain"})
+
+
+def _recovered(state: AgentState) -> bool:
+    return (state.get("verification") or {}).get("outcome") == "healthy"
 
 
 def _final_status(state: AgentState) -> str:
     """Terminal status for the incident.
 
-    - the fix ran (``fix_outcome`` dry_run or applied)  → ``"resolved"``
+    - a dry run of the fix                              → ``"resolved"``
+    - the fix was applied and the app recovered         → ``"resolved"``
+    - the fix was applied and the app did not recover   → ``"escalated"``
     - it was refused against the live Deployment, or got no answer
                                                         → ``"escalated"``
     - the cluster rejected it                           → ``"failed"``
@@ -35,11 +40,14 @@ def _final_status(state: AgentState) -> str:
                                                         → ``"escalated"``
 
     An incident is never reported as resolved because of a fix unless that fix
-    actually ran.
+    actually ran, and, when it changed the cluster, the app was seen healthy
+    afterwards.
     """
     outcome = state.get("fix_outcome")
-    if outcome in _FIXED:
+    if outcome == "dry_run":
         return "resolved"
+    if outcome == "applied":
+        return "resolved" if _recovered(state) else "escalated"
     if outcome in _NOT_FIXED:
         return "escalated"
     if outcome == "failed":
@@ -58,8 +66,22 @@ def _last_message(state: AgentState) -> str:
     return str(records[-1].get("message") or "").strip() if records else ""
 
 
+def _not_recovered_reason(state: AgentState) -> str:
+    verification = state.get("verification")
+    if not verification:
+        return "The fix was applied, but it was not verified, so a human has to check the app."
+    reason = (
+        "The fix was applied, but the app did not recover within "
+        f"{float(verification.get('seconds', 0)):g} seconds"
+    )
+    detail = str(verification.get("detail") or "").strip()
+    return f"{reason}: {detail}" if detail else f"{reason}."
+
+
 def _escalation_reason(state: AgentState, diagnosis: dict[str, Any]) -> str:
     """Why Argus did not act: the most specific reason that is known."""
+    if state.get("fix_outcome") == "applied":
+        return _not_recovered_reason(state)
     if state.get("fix_outcome") in _NOT_FIXED and _last_message(state):
         return _last_message(state)
     if state.get("deployment_missing"):
@@ -123,6 +145,19 @@ def _outcome_lines(state: AgentState) -> list[str]:
             line += f"\n  - {change.get('field')}: {before} → {after}"
         lines.append(line)
     return lines
+
+
+def _verification_text(state: AgentState) -> str:
+    """The verification after an applied fix, as a report section (or nothing)."""
+    verification = state.get("verification")
+    if not verification:
+        return ""
+    seconds = float(verification.get("seconds", 0))
+    if verification.get("outcome") == "healthy":
+        headline = f"The app was seen healthy and stable {seconds:g} seconds after the fix."
+    else:
+        headline = f"The app had not recovered {seconds:g} seconds after the fix."
+    return f"\n## Verification\n\n{headline}\nLast look: {verification.get('detail', '')}\n"
 
 
 def _decision_text(state: AgentState, final_status: str) -> str:
@@ -194,6 +229,7 @@ async def summarize(state: AgentState) -> AgentState:
         + _bullets(_fix_lines(state, diagnosis), _no_fix_text(state))
         + "\n## Actions taken\n\n"
         + _bullets(_outcome_lines(state), "No actions were applied.")
+        + _verification_text(state)
         + "\n## Decision\n\n"
         + f"{_decision_text(state, final_status)}\n"
     )

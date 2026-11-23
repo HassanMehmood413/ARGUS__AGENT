@@ -133,13 +133,50 @@ class TestSummarize:
         assert "Why Argus did not act" not in result["report"]
 
     @pytest.mark.anyio
-    async def test_an_applied_fix_is_resolved_not_escalated(self) -> None:
+    async def test_an_applied_fix_that_worked_is_resolved_not_escalated(self) -> None:
         state = AgentState(
             fix_outcome="applied",
             action_results=[_record("applied", "Started a rolling restart of web in crypt.")],
+            verification=_verification("healthy"),
             diagnosis=_diagnosis(escalate=True),
         )
-        assert (await summarize(state))["final_status"] == "resolved"
+        result = await summarize(state)
+
+        assert result["final_status"] == "resolved"
+        assert "## Verification\n\nThe app was seen healthy and stable 25 seconds" in result[
+            "report"
+        ]
+
+    @pytest.mark.anyio
+    async def test_an_applied_fix_after_which_the_app_did_not_recover_is_escalated(
+        self,
+    ) -> None:
+        state = AgentState(
+            fix_outcome="applied",
+            action_results=[_record("applied", "Started a rolling restart of web in crypt.")],
+            verification=_verification("not_recovered"),
+            diagnosis=_diagnosis(),
+        )
+        result = await summarize(state)
+
+        assert result["final_status"] == "escalated"
+        assert result["escalation_reason"] == (
+            "The fix was applied, but the app did not recover within 25 seconds: "
+            "1 of 1 replicas updated, 0 ready"
+        )
+        assert "The app had not recovered 25 seconds after the fix." in result["report"]
+
+    @pytest.mark.anyio
+    async def test_an_applied_fix_is_never_resolved_without_a_verification(self) -> None:
+        state = AgentState(
+            fix_outcome="applied",
+            action_results=[_record("applied", "Started a rolling restart of web in crypt.")],
+            diagnosis=_diagnosis(),
+        )
+        result = await summarize(state)
+
+        assert result["final_status"] == "escalated"
+        assert "it was not verified" in result["escalation_reason"]
 
     @pytest.mark.anyio
     async def test_the_report_lists_each_change_field_by_field(self) -> None:
@@ -195,6 +232,12 @@ class TestSummarize:
         assert f"`failed`: {message}" in result["report"]
 
 
+def _verification(outcome: str) -> dict[str, Any]:
+    healthy = outcome == "healthy"
+    detail = "every pod running and ready" if healthy else "1 of 1 replicas updated, 0 ready"
+    return {"outcome": outcome, "seconds": 25.0, "detail": detail}
+
+
 def _record(status: str, message: str) -> dict[str, Any]:
     """An action record as apply_fix stores it (only what summarize reads)."""
     return {"name": "set_memory_limit", "status": status, "message": message}
@@ -213,6 +256,7 @@ _categories = st.sampled_from(
     reason=st.sampled_from(["", "  ", REASON]),
     decision=st.sampled_from([None, "approved", "rejected"]),
     outcome=st.sampled_from([None, "dry_run", "applied", "refused", "failed", "uncertain"]),
+    verified=st.sampled_from([None, "healthy", "not_recovered"]),
     deployment_missing=st.booleans(),
 )
 @pytest.mark.anyio
@@ -222,10 +266,12 @@ async def test_the_final_status_follows_what_argus_did(
     reason: str,
     decision: str | None,
     outcome: str | None,
+    verified: str | None,
     deployment_missing: bool,
 ) -> None:
-    """Resolved when the fix ran (or nothing needed one); escalated when Argus
-    could not act, with a reason; failed only when the cluster rejected the
+    """Resolved when a dry run ran, when an applied fix was seen to work, or
+    when nothing needed one; escalated when Argus could not act or the app did
+    not recover, with a reason; failed only when the cluster rejected the
     write; rejected when a human said no."""
     state = AgentState(
         diagnosis=_diagnosis(category=category, escalate=escalate, escalation_reason=reason),
@@ -235,10 +281,12 @@ async def test_the_final_status_follows_what_argus_did(
     if outcome is not None:
         state["fix_outcome"] = outcome
         state["action_results"] = [_record(outcome, f"What the {outcome} write said.")]
+    if verified is not None:
+        state["verification"] = _verification(verified)
     result = await summarize(state)
 
-    fixed = outcome in {"dry_run", "applied"}
-    stopped = outcome in {"refused", "uncertain"}
+    fixed = outcome == "dry_run" or (outcome == "applied" and verified == "healthy")
+    stopped = outcome in {"refused", "uncertain"} or (outcome == "applied" and not fixed)
     nothing_done = outcome is None and decision != "rejected"
     healthy = category == "healthy" and not escalate
     expected_escalated = stopped or (nothing_done and not healthy)
@@ -246,8 +294,10 @@ async def test_the_final_status_follows_what_argus_did(
     assert (result["final_status"] == "failed") == (outcome == "failed")
     if fixed:
         assert result["final_status"] == "resolved"
-    if stopped:
+    if outcome in {"refused", "uncertain"}:
         assert result["escalation_reason"] == f"What the {outcome} write said."
+    if outcome == "applied" and not fixed:
+        assert result["escalation_reason"].startswith("The fix was applied, but")
     if expected_escalated:
         assert result["escalation_reason"].strip()
         assert f"## Why Argus did not act\n\n{result['escalation_reason']}" in result["report"]

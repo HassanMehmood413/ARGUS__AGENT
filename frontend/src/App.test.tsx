@@ -426,6 +426,84 @@ describe("incident case file", () => {
     expect(await screen.findByText("— The fix stopped: Outcome unknown")).toBeVisible();
   });
 
+  it("shows the verification and the steps of a live fix", async () => {
+    const record = makeActionRecord();
+    const incident = makeIncident({
+      status: "resolved",
+      actions: [record],
+      verification: {
+        outcome: "healthy",
+        seconds: 25,
+        detail: "1 of 1 replicas updated, 1 ready, 1 available; every pod running and ready",
+      },
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "fix_started", payload: { actions: ["set_memory_limit"] } }),
+      makeEvent({ id: 2, type: "verification_started", payload: { timeout_seconds: 120 } }),
+      makeEvent({
+        id: 3,
+        type: "verification_finished",
+        payload: { outcome: "healthy", seconds: 25, detail: "ok" },
+      }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const heading = await screen.findByRole("heading", { name: "Verification" });
+    expect(heading.parentElement).toHaveTextContent(
+      "The app recovered: healthy and stable 25 s after the fix.",
+    );
+    expect(heading.parentElement).toHaveTextContent("Last look: 1 of 1 replicas updated");
+    expect(await screen.findByText("— Applying the fix: set_memory_limit")).toBeVisible();
+    expect(screen.getByText("— Watching the app recover (up to 120 s)")).toBeVisible();
+    expect(screen.getByText("— The app is healthy again (checked for 25 s)")).toBeVisible();
+  });
+
+  it("says when the app did not recover after the fix", async () => {
+    const incident = makeIncident({
+      status: "escalated",
+      actions: [makeActionRecord()],
+      verification: { outcome: "not_recovered", seconds: 120, detail: "0 ready" },
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({
+        id: 1,
+        type: "verification_finished",
+        payload: { outcome: "not_recovered", seconds: 120, detail: "0 ready" },
+      }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const heading = await screen.findByRole("heading", { name: "Verification" });
+    expect(heading.parentElement).toHaveTextContent(
+      "The app did not recover within 120 s of the fix.",
+    );
+    const why = screen.getByRole("heading", { name: "Why Argus did not act" });
+    expect(why.parentElement).toHaveTextContent("Argus changed the Deployment");
+    expect(await screen.findByText("— The app did not recover within 120 s")).toBeVisible();
+  });
+
+  it.each([
+    ["fixing", "Applying the fix"],
+    ["verifying", "Checking the fix"],
+  ] as const)("shows an incident that is %s as still open", async (status, label) => {
+    const incident = makeIncident({ status });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+
+    expect(screen.getAllByText(label)[0]).toBeVisible();
+    expect(screen.queryByText(/Handled in/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /review fix/i })).toBeNull();
+  });
+
   it("does not show what Argus changed before a fix ran", async () => {
     const incident = makeIncident();
     serverHas(incident);

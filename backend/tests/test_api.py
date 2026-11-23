@@ -126,10 +126,11 @@ class TestListIncidents:
         assert set(item.keys()) == {
             "id", "podName", "namespace", "deploymentName", "source", "status", "severity",
             "proposedAction", "risk", "confidence", "decision", "decisionReason", "report",
-            "evidence", "diagnosis", "actions", "createdAt", "updatedAt",
+            "evidence", "diagnosis", "actions", "verification", "createdAt", "updatedAt",
         }
         assert item["id"] == inc.id
         assert item["actions"] == []
+        assert item["verification"] is None
         assert item["status"] == "pending"
         assert item["severity"] == "medium"
         assert item["source"] == "alertmanager"
@@ -682,8 +683,10 @@ class TestIncidentEvents:
             "analysis_complete",
             "node_entered",
             "fix_proposed",
+            "fix_started",
             "node_entered",
             "fix_applied",
+            "node_entered",
             "node_entered",
             "report_written",
         ]

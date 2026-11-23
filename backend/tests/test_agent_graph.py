@@ -573,6 +573,7 @@ class TestLowRiskPath:
             "analyze",
             "propose_fix",
             "apply_fix",
+            "verify",
             "summarize",
         ]
         assert snapshot.next == ()
@@ -757,7 +758,7 @@ class TestApprovalPath:
             visited = await _run(graph, None, config)
             snapshot = await graph.aget_state(config)
 
-        assert visited == ["await_approval", "apply_fix", "summarize"]
+        assert visited == ["await_approval", "apply_fix", "verify", "summarize"]
         assert snapshot.next == ()
         final = snapshot.values
         assert final["final_status"] == "resolved"
@@ -815,7 +816,7 @@ class TestApprovalPath:
             final = (await graph_v2.aget_state(config)).values
 
         # Evidence was not collected again: the run continued, it did not restart.
-        assert visited == ["await_approval", "apply_fix", "summarize"]
+        assert visited == ["await_approval", "apply_fix", "verify", "summarize"]
         assert final["final_status"] == "resolved"
         assert final["report"]
 

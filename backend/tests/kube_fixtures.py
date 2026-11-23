@@ -10,7 +10,9 @@ every call, so no test opens a network connection.
 does: a strategic merge patch (lists of named items merged by name), a JSON
 patch, or a merge patch, chosen by the content type, and with the content type
 the official client sends when none is given.  A patch that changes the spec
-raises the generation; the status is left as it was.
+raises the generation; the status is left as it was.  ``RecordedCluster``
+puts both together and can make a Deployment recover after a patch, the way
+a fixed app does: rolled out, its new pods running and ready.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 import copy
 import json
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -597,6 +600,8 @@ class FakeAppsApi:
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         self.failing_calls: dict[str, BaseException] = {}
         self.delay = 0.0
+        self.after_patch: Callable[[Any], None] | None = None
+        """Called with the patched Deployment, before the patch answers."""
 
     def _record(self, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
         self.calls.append((name, args, kwargs))
@@ -655,6 +660,8 @@ class FakeAppsApi:
             metadata["generation"] = int(metadata.get("generation") or 0) + 1
         result = k8s.V1Deployment.from_dict(patched)
         self.deployments[index] = result
+        if self.after_patch is not None:
+            self.after_patch(result)
         return result
 
     def deployment_named(self, name: str, namespace: str = NAMESPACE) -> Any:
@@ -671,3 +678,68 @@ class FakeAppsApi:
     def bodies(self, name: str = "patch_namespaced_deployment") -> list[Any]:
         """The bodies of the recorded calls to *name* (the third argument)."""
         return [args[2] for call, args, _ in self.calls if call == name]
+
+
+class RecordedCluster:
+    """The recorded core and apps APIs together.
+
+    With ``heals`` set, a Deployment recovers as soon as it is patched: the
+    controller has acted on the new generation, a ReplicaSet with the next
+    revision runs the patched template, and its pods (as many as desired)
+    are running and ready; the pods of the earlier revisions are gone.  The
+    patch itself still answers with the status of before, as the API server
+    does.  Leave it unset for an app that does not recover.
+    """
+
+    def __init__(self, heals: bool = True) -> None:
+        self.core = FakeCoreApi()
+        self.apps = FakeAppsApi()
+        self.heals = heals
+        self.apps.after_patch = self._recover
+
+    def _recover(self, patched: Any) -> None:
+        if not self.heals:
+            return
+        name = patched.metadata.name
+        namespace = patched.metadata.namespace
+        desired = int(patched.spec.replicas or 0)
+        owned = [
+            rs
+            for rs in self.apps.replica_sets
+            if any(o.name == name for o in rs.metadata.owner_references or [])
+        ]
+        revision = max((int(rs.metadata.annotations[REVISION]) for rs in owned), default=0) + 1
+        rs_name = f"{name}-healed{revision}"
+        image = patched.spec.template.spec.containers[0].image
+        self.apps.replica_sets.append(
+            replica_set(
+                rs_name,
+                name,
+                revision=revision,
+                image=image,
+                replicas=desired,
+                ready=desired,
+                namespace=namespace,
+            )
+        )
+        self.core.pods = [p for p in self.core.pods if p.metadata.labels.get("app") != name] + [
+            pod(
+                f"{rs_name}-pod{i}",
+                name,
+                statuses=[container_status(running(), ready=True, image=image)],
+                containers=list(patched.spec.template.spec.containers),
+                owner_name=rs_name,
+                namespace=namespace,
+            )
+            for i in range(desired)
+        ]
+        healed = self.apps.deployment_named(name, namespace)
+        annotations = healed.metadata.annotations or {}
+        healed.metadata.annotations = {**annotations, REVISION: str(revision)}
+        healed.status = k8s.V1DeploymentStatus(
+            observed_generation=healed.metadata.generation,
+            replicas=desired,
+            updated_replicas=desired,
+            ready_replicas=desired,
+            available_replicas=desired,
+        )

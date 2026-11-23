@@ -237,6 +237,24 @@ class TestRestartRecovery:
         assert "A fix had been approved, but no change had been made yet." in report
         assert "may or may not" not in report
 
+    @pytest.mark.parametrize("status", [IncidentStatus.fixing, IncidentStatus.verifying])
+    def test_an_incident_in_the_middle_of_a_fix_is_closed(
+        self, db_engine: Engine, db_session: Session, status: IncidentStatus
+    ) -> None:
+        incident_id = _add(db_session, status=status, decision="approved")
+        target = {"deployment_name": "memory-zombie", "namespace": "crypt"}
+        applied = claim_intent(incident_id, "set_memory_limit", target)
+        complete_intent(applied.intent_id, _record("applied", "Raised the memory limit."))
+
+        assert recover_interrupted_incidents() == [incident_id]
+
+        inc = _get(db_engine, incident_id)
+        assert inc.status is IncidentStatus.failed
+        assert inc.report is not None
+        assert "Applied before the restart: Raised the memory limit." in inc.report
+        unfinished = "The verification of the fix did not finish."
+        assert (unfinished in inc.report) == (status is IncidentStatus.verifying)
+
     def test_the_note_names_what_the_fix_had_done(
         self, db_engine: Engine, db_session: Session
     ) -> None:

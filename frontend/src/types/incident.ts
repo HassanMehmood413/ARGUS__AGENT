@@ -11,6 +11,10 @@ export type IncidentStatus =
   | "pending"
   | "investigating"
   | "awaiting_approval"
+  /** The fix is being applied. */
+  | "fixing"
+  /** The fix was applied; Argus is watching the app recover. */
+  | "verifying"
   | "resolved"
   | "rejected"
   /** Argus did not act: no safe fix is known. A human has to look at it. */
@@ -179,6 +183,14 @@ export interface ActionRecord {
   finishedAt: string;
 }
 
+/** What Argus saw while it watched the app after an applied fix. */
+export interface Verification {
+  outcome: "healthy" | "not_recovered";
+  seconds: number;
+  /** What the last look saw, in words. */
+  detail: string;
+}
+
 export interface Incident {
   id: string;
   podName: string;
@@ -197,6 +209,7 @@ export interface Incident {
   diagnosis: Diagnosis | null;
   /** What the fix did, one record per action. Empty until a fix ran. */
   actions: ActionRecord[];
+  verification: Verification | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -207,7 +220,10 @@ export type AgentEventType =
   | "analysis_complete"
   | "fix_proposed"
   | "awaiting_approval"
+  | "fix_started"
   | "fix_applied"
+  | "verification_started"
+  | "verification_finished"
   | "escalated"
   | "report_written"
   | "error";

@@ -327,6 +327,42 @@ class TestFixBounds:
         assert Settings(min_replicas=3, max_replicas=3).max_replicas == 3
 
 
+class TestVerification:
+    """VERIFY_TIMEOUT_SECONDS, VERIFY_STABLE_SECONDS: the watch after a fix (Phase 4)."""
+
+    def test_defaults(self) -> None:
+        s = Settings()
+        assert (s.verify_timeout_seconds, s.verify_stable_seconds) == (120, 20)
+
+    def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("VERIFY_TIMEOUT_SECONDS", "300")
+        monkeypatch.setenv("VERIFY_STABLE_SECONDS", "0")
+        s = Settings()
+        assert (s.verify_timeout_seconds, s.verify_stable_seconds) == (300, 0)
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"verify_timeout_seconds": 29},
+            {"verify_timeout_seconds": 601},
+            {"verify_stable_seconds": -1},
+            {"verify_stable_seconds": 121},
+        ],
+    )
+    def test_out_of_range_is_rejected(self, values: dict[str, int]) -> None:
+        with pytest.raises(ValueError):
+            Settings(**values)
+
+    @pytest.mark.parametrize("stable", [60, 61, 120])
+    def test_the_window_must_be_shorter_than_the_timeout(self, stable: int) -> None:
+        with pytest.raises(ValueError, match="verify_stable_seconds"):
+            Settings(verify_timeout_seconds=60, verify_stable_seconds=stable)
+
+    def test_a_window_just_below_the_timeout_is_allowed(self) -> None:
+        settings = Settings(verify_timeout_seconds=60, verify_stable_seconds=59)
+        assert settings.verify_stable_seconds == 59
+
+
 class TestCsvParsing:
     def test_watched_namespaces_csv(self) -> None:
         s = Settings(watched_namespaces="default,prod,staging")  # type: ignore[arg-type]

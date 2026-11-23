@@ -134,6 +134,17 @@ class Settings(BaseSettings):
     max_replicas: int = Field(default=DEFAULT_MAX_REPLICAS, ge=1, le=50)
     """Most replicas a scaling fix may set.  One fix also at most doubles them."""
 
+    # ── Verification ──────────────────────────────────────────────────────────
+    # After an applied fix Argus watches the app (app.agents.nodes.verify).
+
+    verify_timeout_seconds: int = Field(default=120, ge=30, le=600)
+    """How long Argus watches the app after a fix before it hands the incident
+    to a human."""
+
+    verify_stable_seconds: int = Field(default=20, ge=0, le=120)
+    """How long the app must stay healthy, without a restart, to count as
+    recovered.  Below VERIFY_TIMEOUT_SECONDS."""
+
     # ── Integrations ──────────────────────────────────────────────────────────
 
     kubernetes_mode: str = "fake"
@@ -317,6 +328,15 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"min_replicas ({self.min_replicas}) must not be above "
                 f"max_replicas ({self.max_replicas})"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _stability_window_inside_the_timeout(self) -> Self:
+        if self.verify_stable_seconds >= self.verify_timeout_seconds:
+            raise ValueError(
+                f"verify_stable_seconds ({self.verify_stable_seconds}) must be below "
+                f"verify_timeout_seconds ({self.verify_timeout_seconds})"
             )
         return self
 

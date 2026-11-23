@@ -108,6 +108,10 @@ class AgentState(TypedDict, total=False):
     'uncertain'.  Absent when no fix ran.  ``summarize`` derives the final
     status from it."""
 
+    verification: dict[str, Any]
+    """``app.agents.nodes.verify.Verification`` as plain data, set by ``verify``
+    after an applied fix: 'healthy' or 'not_recovered', how long, what it saw."""
+
     report: str
     """Markdown incident report written by the summarize node."""
 
