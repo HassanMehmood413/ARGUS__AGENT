@@ -64,7 +64,7 @@ from app.config import Settings
 from app.db.models import Severity
 from app.integrations.clients import build_clients
 from app.integrations.kubernetes import NamespaceNotWatchedError
-from app.integrations.llm import LLMProvider
+from app.integrations.llm import LLMCall, LLMProvider
 
 Graph = CompiledStateGraph[Any, Any, Any, Any]
 
@@ -818,7 +818,12 @@ class TestApprovalPath:
         class _UnsureLLM(LLMProvider):
             """Agrees with the rules, but is not sure."""
 
-            async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+            async def diagnose(
+                self,
+                context: IncidentContext,
+                hint: Diagnosis,
+                calls: list[LLMCall] | None = None,
+            ) -> Diagnosis:
                 return hint.model_copy(update={"confidence": 0.4, "source": "llm"})
 
         clients = dataclasses.replace(build_clients(tmp_settings), llm=_UnsureLLM())

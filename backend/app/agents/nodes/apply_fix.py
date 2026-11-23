@@ -35,8 +35,9 @@ async def apply_fix(
 
     proposed_actions = state.get("proposed_actions", [])
     approved_by_human = state.get("decision") == "approved"
+    source = (state.get("diagnosis") or {}).get("source")
     if not approved_by_human and not may_auto_apply(
-        proposed_actions, state.get("confidence", 0.0), settings
+        proposed_actions, state.get("confidence", 0.0), settings, source
     ):
         raise ApprovalRequiredError([action["name"] for action in proposed_actions])
 

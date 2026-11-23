@@ -24,9 +24,12 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from pydantic import ValidationError
@@ -57,6 +60,34 @@ LLM_FAILURE_KINDS = frozenset(
 )
 
 
+RETRYABLE_KINDS = frozenset({"timeout", "connection", "rate_limit", "server_error"})
+"""Failures that may pass by themselves.  Everything else would fail the same
+way again (a bad key, a refused or invalid answer), so it is not retried."""
+
+MAX_ATTEMPTS = 2
+"""One call and at most one retry, within MAX_LLM_CALLS_PER_INCIDENT."""
+
+
+@dataclass(frozen=True)
+class LLMCall:
+    """One call to the LLM, as the incident's timeline records it.
+
+    No prompt and no response text: only what it cost and how it ended.
+    """
+
+    model: str
+    prompt_version: str
+    attempt: int
+    duration_ms: int
+    input_tokens: int | None
+    output_tokens: int | None
+    outcome: str
+    """``ok``, or the kind of failure (see ``LLM_FAILURE_KINDS``)."""
+
+    def as_event(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 class LLMUnavailableError(Exception):
     """An LLM call that gave no usable diagnosis.
 
@@ -80,13 +111,17 @@ class LLMProvider(ABC):
     """The model that answers; ``rules`` for FakeLLM."""
 
     @abstractmethod
-    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+    async def diagnose(
+        self, context: IncidentContext, hint: Diagnosis, calls: list[LLMCall] | None = None
+    ) -> Diagnosis:
         """Diagnose the incident in *context*.
 
         *hint* is the diagnosis of the pattern rules: a head start, which the
         provider may overrule.  Returns a complete Diagnosis or raises
         ``LLMUnavailableError``; never a partly valid answer.  The guardrails
         run on the result in any case.
+
+        Every call made to a model is appended to *calls*, failed ones too.
         """
 
 
@@ -100,7 +135,9 @@ class FakeLLM(LLMProvider):
 
     model = "rules"
 
-    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+    async def diagnose(
+        self, context: IncidentContext, hint: Diagnosis, calls: list[LLMCall] | None = None
+    ) -> Diagnosis:
         logger.debug("FakeLLM.diagnose for deployment=%s", context.deployment_name)
         return hint.model_copy(update={"source": "rules", "model": None, "prompt_version": None})
 
@@ -181,8 +218,15 @@ class OpenAIProvider(LLMProvider):
     Raises ValueError at construction time if OPENAI_API_KEY is not set or does
     not belong to the endpoint, so misconfiguration never reaches the network.
 
+    Each diagnosis makes at most ``min(2, MAX_LLM_CALLS_PER_INCIDENT)``
+    calls: a call that timed out, could not connect, was rate-limited or met a
+    server error is retried once, after ``retry_delay_seconds``.  Nothing else
+    is retried.
+
     *http_client* replaces the network in tests.
     """
+
+    retry_delay_seconds = 1.0
 
     def __init__(self, settings: Settings, http_client: httpx2.AsyncClient | None = None) -> None:
         validate_llm_settings(settings)
@@ -207,6 +251,7 @@ class OpenAIProvider(LLMProvider):
         self.model = settings.openai_model
         self._timeout = float(settings.llm_timeout_seconds)
         self._max_output_tokens = settings.llm_max_output_tokens
+        self._max_attempts = min(MAX_ATTEMPTS, settings.max_llm_calls_per_incident)
         # Only the host: a URL can carry credentials.
         logger.info(
             "OpenAIProvider initialised with model=%s endpoint=%s",
@@ -214,12 +259,46 @@ class OpenAIProvider(LLMProvider):
             _endpoint_host(base_url),
         )
 
-    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+    async def diagnose(
+        self, context: IncidentContext, hint: Diagnosis, calls: list[LLMCall] | None = None
+    ) -> Diagnosis:
         prompt = render_prompt(context, hint, new_marker())
-        answer = await self._ask(prompt)
-        return from_llm(answer, self.model, prompt.version)
+        record = calls if calls is not None else []
+        for attempt in range(1, self._max_attempts + 1):
+            started = time.perf_counter()
+            try:
+                answer, tokens = await self._ask(prompt)
+            except LLMUnavailableError as exc:
+                record.append(self._call(prompt, attempt, started, (None, None), exc.kind))
+                if exc.kind in RETRYABLE_KINDS and attempt < self._max_attempts:
+                    await asyncio.sleep(self.retry_delay_seconds)
+                    continue
+                raise
+            record.append(self._call(prompt, attempt, started, tokens, "ok"))
+            return from_llm(answer, self.model, prompt.version)
+        raise LLMUnavailableError("budget")  # pragma: no cover - the loop always returns
 
-    async def _ask(self, prompt: RenderedPrompt) -> LLMDiagnosis:
+    def _call(
+        self,
+        prompt: RenderedPrompt,
+        attempt: int,
+        started: float,
+        tokens: tuple[int | None, int | None],
+        outcome: str,
+    ) -> LLMCall:
+        return LLMCall(
+            model=self.model,
+            prompt_version=prompt.version,
+            attempt=attempt,
+            duration_ms=round((time.perf_counter() - started) * 1000),
+            input_tokens=tokens[0],
+            output_tokens=tokens[1],
+            outcome=outcome,
+        )
+
+    async def _ask(
+        self, prompt: RenderedPrompt
+    ) -> tuple[LLMDiagnosis, tuple[int | None, int | None]]:
         """One call.  Every failure becomes an ``LLMUnavailableError``.
 
         ``from None`` everywhere: the original exception, whose text can quote
@@ -267,7 +346,9 @@ class OpenAIProvider(LLMProvider):
             raise _failed("truncated")
         if choice.message.parsed is None:
             raise _failed("invalid_output")
-        return choice.message.parsed
+        usage = completion.usage
+        tokens = (usage.prompt_tokens, usage.completion_tokens) if usage else (None, None)
+        return choice.message.parsed, tokens
 
 
 def _failed(kind: str, status: int | None = None) -> LLMUnavailableError:

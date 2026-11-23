@@ -247,6 +247,16 @@ class TestLLMCallLimits:
     def test_defaults(self) -> None:
         s = Settings()
         assert (s.llm_timeout_seconds, s.llm_max_output_tokens) == (30, 1200)
+        assert s.max_llm_calls_per_incident == 2
+
+    @pytest.mark.parametrize("value", [0, 6, -1])
+    def test_call_budget_out_of_range_is_rejected(self, value: int) -> None:
+        with pytest.raises(ValueError):
+            Settings(max_llm_calls_per_incident=value)
+
+    def test_call_budget_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("MAX_LLM_CALLS_PER_INCIDENT", "1")
+        assert Settings().max_llm_calls_per_incident == 1
 
     def test_from_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "45")

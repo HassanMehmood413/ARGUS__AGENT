@@ -295,12 +295,19 @@ def may_auto_apply(
     proposed_actions: Sequence[Mapping[str, Any]],
     confidence: float,
     settings: Settings,
+    source: str | None = None,
 ) -> bool:
     """Return True only when EVERY proposed action may run without a human.
 
-    False when the list is empty, when any action is not allowlisted, or when
-    any action's effective risk fails ``should_auto_approve``.
+    False when the diagnosis is a fallback (the LLM failed and the built-in
+    rules stood in: a human approves, whatever CONFIDENCE_THRESHOLD is), when
+    the list is empty, when any action is not allowlisted, or when any
+    action's effective risk fails ``should_auto_approve``.
+
+    The severity of the incident is not an argument: it never changes the route.
     """
+    if source == "fallback":
+        return False
     if not proposed_actions:
         return False
     for action in proposed_actions:

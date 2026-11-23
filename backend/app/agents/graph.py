@@ -26,6 +26,8 @@ Every path ends at ``summarize``.
 Routing rule (single source of truth: ``app.actions.registry.may_auto_apply``)
 ----------------------------------------------------------------------------
 Auto-approve iff:
+  - the diagnosis is not a fallback (the LLM failed; the rules stood in)
+  AND
   - state["confidence"] >= settings.CONFIDENCE_THRESHOLD
   AND
   - EVERY action in state["proposed_actions"] is allowlisted and its risk —
@@ -116,7 +118,8 @@ def route_after_propose(state: AgentState, settings: Settings) -> str:
         logger.info("route_after_propose: no fix proposed -> summarize")
         return "summarize"
 
-    route = "apply_fix" if may_auto_apply(actions, confidence, settings) else APPROVAL_NODE
+    source = (state.get("diagnosis") or {}).get("source")
+    route = "apply_fix" if may_auto_apply(actions, confidence, settings, source) else APPROVAL_NODE
     logger.info(
         # Log text is kept ASCII: a Windows console cannot encode an arrow.
         "route_after_propose: confidence=%.2f actions=%s -> %s",
@@ -199,9 +202,7 @@ def build_graph(
     builder.add_node("analyze", partial(analyze, settings=settings, clients=resolved_clients))
     builder.add_node("propose_fix", propose_fix)
     builder.add_node(APPROVAL_NODE, await_approval)
-    builder.add_node(
-        "apply_fix", partial(apply_fix, settings=settings, clients=resolved_clients)
-    )
+    builder.add_node("apply_fix", partial(apply_fix, settings=settings, clients=resolved_clients))
     builder.add_node("summarize", summarize)
 
     builder.set_entry_point("collect_evidence")

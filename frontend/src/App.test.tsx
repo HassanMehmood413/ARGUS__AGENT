@@ -213,7 +213,12 @@ describe("incident case file", () => {
         type: "analysis_complete",
         payload: { root_cause: "memory limit exceeded" },
       }),
-      makeEvent({ id: 3, type: "report_written", payload: { status: "resolved" } }),
+      makeEvent({
+        id: 3,
+        type: "llm_called",
+        payload: { attempt: 1, model: "openai/gpt-4o-mini", outcome: "timeout", duration_ms: 30000 },
+      }),
+      makeEvent({ id: 4, type: "report_written", payload: { status: "resolved" } }),
     ]);
 
     await renderApp("/incidents/inc-1");
@@ -226,6 +231,9 @@ describe("incident case file", () => {
     expect(await screen.findByText(/Investigation started/)).toBeVisible();
     expect(screen.getByText(/Diagnosis: memory limit exceeded/)).toBeVisible();
     expect(screen.getByText(/Report written \(status: resolved\)/)).toBeVisible();
+    expect(
+      screen.getByText(/LLM call 1 to openai\/gpt-4o-mini: failed \(timeout\) in 30000 ms/),
+    ).toBeVisible();
     expect(screen.getByText(/Final status: resolved/)).toBeVisible();
     expect(screen.getByText(/Handled in 4\.0 s/)).toBeVisible();
   });

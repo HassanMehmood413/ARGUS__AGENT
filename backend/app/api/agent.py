@@ -6,6 +6,8 @@ webhook; ``resume_agent`` is started by the ``/decision`` endpoint.
 Event types emitted
 -------------------
 node_entered        — a graph node finished its work (payload: ``{"node": name}``)
+llm_called          — one call to the LLM: model, prompt version, attempt,
+                      duration, tokens, outcome (never prompt or answer text)
 analysis_complete   — the analyze node finished
 fix_proposed        — the propose_fix node chose actions
 awaiting_approval   — the graph paused before await_approval; a human must decide
@@ -317,6 +319,7 @@ async def _on_node_finished(
     """Persist what a node produced, then broadcast the matching events."""
     fields: dict[str, Any] = {}
     typed_event: tuple[str, dict[str, Any]] | None = None
+    llm_calls: list[dict[str, Any]] = []
 
     if node_name == "collect_evidence":
         evidence = node_output.get("evidence")
@@ -327,6 +330,7 @@ async def _on_node_finished(
 
     elif node_name == "analyze":
         diagnosis = node_output.get("diagnosis") or {}
+        llm_calls = list(node_output.get("llm_calls") or [])
         fields = {
             "confidence": node_output.get("confidence"),
             "diagnosis": json.dumps(diagnosis) if diagnosis else None,
@@ -378,6 +382,8 @@ async def _on_node_finished(
     if fields:
         await _update_incident(incident_id, **fields)
     await _publish("node_entered", incident_id, {"node": node_name})
+    for call in llm_calls:
+        await _publish("llm_called", incident_id, call)
     if node_name == "summarize" and node_output.get("final_status") == "escalated":
         await _publish(
             "escalated", incident_id, {"reason": str(node_output.get("escalation_reason", ""))}

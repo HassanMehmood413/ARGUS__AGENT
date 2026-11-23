@@ -29,6 +29,12 @@ function describeEvent(event: IncidentEvent): string {
       return payload.node === "start"
         ? "Investigation started"
         : `Step finished: ${String(payload.node ?? "unknown")}`;
+    case "llm_called":
+      return (
+        `LLM call ${String(payload.attempt ?? "?")} to ${String(payload.model ?? "the model")}: ` +
+        `${payload.outcome === "ok" ? "answered" : `failed (${String(payload.outcome)})`} ` +
+        `in ${String(payload.duration_ms ?? "?")} ms`
+      );
     case "analysis_complete":
       return `Diagnosis: ${String(payload.root_cause ?? "analysis complete")}`;
     case "fix_proposed":

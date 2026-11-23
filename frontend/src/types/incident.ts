@@ -163,6 +163,7 @@ export interface Incident {
 
 export type AgentEventType =
   | "node_entered"
+  | "llm_called"
   | "analysis_complete"
   | "fix_proposed"
   | "awaiting_approval"

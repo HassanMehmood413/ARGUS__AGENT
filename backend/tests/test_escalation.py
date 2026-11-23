@@ -29,7 +29,7 @@ from app.agents.diagnosis import Diagnosis, IncidentContext
 from app.agents.nodes.summarize import NO_SAFE_FIX, NOT_A_DEPLOYMENT, summarize
 from app.agents.state import AgentState
 from app.api.stream import AgentEvent
-from app.integrations.llm import LLMProvider
+from app.integrations.llm import LLMCall, LLMProvider
 
 REASON = "crash-wraith exits by itself with code 1; a restart cannot help."
 
@@ -185,12 +185,22 @@ async def test_escalated_exactly_when_argus_did_nothing_and_nothing_is_healthy(
 class _EscalatingLLM(LLMProvider):
     """Diagnoses every incident as one Argus must not touch."""
 
-    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+    async def diagnose(
+        self,
+        context: IncidentContext,
+        hint: Diagnosis,
+        calls: list[LLMCall] | None = None,
+    ) -> Diagnosis:
         return Diagnosis.model_validate(_diagnosis(escalate=True, escalation_reason=REASON))
 
 
 class _BrokenLLM(LLMProvider):
-    async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+    async def diagnose(
+        self,
+        context: IncidentContext,
+        hint: Diagnosis,
+        calls: list[LLMCall] | None = None,
+    ) -> Diagnosis:
         raise RuntimeError("the provider broke")
 
 
@@ -297,7 +307,12 @@ class TestThroughTheApplication:
         )
 
         class _WrongLLM(LLMProvider):
-            async def diagnose(self, context: IncidentContext, hint: Diagnosis) -> Diagnosis:
+            async def diagnose(
+                self,
+                context: IncidentContext,
+                hint: Diagnosis,
+                calls: list[LLMCall] | None = None,
+            ) -> Diagnosis:
                 return wrong
 
         use_llm(_WrongLLM())

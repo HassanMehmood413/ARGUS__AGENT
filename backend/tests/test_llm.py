@@ -42,6 +42,7 @@ from app.agents.prompt import DATA_OPEN, PROMPT_VERSION
 from app.config import Settings
 from app.integrations.llm import (
     LLM_FAILURE_KINDS,
+    RETRYABLE_KINDS,
     FakeLLM,
     LLMProvider,
     LLMUnavailableError,
@@ -159,7 +160,9 @@ def _answering(body: dict[str, Any], status: int = 200) -> tuple[Handler, list[h
 
 def _provider(handler: Handler, **overrides: Any) -> OpenAIProvider:
     http_client = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
-    return OpenAIProvider(_openai_settings(**overrides), http_client=http_client)
+    provider = OpenAIProvider(_openai_settings(**overrides), http_client=http_client)
+    provider.retry_delay_seconds = 0.0
+    return provider
 
 
 async def _diagnose(provider: OpenAIProvider) -> Any:
@@ -368,7 +371,9 @@ class TestFailures:
             await _diagnose(_provider(handler))
 
         assert (raised.value.kind, raised.value.status) == (kind, status)
-        assert len(requests) == 1, "the SDK must not retry by itself"
+        # One retry for a failure that may pass, none for one that cannot;
+        # the SDK itself never retries.
+        assert len(requests) == (2 if kind in RETRYABLE_KINDS else 1)
         # The provider's text can quote the key: it goes nowhere.
         assert "Incorrect API key" not in str(raised.value)
         assert "Incorrect API key" not in caplog.text
@@ -396,7 +401,7 @@ class TestFailures:
             await _diagnose(_provider(handler))
         assert raised.value.kind == kind
         assert raised.value.status is None
-        assert calls == 1
+        assert calls == 2  # retried once
 
     @pytest.mark.anyio
     @pytest.mark.parametrize(

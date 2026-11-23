@@ -83,6 +83,10 @@ class AgentState(TypedDict, total=False):
     """``app.agents.diagnosis.Diagnosis`` as plain data.  A suggestion only:
     ``propose_fix`` decides which of its actions may be proposed."""
 
+    llm_calls: list[dict[str, Any]]
+    """One entry per call to the LLM (``LLMCall.as_event``), for the
+    ``llm_called`` events.  Empty when the built-in rules diagnosed."""
+
     # ── Fix proposed by propose_fix ───────────────────────────────────────────
     proposed_actions: list[ProposedAction]
     """Ordered list of remediation actions.  Routing checks all entries."""

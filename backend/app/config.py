@@ -101,6 +101,10 @@ class Settings(BaseSettings):
     """Most tokens the LLM may write in one answer: enough for a structured
     diagnosis, small enough to bound the cost of a call."""
 
+    max_llm_calls_per_incident: int = Field(default=2, ge=1, le=5)
+    """Most LLM calls for one incident, retries included.  Argus retries a
+    failed call at most once, so 2 means one call and one retry."""
+
     # ── Agent routing ─────────────────────────────────────────────────────────
 
     confidence_threshold: float = 0.8
