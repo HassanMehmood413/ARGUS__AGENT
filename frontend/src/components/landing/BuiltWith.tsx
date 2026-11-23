@@ -2,23 +2,20 @@ import { Marquee } from "@/components/magicui/marquee";
 
 import { BUILT_WITH } from "./content";
 
-/** What Argus is made of, drifting past. */
+/** What Argus is made of, drifting past like a row of logos, in words. */
 export function BuiltWith() {
   return (
-    <section aria-labelledby="built-title" className="border-y border-white/5 bg-card/40 py-14">
-      <h2
-        id="built-title"
-        className="text-center text-sm font-semibold tracking-widest text-muted-foreground uppercase"
-      >
+    <section aria-labelledby="built-title" className="py-16 sm:py-20">
+      <h2 id="built-title" className="text-center text-sm font-medium text-faint">
         Built with
       </h2>
-      <div className="relative mt-6 [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
-        <Marquee pauseOnHover className="[--duration:35s]">
-          <ul className="flex gap-4">
+      <div className="relative mx-auto mt-8 max-w-6xl [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
+        <Marquee pauseOnHover className="[--duration:45s] [--gap:3rem]">
+          <ul className="flex gap-12">
             {BUILT_WITH.map((name) => (
               <li
                 key={name}
-                className="rounded-full border border-white/10 bg-white/[0.03] px-5 py-2 text-sm whitespace-nowrap text-foreground/85"
+                className="text-lg font-semibold tracking-[-0.02em] whitespace-nowrap text-faint transition-colors duration-200 hover:text-foreground"
               >
                 {name}
               </li>

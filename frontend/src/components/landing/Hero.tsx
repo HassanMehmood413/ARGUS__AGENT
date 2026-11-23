@@ -1,88 +1,101 @@
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
-import { AuroraText } from "@/components/magicui/aurora-text";
-import { Particles } from "@/components/magicui/particles";
+import { GridPattern } from "@/components/magicui/grid-pattern";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
-import { WordRotate } from "@/components/magicui/word-rotate";
 
 import { FAILURES, PITCH } from "./content";
-import { TelegramPhone } from "./TelegramPhone";
+import { NoticeList } from "./NoticeList";
 
-/** The first screen: the pitch line, what Argus does, and the conversation it has. */
+const PROMISES = ["Open source (MIT)", "Dry run by default", "Every fix verified"];
+
+/** The first screen: the pitch line, what Argus does, and the messages it sends. */
 export function Hero() {
   return (
-    <section id="top" aria-labelledby="pitch" className="relative overflow-hidden">
-      {/* The night: two soft glows, a faint dot grid, and drifting dust. */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-        <div className="absolute -top-40 left-1/4 size-[36rem] rounded-full bg-spectral-deep/20 blur-[120px]" />
-        <div className="absolute top-1/3 -right-40 size-[28rem] rounded-full bg-pumpkin/10 blur-[120px]" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle,rgba(255,255,255,0.07)_1px,transparent_1px)] [background-size:24px_24px] [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" />
-      </div>
-      <Particles
-        className="absolute inset-0"
-        quantity={90}
-        ease={70}
-        staticity={40}
-        color="#c4b5fd"
+    <section id="top" aria-labelledby="pitch" className="relative overflow-clip">
+      <GridPattern
+        width={48}
+        height={48}
+        className="fill-stone-200/40 stroke-stone-200/70 [mask-image:radial-gradient(70%_60%_at_50%_0%,black,transparent)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-32 right-0 h-[28rem] w-[40rem] bg-[radial-gradient(closest-side,rgba(234,88,12,0.08),transparent)]"
       />
 
-      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pt-14 pb-20 sm:px-6 lg:grid-cols-[1.2fr_0.8fr] lg:pt-24 lg:pb-28">
+      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pt-16 pb-20 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pt-24 lg:pb-28">
         <div>
-          <p className="inline-flex rounded-full border border-white/10 bg-white/[0.04] px-4 py-1.5 text-sm">
+          <p className="inline-flex rounded-full border border-border bg-white px-3.5 py-1 text-sm shadow-[0_1px_2px_rgba(12,10,9,0.05)]">
             <AnimatedShinyText className="inline-flex items-center gap-2 text-muted-foreground">
-              <Sparkles aria-hidden="true" className="size-4 text-pumpkin" />
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
               {PITCH.badge}
+              <span aria-hidden="true" className="hidden sm:inline">
+                ·
+              </span>
+              <span className="hidden sm:inline">{PITCH.category}</span>
             </AnimatedShinyText>
           </p>
 
           <h1
             id="pitch"
-            className="mt-7 text-4xl leading-[1.08] font-extrabold tracking-tight text-balance sm:text-5xl lg:text-6xl"
+            className="mt-7 text-[2.65rem] leading-[1.04] font-semibold tracking-[-0.035em] text-balance text-foreground sm:text-6xl lg:text-[4.1rem]"
           >
-            <span className="block text-foreground">{PITCH.problem}</span>
-            <AuroraText
-              className="mt-2 block"
-              colors={["#a78bfa", "#fb923c", "#f0abfc", "#4ade80", "#a78bfa"]}
-              speed={0.8}
-            >
+            Your cluster breaks at{" "}
+            <span className="font-serif font-normal tracking-normal text-signal-ink italic">
+              3&nbsp;AM.
+            </span>
+            <span className="mt-4 block text-[1.75rem] leading-[1.15] tracking-[-0.03em] text-muted-foreground sm:text-4xl lg:text-[2.6rem]">
               {PITCH.promise}
-            </AuroraText>
+            </span>
           </h1>
 
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
             {PITCH.summary}
           </p>
 
-          <p className="mt-5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-            <span>Knows</span>
-            <WordRotate
-              words={FAILURES}
-              className="rounded-md bg-pumpkin/10 px-2 py-0.5 font-mono text-pumpkin"
-            />
-            <span>— and says exactly what it did.</span>
+          <p className="mt-5 flex flex-wrap items-center gap-x-1.5 gap-y-2 text-sm text-muted-foreground">
+            <span>Handles</span>
+            {FAILURES.map((failure) => (
+              <code
+                key={failure}
+                className="rounded-md border border-border bg-white px-1.5 py-0.5 font-mono text-[12.5px] text-foreground"
+              >
+                {failure}
+              </code>
+            ))}
+            <span>and hung processes.</span>
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center gap-4">
+          <div className="mt-9 flex flex-wrap items-center gap-3">
             <ShimmerLink
               to="/dashboard"
-              background="linear-gradient(135deg, #7c3aed 0%, #4c1d95 100%)"
-              shimmerColor="#fde68a"
-              className="min-h-12 gap-2 px-7 text-base font-semibold shadow-[0_0_40px_-8px_rgba(124,58,237,0.7)]"
+              background="#0c0a09"
+              shimmerColor="#fdba74"
+              borderRadius="12px"
+              className="min-h-12 gap-2 px-6 text-[15px] font-medium shadow-[0_8px_20px_-10px_rgba(12,10,9,0.6)]"
             >
               Open the dashboard
               <ArrowRight aria-hidden="true" className="size-4" />
             </ShimmerLink>
             <a
               href="#problem"
-              className="inline-flex min-h-12 items-center rounded-full border border-white/15 px-6 text-base font-medium text-foreground transition-colors duration-200 hover:border-white/30 hover:bg-white/5"
+              className="inline-flex min-h-12 items-center rounded-xl border border-border bg-white px-6 text-[15px] font-medium text-foreground transition-colors duration-200 hover:bg-muted"
             >
-              See the 3 AM problem
+              See the difference
             </a>
           </div>
+
+          <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-faint">
+            {PROMISES.map((promise) => (
+              <li key={promise} className="flex items-center gap-1.5">
+                <Check aria-hidden="true" className="size-4 text-signal" />
+                {promise}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <TelegramPhone />
+        <NoticeList />
       </div>
     </section>
   );

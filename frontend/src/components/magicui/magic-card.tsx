@@ -1,5 +1,5 @@
 /*
- * Magic UI — Magic Card (https://magicui.design/docs/components/magic-card).
+ * Magic UI: Magic Card (https://magicui.design/docs/components/magic-card).
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: the Next.js "use client" marker is removed. The spotlight follows

@@ -8,9 +8,9 @@ components. It is the first thing a judge or a visitor sees at the root of the a
 and it leads them to the dashboard.
 
 The page tells the story of Argus as it really works, with what the Phase 4 exit
-check showed on the kind cluster: an app breaks at night, Argus finds the cause,
-fixes what is safe by itself, asks in Telegram before anything major, and checks that
-the fix worked. Every number and message on the page is true of the code.
+check showed on the kind cluster: an app breaks, Argus finds the cause, fixes what is
+safe by itself, asks in Telegram before anything major, and checks that the fix
+worked. Every number and message on the page is true of the code.
 
 The dashboard moves from `/` to `/dashboard`; `/incidents/:id`, which every
 notification links to, stays where it is. The haunted graveyard dashboard itself
@@ -28,7 +28,7 @@ This spec was written by Claude Code, at the owner's request, in the layout Kiro
 
 ## Requirements
 
-### R1 — Where it lives
+### R1: Where it lives
 
 **User Story:** As a visitor, I want the app's address to open the landing page, so
 that I learn what Argus is before I see its dashboard.
@@ -41,27 +41,30 @@ that I learn what Argus is before I see its dashboard.
 3. The page SHALL link to the dashboard from its navigation, its hero and its end.
 4. The dashboard's header SHALL link back to the landing page.
 
-### R2 — The pitch
+### R2: The pitch
 
 **User Story:** As a judge, I want to understand Argus in one sentence.
 
 #### Acceptance Criteria
 
 1. The hero SHALL carry the pitch line as the page's only `h1`: "Your cluster breaks
-   at 3 AM. Argus fixes it — and only wakes you when it matters." (A first draft said
+   at 3 AM. Argus fixes it, and only wakes you when it matters." (A first draft said
    "fixes it before you wake up"; Argus asks before a major fix, so that was not true.)
+   The page's text SHALL use no em dashes, at the owner's request.
 2. Under it, one paragraph SHALL say what Argus does: finds the root cause, fixes
    what is safe by itself, asks in Telegram before anything major, checks every fix.
 3. The hero SHALL name the failures Argus handles (out of memory, a bad release, a
    crash loop, a hung process).
 4. The section right after the hero SHALL make the painful problem plain, in motion
    (the owner's ask: "from the animation the user must understand exactly what
-   painful problem Argus solves"): the same incident at 3 AM by hand and with Argus,
-   side by side, each with a running clock, the hand still typing kubectl when Argus
-   is done. The manual side SHALL say it is a typical night; the Argus side SHALL use
-   durations measured in the exit check.
+   painful problem Argus solves"): the same incident by hand and with Argus, side by
+   side, each with a running clock of the time spent, the hand still typing kubectl
+   when Argus is done. 3 AM is the pitch line's example only: the rest of the page
+   SHALL hold for any hour (the owner: "anytime it will work, night was only a kind of
+   pitch line"). The manual side SHALL say it is a typical incident; the Argus side
+   SHALL use durations measured in the exit check.
 
-### R3 — The story
+### R3: The story
 
 **User Story:** As a visitor, I want to see how it works and why I can trust it.
 
@@ -69,8 +72,11 @@ that I learn what Argus is before I see its dashboard.
 
 1. A "How it works" section SHALL show the pipeline: Detect, Investigate, Approve,
    Fix, Verify, and how Alertmanager, the model, Kubernetes and Telegram connect.
-2. A Telegram section SHALL show, in a phone, the conversation of the exit check: a
-   fix applied by itself, a request with Approve and Reject, the answer, the result.
+2. Argus's Telegram messages from the exit check SHALL be shown as notifications (the
+   owner chose a library component, Magic UI's animated list, over a drawn phone): a
+   fix applied by itself, a request with Approve and Reject, the approval, the result.
+   A Telegram section SHALL explain what Argus says, when it asks, how it answers, and
+   what it says when it will not fix something.
 3. A terminal SHALL show one incident from alert to verified fix, as the log said.
 4. A safety section SHALL state the rules that make live fixes safe (four actions
    only, medium and high risk always ask, no restart of a crash loop or of a ready
@@ -79,14 +85,15 @@ that I learn what Argus is before I see its dashboard.
 5. A row of numbers SHALL state only measured or counted facts.
 6. The page SHALL name the technology Argus is built on.
 
-### R4 — Quality
+### R4: Quality
 
 **User Story:** As any visitor, I want the page to work for me.
 
 #### Acceptance Criteria
 
-1. WITH reduced motion, nothing SHALL move: no particles, no shimmer, no rotation,
-   no typing; every number and message SHALL be shown in its final state.
+1. WITH reduced motion, nothing SHALL move: no shimmer, no beams, no marquee, no
+   typing, no messages arriving; every number and message SHALL be shown in its final
+   state.
 2. Text SHALL meet a contrast of 4.5:1 against its background; focus SHALL be
    visible; the headings SHALL run from `h1` down without gaps; decorative motion
    SHALL be hidden from screen readers.
@@ -94,8 +101,13 @@ that I learn what Argus is before I see its dashboard.
 4. Icons SHALL be SVG (Lucide), not emoji.
 5. The page SHALL ship as its own chunk of JavaScript, so the dashboard does not
    load it.
+6. The page SHALL be light and use three colours only: white, near-black ink (with its
+   greys for secondary text and lines) and one accent, signal orange. A gradient SHALL
+   only be a soft glow of the accent or a fade to white. (The owner's choice after the
+   first version, which was dark with several accents: "a proper theme with two to
+   three colours, white must be there".)
 
-### R5 — Magic UI, honestly
+### R5: Magic UI, honestly
 
 **User Story:** As the owner, I want Magic UI components, used correctly.
 

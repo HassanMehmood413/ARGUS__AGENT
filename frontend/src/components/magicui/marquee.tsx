@@ -1,5 +1,5 @@
 /*
- * Magic UI — Marquee (https://magicui.design/docs/components/marquee).
+ * Magic UI: Marquee (https://magicui.design/docs/components/marquee).
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: the repeated copies are hidden from screen readers (the first one

@@ -1,10 +1,10 @@
 /*
- * Magic UI — Terminal (https://magicui.design/docs/components/terminal).
+ * Magic UI: Terminal (https://magicui.design/docs/components/terminal).
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: with reduced motion every line is shown at once, typed out in
- * full; the window's dots are hidden from screen readers; "use client" is
- * removed.
+ * full; the window's dots are grey (the landing page keeps to three colours) and
+ * hidden from screen readers; "use client" is removed.
  */
 import {
   Children,
@@ -292,9 +292,9 @@ export const Terminal = ({
     >
       <div className="border-border flex flex-col gap-y-2 border-b p-4" aria-hidden="true">
         <div className="flex flex-row gap-x-2">
-          <div className="h-2 w-2 rounded-full bg-red-500"></div>
-          <div className="h-2 w-2 rounded-full bg-yellow-500"></div>
-          <div className="h-2 w-2 rounded-full bg-green-500"></div>
+          <div className="h-2 w-2 rounded-full bg-stone-500/70"></div>
+          <div className="h-2 w-2 rounded-full bg-stone-500/70"></div>
+          <div className="h-2 w-2 rounded-full bg-stone-500/70"></div>
         </div>
       </div>
       <pre className="p-4">

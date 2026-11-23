@@ -2,126 +2,132 @@
  * Every word and number of the landing page (spec phase-5-landing, design "Data
  * Models"), in one place so each can be checked against the code and the exit check.
  *
- * - The Telegram messages are the ones Argus sent in the Phase 4 exit check on the
- *   kind cluster, word for word except the approver's name and some shortening.
+ * - The notifications are the Telegram messages Argus sent in the Phase 4 exit
+ *   check on the kind cluster, shortened, with a stand-in approver's name.
  * - The terminal lines follow the backend's log of memory-zombie's incident.
  * - "With Argus" uses the durations measured in that run: the request a few seconds
  *   after the alert, the approval 3 s after the request, healthy 25 s after the fix.
- * - "Without Argus" is a typical night of doing the same by hand, and says so.
+ * - "Without Argus" is a typical incident fixed by hand, and says so.
+ * - 3 AM is the pitch line's example of a bad moment; the rest of the page holds for
+ *   any hour, as Argus does.
  */
 
 export const PITCH = {
   problem: "Your cluster breaks at 3 AM.",
-  promise: "Argus fixes it — and only wakes you when it matters.",
+  promise: "Argus fixes it, and only wakes you when it matters.",
   summary:
     "Argus is an AI on-call agent for Kubernetes. When an app breaks, it reads the " +
     "evidence, finds the root cause, fixes what is safe by itself, asks you in Telegram " +
-    "before anything risky — and checks that every fix really worked.",
-  badge: "Kiroween 2026 · AI on-call for Kubernetes",
+    "before anything risky, and checks that every fix really worked.",
+  badge: "Built for Kiroween 2026",
+  /** Shown after the badge from small screens up; the summary says it on a phone. */
+  category: "AI on-call for Kubernetes",
 };
 
-/** The failures Argus recognises, as Kubernetes names them. */
-export const FAILURES = ["OOMKilled", "ImagePullBackOff", "CrashLoopBackOff", "a hung process"];
+/**
+ * The failures Argus recognises, as Kubernetes names them. The fourth, a process
+ * that hangs while its container runs, has no Kubernetes name; the hero says it
+ * in words.
+ */
+export const FAILURES = ["OOMKilled", "ImagePullBackOff", "CrashLoopBackOff"];
 
 export interface TimelineStep {
-  time: string;
+  /** Time since the alert, as the card's clock shows it. */
+  at: string;
   text: string;
   /** A command typed by hand, shown as code. */
   command?: string;
 }
 
-/** A typical night without Argus: the same incident, fixed by hand. */
+/** A typical incident without Argus: fixed by hand. */
 export const WITHOUT_ARGUS: TimelineStep[] = [
-  { time: "03:07", text: "Your phone buzzes. memory-zombie is down." },
-  { time: "03:12", text: "Laptop, VPN, and the first command.", command: "kubectl get pods -n crypt" },
-  { time: "03:19", text: "CrashLoopBackOff. Logs say nothing.", command: "kubectl logs --previous" },
-  { time: "03:24", text: "There it is: OOMKilled, 64Mi limit.", command: "kubectl describe pod" },
-  { time: "03:33", text: "Find the Deployment, raise the limit.", command: "kubectl edit deploy" },
-  { time: "03:46", text: "Watch the rollout. Is it staying up? Back to bed, wide awake." },
+  { at: "0 min", text: "Your phone buzzes: memory-zombie is down. You drop what you were doing." },
+  { at: "5 min", text: "Laptop, VPN, and the first command.", command: "kubectl get pods -n crypt" },
+  { at: "12 min", text: "CrashLoopBackOff. The logs say nothing.", command: "kubectl logs --previous" },
+  { at: "17 min", text: "There it is: OOMKilled, 64Mi limit.", command: "kubectl describe pod" },
+  { at: "26 min", text: "Find the Deployment, raise the limit.", command: "kubectl edit deploy" },
+  { at: "39 min", text: "Watch the rollout until it stays up." },
 ];
 
 /** The same incident with Argus, with the durations of the exit check. */
 export const WITH_ARGUS: TimelineStep[] = [
-  { time: "03:07:00", text: "Alertmanager fires: memory-zombie OOMKilled." },
-  { time: "03:07:05", text: "Root cause found: the 64Mi limit. Argus asks you in Telegram." },
-  { time: "03:07:08", text: "You tap Approve, half asleep." },
-  { time: "03:07:34", text: "Healthy and stable. Argus says so in the same thread." },
+  { at: "0 s", text: "Alertmanager fires: memory-zombie OOMKilled." },
+  { at: "5 s", text: "Root cause found: the 64Mi limit. Argus asks you in Telegram." },
+  { at: "8 s", text: "You tap Approve." },
+  { at: "34 s", text: "Healthy and stable. Argus says so in the same thread." },
 ];
 
-/** The small fix Argus made that same night without waking anyone (a restart, low risk). */
-export const ALSO_TONIGHT = {
-  time: "02:51",
-  text: "frozen-specter stopped answering. Argus restarted it by itself and checked it was healthy 25 s later. Its message waits for you in the morning.",
+/** How each side ends: the person's share of the work, and where the numbers come from. */
+export const YOUR_PART = {
+  without: { share: "All 39 minutes", note: "A typical incident, fixed by hand." },
+  with: { share: "One tap, 3 seconds", note: "Measured on a real cluster." },
 };
 
-export const TOTALS = {
-  without: { value: 39, unit: "minutes awake", note: "a typical night, by hand" },
-  with: { value: 34, unit: "seconds, one tap", note: "measured on a real cluster, with a 3-second tap" },
+/** Another fix Argus made on its own the same day (a restart, low risk). */
+export const MEANWHILE = {
+  title: "Meanwhile, without bothering you:",
+  text: "frozen-specter stopped answering. Argus restarted it by itself, as a restart is low risk, and checked it was healthy 25 s later. Its message waits until you look.",
 };
 
-export type ChatTone = "fixed" | "ask" | "approved" | "human";
+export type NoticeKind = "fixed" | "ask" | "approved" | "human";
 
-export interface ChatMessage {
+export interface Notice {
   id: string;
-  tone: ChatTone;
-  headline: string;
-  lines: { label?: string; text: string }[];
+  kind: NoticeKind;
+  /** What the message is about, in a few words. */
+  title: string;
+  /** The message, shortened from what Argus sent. */
+  text: string;
+  time: string;
+  /** It asks for a decision: shown with Approve and Reject. */
   buttons?: boolean;
-  /** A reply in the thread of an earlier message. */
-  reply?: boolean;
 }
 
-/** Argus's messages in Telegram, from the exit check. */
-export const CHAT: ChatMessage[] = [
+/**
+ * Argus's messages in Telegram during the exit check, as notifications (the
+ * owner chose Magic UI's notification list over a drawn phone), oldest first, with
+ * the time since each arrived. Shortened; the approver's name is a stand-in.
+ */
+export const NOTICES: Notice[] = [
   {
     id: "specter-fixed",
-    tone: "fixed",
-    headline: "✅ frozen-specter in crypt is healthy again",
-    lines: [
-      { label: "What happened", text: "The app stopped answering its readiness probe." },
-      { label: "What I did", text: "I restarted frozen-specter (a rolling restart)." },
-      { text: "It is low risk and my confidence was 100%, so I did it without asking." },
-      { label: "Result", text: "healthy and stable 25 s after the fix." },
-    ],
+    kind: "fixed",
+    title: "frozen-specter is healthy again",
+    text: "It stopped answering. I restarted it (low risk, so without asking). Healthy 25 s later.",
+    time: "17m ago",
   },
   {
     id: "zombie-ask",
-    tone: "ask",
-    headline: "🟡 memory-zombie in crypt needs your OK",
-    lines: [
-      { label: "What happened", text: "The container was killed for going over its 64Mi limit." },
-      { label: "What I want to do", text: "Raise the memory limit from 64Mi to 128Mi." },
-      { label: "Why I ask", text: "A memory limit change is medium risk, and medium risk always waits for a human." },
-    ],
+    kind: "ask",
+    title: "memory-zombie needs your OK",
+    text: "Killed for going over its 64Mi limit. I want to raise it to 128Mi: medium risk, so you decide.",
+    time: "1m ago",
     buttons: true,
   },
   {
     id: "zombie-approved",
-    tone: "approved",
-    headline: "✅ Approved by Ada (Telegram).",
-    lines: [{ text: "Applying the fix now; I will report back here." }],
-    reply: true,
+    kind: "approved",
+    title: "Approved by Ada",
+    text: "Applying the fix now; I will report back in this thread.",
+    time: "1m ago",
   },
   {
     id: "zombie-fixed",
-    tone: "fixed",
-    headline: "✅ memory-zombie in crypt is healthy again",
-    lines: [
-      { label: "What I did", text: "I raised the memory limit from 64Mi to 128Mi, as approved by Ada." },
-      { label: "Result", text: "healthy and stable 25 s after the fix." },
-    ],
-    reply: true,
-  },
-  {
-    id: "wraith-human",
-    tone: "human",
-    headline: "🔴 crash-wraith in crypt needs a human",
-    lines: [
-      { label: "Why I am not fixing it", text: "It exits by itself with code 1; a restart cannot help." },
-      { text: "I changed nothing." },
-    ],
+    kind: "fixed",
+    title: "memory-zombie is healthy again",
+    text: "Memory limit 64Mi → 128Mi, as approved. Healthy and stable 25 s after the fix.",
+    time: "now",
   },
 ];
+
+/** What Argus says when it will not fix something: the exit check's escalation. */
+export const ESCALATED: Notice = {
+  id: "wraith-human",
+  kind: "human",
+  title: "crash-wraith needs a human",
+  text: "It exits by itself with code 1; a restart cannot help. I changed nothing.",
+  time: "4m ago",
+};
 
 export interface Fact {
   value: number;
@@ -143,6 +149,25 @@ export interface Step {
   name: string;
   text: string;
 }
+
+export interface Party {
+  /** The pipeline steps it takes part in, counted from 1 (PIPELINE). */
+  steps: number[];
+  title: string;
+  text: string;
+}
+
+/** Who Argus works with, as the "How it works" diagram shows them. */
+export const PARTIES = {
+  alerts: { steps: [1], title: "Alertmanager", text: "Calls Argus the moment an app breaks." },
+  model: { steps: [2], title: "The model", text: "Finds the root cause. Rules check its answer." },
+  you: { steps: [3], title: "You", text: "Asked in Telegram or Slack before anything major." },
+  cluster: {
+    steps: [4, 5],
+    title: "Kubernetes",
+    text: "Evidence in, one bounded patch out, then a health check.",
+  },
+} satisfies Record<string, Party>;
 
 /** The pipeline, with the one name used everywhere. */
 export const PIPELINE: Step[] = [

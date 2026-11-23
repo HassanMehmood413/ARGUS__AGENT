@@ -1,11 +1,9 @@
 /*
- * Magic UI — Animated List (https://magicui.design/docs/components/animated-list).
+ * Magic UI: Animated List (https://magicui.design/docs/components/animated-list).
  * MIT License, see LICENSE.md in this folder.
  *
- * Changed here: `newestFirst={false}` lets a chat read downwards (the original
- * puts each new item on top, like notifications); `loop` starts the list again
- * after a pause; with reduced motion every item is shown at once and nothing
- * moves; "use client" is removed.
+ * Changed here: with reduced motion every item is shown at once and nothing moves;
+ * "use client" is removed.
  */
 import React, {
   useEffect,
@@ -38,47 +36,26 @@ export function AnimatedListItem({ children }: { children: ReactNode }) {
 export interface AnimatedListProps extends ComponentPropsWithoutRef<"div"> {
   children: ReactNode;
   delay?: number;
-  /** True (Magic UI's default): each new item appears on top. */
-  newestFirst?: boolean;
-  /** Milliseconds to wait after the last item before starting again; none: no loop. */
-  loopAfter?: number;
 }
 
 export const AnimatedList = React.memo(
-  ({
-    children,
-    className,
-    delay = 1000,
-    newestFirst = true,
-    loopAfter,
-    ...props
-  }: AnimatedListProps) => {
+  ({ children, className, delay = 1000, ...props }: AnimatedListProps) => {
     const reduced = useReducedMotion();
     const [index, setIndex] = useState(0);
     const childrenArray = useMemo(() => React.Children.toArray(children), [children]);
     const last = childrenArray.length - 1;
 
     useEffect(() => {
-      if (reduced) return;
-      let timeout: ReturnType<typeof setTimeout> | null = null;
+      if (reduced || index >= last) return;
+      const timeout = setTimeout(() => setIndex((prevIndex) => prevIndex + 1), delay);
+      return () => clearTimeout(timeout);
+    }, [index, delay, last, reduced]);
 
-      if (index < last) {
-        timeout = setTimeout(() => setIndex((prevIndex) => prevIndex + 1), delay);
-      } else if (loopAfter !== undefined) {
-        timeout = setTimeout(() => setIndex(0), loopAfter);
-      }
-
-      return () => {
-        if (timeout !== null) {
-          clearTimeout(timeout);
-        }
-      };
-    }, [index, delay, last, loopAfter, reduced]);
-
-    const itemsToShow = useMemo(() => {
-      const shown = childrenArray.slice(0, (reduced ? last : index) + 1);
-      return newestFirst ? shown.reverse() : shown;
-    }, [index, childrenArray, newestFirst, reduced, last]);
+    // The newest item on top, as notifications arrive.
+    const itemsToShow = useMemo(
+      () => childrenArray.slice(0, (reduced ? last : index) + 1).reverse(),
+      [index, childrenArray, reduced, last],
+    );
 
     if (reduced) {
       return (

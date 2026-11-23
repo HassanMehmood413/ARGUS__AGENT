@@ -1,5 +1,5 @@
 /*
- * Magic UI — Number Ticker (https://magicui.design/docs/components/number-ticker).
+ * Magic UI: Number Ticker (https://magicui.design/docs/components/number-ticker).
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: with reduced motion the final value is shown at once (and is in

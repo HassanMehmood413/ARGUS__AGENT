@@ -1,7 +1,7 @@
 import type { SVGProps } from "react";
 
 /**
- * Argus's mark: an owl, the one awake at 3 AM so you do not have to be.
+ * Argus's mark: an owl, the one that keeps watch so you do not have to.
  *
  * Drawn in Lucide's style (24 × 24, round strokes in currentColor), so it sits
  * with the other icons; Lucide has no owl. Readable down to 16 px: ear tufts,

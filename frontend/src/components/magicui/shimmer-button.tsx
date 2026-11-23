@@ -1,5 +1,5 @@
 /*
- * Magic UI — Shimmer Button (https://magicui.design/docs/components/shimmer-button).
+ * Magic UI: Shimmer Button (https://magicui.design/docs/components/shimmer-button).
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: adds ShimmerLink, the same look as a real link (react-router), for

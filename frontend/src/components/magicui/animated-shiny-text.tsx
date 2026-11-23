@@ -1,5 +1,5 @@
 /*
- * Magic UI — Animated Shiny Text (https://magicui.design/docs/components/animated-shiny-text).
+ * Magic UI: Animated Shiny Text (https://magicui.design/docs/components/animated-shiny-text).
  * MIT License, see LICENSE.md in this folder. Unchanged.
  */
 import { type ComponentPropsWithoutRef, type CSSProperties, type FC } from "react";

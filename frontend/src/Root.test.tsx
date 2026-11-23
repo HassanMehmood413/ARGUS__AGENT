@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as client from "./api/client";
 import { Root } from "./Root";
@@ -34,6 +34,13 @@ function renderAt(path: string) {
 }
 
 describe("The routes (spec phase-5-landing R1)", () => {
+  // The landing page is a lazy chunk. Loaded once here, so the test of `/` checks
+  // the route and does not race the module's first transform while the other test
+  // files run in parallel (it took more than findBy's second at times).
+  beforeAll(async () => {
+    await import("./pages/LandingPage");
+  }, 30_000);
+
   beforeEach(() => {
     setReducedMotion(true);
     const incident = makeIncident();

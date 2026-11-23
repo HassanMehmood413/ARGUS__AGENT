@@ -1,4 +1,5 @@
-import { CheckCheck } from "lucide-react";
+import { type CSSProperties } from "react";
+import { Check } from "lucide-react";
 
 import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/magicui/terminal";
 import { cn } from "@/lib/utils";
@@ -6,11 +7,17 @@ import { cn } from "@/lib/utils";
 import { LOG } from "./content";
 
 const TONE = {
-  cmd: "text-foreground",
-  ok: "text-ecto",
-  wait: "text-pumpkin",
-  done: "text-spectral",
+  cmd: "text-white",
+  ok: "text-stone-300",
+  wait: "text-orange-400",
+  done: "font-medium text-white",
 } as const;
+
+/** The terminal is dark on the light page: its own background and line colours. */
+const DARK_TERMINAL = {
+  "--color-background": "#0c0a09",
+  "--color-border": "#292524",
+} as CSSProperties;
 
 const POINTS = [
   "Every step is in the incident's timeline, with who approved and when.",
@@ -23,14 +30,12 @@ export function IncidentLog() {
   const [first, ...rest] = LOG;
   return (
     <section aria-labelledby="log-title" className="relative py-24 sm:py-32">
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-2">
+      <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-[5fr_6fr]">
         <div>
-          <p className="text-sm font-semibold tracking-widest text-ecto uppercase">
-            One incident, start to finish
-          </p>
+          <p className="text-sm font-medium text-signal-ink">One incident, start to finish</p>
           <h2
             id="log-title"
-            className="mt-3 text-3xl font-bold tracking-tight text-balance sm:text-4xl"
+            className="mt-3 text-3xl font-semibold tracking-[-0.025em] text-balance text-foreground sm:text-[2.6rem] sm:leading-[1.1]"
           >
             It shows its work. And it proves the fix worked.
           </h2>
@@ -40,26 +45,31 @@ export function IncidentLog() {
           </p>
           <ul className="mt-7 space-y-3">
             {POINTS.map((point) => (
-              <li key={point} className="flex gap-3 text-sm text-foreground/90">
-                <CheckCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-ecto" />
+              <li key={point} className="flex gap-3 text-sm text-foreground/85">
+                <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-signal" />
                 {point}
               </li>
             ))}
           </ul>
         </div>
 
-        <Terminal className="h-auto max-h-none max-w-none self-center bg-[#05060a] font-mono shadow-[0_0_60px_-20px_rgba(74,222,128,0.35)]">
-          {first && (
-            <TypingAnimation duration={28} className="whitespace-pre-wrap text-foreground">
-              {`$ ${first.text}`}
-            </TypingAnimation>
-          )}
-          {rest.map((line) => (
-            <AnimatedSpan key={line.text} className={cn("text-[13px] whitespace-pre-wrap", TONE[line.tone])}>
-              {line.text}
-            </AnimatedSpan>
-          ))}
-        </Terminal>
+        <div style={DARK_TERMINAL}>
+          <Terminal className="h-auto max-h-none max-w-none font-mono shadow-[0_30px_60px_-30px_rgba(12,10,9,0.55)]">
+            {first && (
+              <TypingAnimation duration={28} className="whitespace-pre-wrap text-white">
+                {`$ ${first.text}`}
+              </TypingAnimation>
+            )}
+            {rest.map((line) => (
+              <AnimatedSpan
+                key={line.text}
+                className={cn("text-[12.5px] whitespace-pre-wrap", TONE[line.tone])}
+              >
+                {line.text}
+              </AnimatedSpan>
+            ))}
+          </Terminal>
+        </div>
       </div>
     </section>
   );

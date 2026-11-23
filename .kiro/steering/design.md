@@ -49,8 +49,18 @@ running but its readiness check fails (frozen-specter).
 - Poster image fallback on mobile and with reduced motion.
 - Never put text inside the 3D scene. All text is HTML.
 
+## Landing page
+The landing page at `/` has its own light theme, the owner's choice (spec
+`phase-5-landing`, R4.6): white, near-black ink #0C0A09 with its warm greys, and one
+accent, signal orange #EA580C (#C2410C for small text). Geist, Geist Mono, and
+Instrument Serif italic for one accent phrase. No other colours there. The haunted
+palette and fonts above are the dashboard's.
+
 ## Brand
-- Argus is the hundred-eyed watcher; the eye is the main motif.
+- Argus is the hundred-eyed watcher; the eye is the main motif. Its mark is an owl
+  (`OwlMark`, the owner's choice), the one awake at 3 AM.
 - The pipeline has one name everywhere (landing page, scroll story, dashboard, README):
   Detect, Investigate, Approve, Fix, Verify. Always these five words, in this order.
 - No third-party logos, characters or copyrighted assets anywhere.
+- No em dashes in text a person reads (the owner's rule: they read as generated).
+  Use a comma, a colon or a full stop instead.
