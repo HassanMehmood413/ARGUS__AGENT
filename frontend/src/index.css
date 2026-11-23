@@ -44,6 +44,69 @@
   --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+
+  /*
+   * The dashboard's only motion (spec phase-5-haunted-ui): the owl's eyes blink,
+   * the ring of a grave Argus works on turns, the fog drifts. Transforms only, so
+   * the browser runs them without layout or paint work.
+   */
+  --animate-owl-blink: owl-blink 6s ease-in-out infinite;
+  --animate-ring-turn: ring-turn 7s linear infinite;
+  --animate-fog-drift: fog-drift 18s ease-in-out infinite alternate;
+
+  @keyframes owl-blink {
+    0%,
+    90%,
+    96%,
+    100% {
+      transform: scaleY(1);
+    }
+    93% {
+      transform: scaleY(0.1);
+    }
+  }
+
+  @keyframes ring-turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes fog-drift {
+    from {
+      transform: translateX(-8%);
+    }
+    to {
+      transform: translateX(8%);
+    }
+  }
+}
+
+/*
+ * The dashboard at night (spec phase-5-haunted-ui, Visual system): the landing
+ * page's three colours turned around. The page is ink, cards a lighter ink, text
+ * white with greys of the same stone family, and orange the one accent. Same
+ * token names as the landing page, so the same classes serve both. Contrast on
+ * ink / on a card: foreground 19:1 / 17:1, muted-foreground 7.8:1 / 6.9:1,
+ * faint 5.7:1 / 5.1:1, signal 8.7:1 / 7.7:1, signal-ink 11:1 / 9.9:1.
+ */
+[data-theme="night"] {
+  --color-background: #0c0a09;
+  --color-foreground: #fafaf9;
+  --color-card: #1c1917;
+  --color-paper: #151211;
+  --color-border: #292524;
+  --color-muted: #292524;
+  --color-muted-foreground: #a8a29e;
+  --color-faint: #8f8984;
+  --color-signal: #fb923c;
+  --color-signal-ink: #fdba74;
+  --color-signal-soft: rgb(251 146 60 / 0.12);
+
+  color-scheme: dark;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
 }
 
 /*
@@ -153,6 +216,60 @@
 
   [data-page="landing"] :focus-visible {
     outline-color: var(--color-signal-ink);
+  }
+
+  /* The dashboard's page behind its frame, and its focus ring in orange. */
+  body:has([data-theme="night"]) {
+    background-color: #0c0a09;
+    color: #fafaf9;
+  }
+
+  [data-theme="night"] :focus-visible {
+    outline-color: var(--color-signal);
+  }
+}
+
+/*
+ * The graveyard's shapes (spec phase-5-haunted-ui). The motion is not here: the
+ * components add `animate-ring-turn` and `animate-fog-drift`.
+ */
+@layer components {
+  /* A tombstone: an elliptic arch across the top, small corners at the foot. */
+  .grave-arch {
+    border-radius: 50% 50% 0.75rem 0.75rem / 3.25rem 3.25rem 0.75rem 0.75rem;
+  }
+
+  /* Around the icon of a grave Argus works on: an orange arc that turns. */
+  .grave-ring {
+    position: absolute;
+    inset: -5px;
+    border-radius: 9999px;
+    background: conic-gradient(from 0deg, var(--color-signal), transparent 45%);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+    pointer-events: none;
+  }
+
+  /* Fog rising from the ground of a broken grave; its wrapper's opacity says how severe. */
+  .grave-fog {
+    position: absolute;
+    inset: auto -25% 0;
+    height: 75%;
+    background:
+      radial-gradient(60% 55% at 30% 100%, rgb(250 250 249 / 0.17), transparent 70%),
+      radial-gradient(55% 45% at 75% 100%, rgb(250 250 249 / 0.13), transparent 70%);
+    pointer-events: none;
+  }
+
+  /* A grave that does not respond: a cold, dotted veil from the top. */
+  .grave-frost {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgb(250 250 249 / 0.18) 1px, transparent 1.4px);
+    background-size: 10px 10px;
+    -webkit-mask-image: linear-gradient(to bottom, #000, transparent 80%);
+    mask-image: linear-gradient(to bottom, #000, transparent 80%);
+    pointer-events: none;
   }
 }
 

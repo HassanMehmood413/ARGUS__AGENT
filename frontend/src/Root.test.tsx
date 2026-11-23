@@ -5,13 +5,14 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as client from "./api/client";
 import { Root } from "./Root";
 import { setReducedMotion } from "./test/browser";
-import { makeIncident } from "./test/fixtures";
+import { makeApp, makeGraveyard, makeIncident } from "./test/fixtures";
 
 vi.mock("./api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/client")>();
   return {
     ...actual,
     listIncidents: vi.fn(),
+    listApps: vi.fn(),
     getIncident: vi.fn(),
     getIncidentEvents: vi.fn(),
     getHealth: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("./api/client", async (importOriginal) => {
 });
 
 const listIncidents = vi.mocked(client.listIncidents);
+const listApps = vi.mocked(client.listApps);
 const getIncident = vi.mocked(client.getIncident);
 const getIncidentEvents = vi.mocked(client.getIncidentEvents);
 const getHealth = vi.mocked(client.getHealth);
@@ -45,6 +47,7 @@ describe("The routes (spec phase-5-landing R1)", () => {
     setReducedMotion(true);
     const incident = makeIncident();
     listIncidents.mockResolvedValue([incident]);
+    listApps.mockResolvedValue(makeGraveyard([makeApp()]));
     getIncident.mockResolvedValue(incident);
     getIncidentEvents.mockResolvedValue([]);
     getHealth.mockRejectedValue(new Error("not needed"));

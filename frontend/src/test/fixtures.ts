@@ -1,3 +1,4 @@
+import type { AppGrave, AppsResponse, NamespaceProblem } from "../types/apps";
 import type {
   ActionRecord,
   DeploymentSnapshot,
@@ -167,6 +168,51 @@ export function makeIncident(overrides: Partial<Incident> = {}): Incident {
     updatedAt: "2026-11-22T08:00:04Z",
     ...overrides,
   };
+}
+
+/** memory-zombie's grave while its memory fix waits for approval (incident inc-1). */
+export function makeApp(overrides: Partial<AppGrave> = {}): AppGrave {
+  return {
+    name: "memory-zombie",
+    namespace: "crypt",
+    state: "awaiting_approval",
+    detail: "Wants to raise its memory limit (medium risk)",
+    severity: "high",
+    replicas: 1,
+    readyReplicas: 0,
+    restarts: 7,
+    victim: true,
+    incident: {
+      id: "inc-1",
+      status: "awaiting_approval",
+      severity: "high",
+      proposedAction: "set_memory_limit",
+      risk: "medium",
+      createdAt: "2026-11-22T08:00:00Z",
+      updatedAt: "2026-11-22T08:00:04Z",
+    },
+    ...overrides,
+  };
+}
+
+/** A healthy app without any incident. */
+export function makeHealthyApp(name = "healthy-ghost"): AppGrave {
+  return makeApp({
+    name,
+    state: "healthy",
+    detail: "1 of 1 ready",
+    severity: null,
+    readyReplicas: 1,
+    restarts: 0,
+    incident: null,
+  });
+}
+
+export function makeGraveyard(
+  apps: AppGrave[] = [],
+  problems: NamespaceProblem[] = [],
+): AppsResponse {
+  return { apps, problems, checkedAt: "2026-11-23T12:00:00Z" };
 }
 
 export function makeEvent(overrides: Partial<IncidentEvent> = {}): IncidentEvent {

@@ -40,7 +40,7 @@ shapes, not in more colours:
 | `healthy` | Flame (a lit candle) | Healthy | calm |
 | `resolved` | CircleCheck | Fixed | calm |
 | `starting` | LoaderCircle | Starting | calm |
-| `investigating` | the owl's eyes | Investigating | active |
+| `investigating` | FileSearch (reading the evidence) | Investigating | active |
 | `fixing` | Wrench | Applying fix | active |
 | `verifying` | ScanEye | Checking the fix | active |
 | `awaiting_approval` | Stamp (the seal) | Needs your approval | attention |
@@ -55,7 +55,8 @@ shapes, not in more colours:
 failed pod); its detail names the pod's status.
 
 - calm: grey icon, quiet border.
-- active: orange icon; the owl's eyes open on the grave and a slow ring turns.
+- active: orange icon; the owl's eyes open above the grave, whatever Argus is doing,
+  and a slow ring turns around the icon.
 - attention: an orange seal, an orange border and the "Review fix" button. Only this
   state fills anything with orange, so the eye goes there first.
 - broken: white icon with an orange outline, and fog rising from the ground; the fog

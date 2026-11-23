@@ -13,8 +13,8 @@ import {
   formatRestartRate,
   isOpen,
   podStatus,
-  SEVERITY_FOG,
   targetName,
+  timeAgo,
 } from "./format";
 
 function withPod(
@@ -149,10 +149,15 @@ describe("labels and formatting", () => {
     expect(isOpen("failed")).toBe(false);
   });
 
-  it("makes the fog denser as severity rises", () => {
-    const density = (cls: string) => Number(cls.replace("opacity-", ""));
-    expect(density(SEVERITY_FOG.low)).toBeLessThan(density(SEVERITY_FOG.medium));
-    expect(density(SEVERITY_FOG.medium)).toBeLessThan(density(SEVERITY_FOG.high));
-    expect(density(SEVERITY_FOG.high)).toBeLessThan(density(SEVERITY_FOG.critical));
+  it("says how long ago something happened", () => {
+    const now = Date.parse("2026-11-23T12:00:00Z");
+    expect(timeAgo("2026-11-23T11:59:30Z", now)).toBe("now");
+    expect(timeAgo("2026-11-23T11:59:10Z", now)).toBe("50 seconds ago");
+    expect(timeAgo("2026-11-23T11:59:00Z", now)).toBe("1 minute ago");
+    expect(timeAgo("2026-11-23T11:57:00Z", now)).toBe("3 minutes ago");
+    expect(timeAgo("2026-11-23T09:00:00Z", now)).toBe("3 hours ago");
+    expect(timeAgo("2026-11-22T12:00:00Z", now)).toBe("yesterday");
+    expect(timeAgo("2026-11-02T12:00:00Z", now)).toBe("3 weeks ago");
+    expect(timeAgo("not a time", now)).toBe("not a time");
   });
 });

@@ -2,7 +2,9 @@ import { type FormEvent, useId, useState } from "react";
 
 import { summonIncident } from "../api/client";
 import { SCENARIOS } from "../lib/format";
+import { cn } from "../lib/utils";
 import type { Scenario } from "../types/incident";
+import { BUTTON_QUIET } from "./dashboard/ui";
 
 interface SummonControlProps {
   /** Called after the backend accepted the new incident. */
@@ -38,19 +40,25 @@ export function SummonControl({ onSummoned }: SummonControlProps) {
   return (
     <form
       onSubmit={(event) => void onSubmit(event)}
-      className="flex flex-col gap-2 rounded-lg border border-tomb-stone p-4"
+      className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5"
       aria-label="Summon test incident"
     >
+      <div>
+        <h2 className="text-lg font-semibold">Test Argus</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Start an investigation of a demo app by hand, as an alert would.
+        </p>
+      </div>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={selectId} className="text-sm font-semibold">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor={selectId} className="text-sm font-medium">
             Scenario
           </label>
           <select
             id={selectId}
             value={scenario}
             onChange={(event) => setScenario(event.target.value as Scenario)}
-            className="rounded border border-tomb-stone bg-night-sky p-2"
+            className="min-h-11 cursor-pointer rounded-full border border-border bg-background px-4 text-base text-foreground"
           >
             {SCENARIOS.map((item) => (
               <option key={item.value} value={item.value}>
@@ -62,14 +70,14 @@ export function SummonControl({ onSummoned }: SummonControlProps) {
         <button
           type="submit"
           disabled={busy}
-          className="rounded border border-ghost-white bg-ghost-white px-4 py-2 font-semibold text-night-sky disabled:opacity-50"
+          className={cn(BUTTON_QUIET, "disabled:cursor-wait disabled:opacity-50")}
         >
           {busy ? "Summoning…" : "Summon test incident"}
         </button>
       </div>
-      <p className="text-sm text-fog">{hint}</p>
+      <p className="text-sm text-muted-foreground">{hint}</p>
       {error && (
-        <p role="alert" className="rounded border border-blood-moon p-2 text-sm">
+        <p role="alert" className="rounded-xl border border-foreground/20 p-3 text-sm">
           {error}
         </p>
       )}

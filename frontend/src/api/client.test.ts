@@ -6,6 +6,7 @@ import {
   ApiError,
   getApproverName,
   getIncidentEvents,
+  listApps,
   listIncidents,
   openEventStream,
   postDecision,
@@ -35,13 +36,26 @@ function lastCall(): { url: string; init: RequestInit } {
 }
 
 describe("REST calls", () => {
-  it("lists incidents from /api/v1/incidents", async () => {
-    fetchMock.mockResolvedValue(jsonResponse([makeIncident()]));
+  it("lists the newest 50 incidents unless asked for more", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse([makeIncident()])));
 
     const incidents = await listIncidents();
-
-    expect(lastCall().url).toBe("/api/v1/incidents");
+    expect(lastCall().url).toBe("/api/v1/incidents?limit=50");
     expect(incidents[0]?.id).toBe("inc-1");
+
+    await listIncidents(200);
+    expect(lastCall().url).toBe("/api/v1/incidents?limit=200");
+  });
+
+  it("reads the graveyard from /api/v1/apps", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ apps: [], problems: [], checkedAt: "2026-11-23T12:00:00Z" }),
+    );
+
+    const graveyard = await listApps();
+
+    expect(lastCall().url).toBe("/api/v1/apps");
+    expect(graveyard.problems).toEqual([]);
   });
 
   it("requests the event timeline of one incident", async () => {

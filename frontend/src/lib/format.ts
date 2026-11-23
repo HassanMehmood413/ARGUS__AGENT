@@ -71,17 +71,6 @@ export const SCENARIOS: { value: Scenario; label: string; hint: string }[] = [
   },
 ];
 
-/**
- * Severity shown as fog over the card: denser fog, more severe. The class
- * names are written out in full so Tailwind can find them.
- */
-export const SEVERITY_FOG: Record<Severity, string> = {
-  low: "opacity-5",
-  medium: "opacity-10",
-  high: "opacity-20",
-  critical: "opacity-30",
-};
-
 export interface PodStatus {
   icon: string;
   label: string;
@@ -208,4 +197,34 @@ const OPEN_STATUSES: ReadonlySet<IncidentStatus> = new Set([
 
 export function isOpen(status: IncidentStatus): boolean {
   return OPEN_STATUSES.has(status);
+}
+
+const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+
+const TIME_STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ["second", 60],
+  ["minute", 60],
+  ["hour", 24],
+  ["day", 7],
+  ["week", 4.35],
+  ["month", 12],
+];
+
+/** Three minutes before `now` → `3 minutes ago`; less than 45 seconds → `now`. */
+export function timeAgo(iso: string, now: number = Date.now()): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) {
+    return iso;
+  }
+  let value = (then - now) / 1000;
+  if (Math.abs(value) < 45) {
+    return RELATIVE.format(0, "second");
+  }
+  for (const [unit, size] of TIME_STEPS) {
+    if (Math.abs(value) < size) {
+      return RELATIVE.format(Math.round(value), unit);
+    }
+    value /= size;
+  }
+  return RELATIVE.format(Math.round(value), "year");
 }

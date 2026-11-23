@@ -3,9 +3,10 @@
  *
  * Order matters (spec R8.7): the list is fetched first, and only then is the
  * event stream opened, so an incident created before the browser connected is
- * never missed. After that every event triggers a re-fetch (R8.8); the backend
- * updates an incident before it publishes the event about it, so the re-fetch
- * always returns the state the event describes.
+ * never missed. After that events trigger a re-fetch (R8.8), one per burst
+ * (spec phase-5-haunted-ui R5.4); the backend updates an incident before it
+ * publishes the event about it, so the re-fetch returns the state the events
+ * describe. The list is bounded: the newest 50 incidents.
  */
 
 import {
@@ -21,6 +22,12 @@ import {
 
 import { getHealth, listIncidents, openEventStream } from "../api/client";
 import type { AgentEvent, Health, Incident } from "../types/incident";
+
+/**
+ * How long the first event of a burst waits before the data is read again. The
+ * events that arrive meanwhile ride along: the one read sees all of them.
+ */
+export const EVENT_COALESCE_MS = 250;
 
 export interface IncidentsContextValue {
   incidents: Incident[];
@@ -85,6 +92,28 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshTimer = useRef<number | null>(null);
+
+  const scheduleRefresh = useCallback(() => {
+    if (refreshTimer.current !== null) {
+      return; // A refresh is already on its way; it will see this event too.
+    }
+    refreshTimer.current = window.setTimeout(() => {
+      refreshTimer.current = null;
+      void refresh();
+    }, EVENT_COALESCE_MS);
+  }, [refresh]);
+
+  useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) {
+        window.clearTimeout(refreshTimer.current);
+        refreshTimer.current = null;
+      }
+    },
+    [],
+  );
+
   const handleEvent = useCallback(
     (event: AgentEvent) => {
       const id = event.incident_id;
@@ -107,9 +136,9 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
           break;
       }
       setLastEvent(event);
-      void refresh();
+      scheduleRefresh();
     },
-    [refresh],
+    [scheduleRefresh],
   );
 
   useEffect(() => {

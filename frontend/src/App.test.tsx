@@ -6,7 +6,15 @@ import * as client from "./api/client";
 import type { EventStreamHandlers } from "./api/client";
 import { App } from "./App";
 import { IncidentsProvider } from "./state/IncidentsProvider";
-import { makeActionRecord, makeEvent, makeIncident } from "./test/fixtures";
+import {
+  makeActionRecord,
+  makeApp,
+  makeEvent,
+  makeGraveyard,
+  makeHealthyApp,
+  makeIncident,
+} from "./test/fixtures";
+import type { AppGrave } from "./types/apps";
 import type { AgentEvent, Incident } from "./types/incident";
 
 vi.mock("./api/client", async (importOriginal) => {
@@ -14,6 +22,7 @@ vi.mock("./api/client", async (importOriginal) => {
   return {
     ...actual,
     listIncidents: vi.fn(),
+    listApps: vi.fn(),
     getIncident: vi.fn(),
     getIncidentEvents: vi.fn(),
     getHealth: vi.fn(),
@@ -24,6 +33,7 @@ vi.mock("./api/client", async (importOriginal) => {
 });
 
 const listIncidents = vi.mocked(client.listIncidents);
+const listApps = vi.mocked(client.listApps);
 const getIncident = vi.mocked(client.getIncident);
 const getIncidentEvents = vi.mocked(client.getIncidentEvents);
 const getHealth = vi.mocked(client.getHealth);
@@ -39,6 +49,10 @@ function serverHas(...incidents: Incident[]) {
     callOrder.push("list");
     return Promise.resolve(incidents);
   });
+}
+
+function graveyardHas(...apps: AppGrave[]) {
+  listApps.mockResolvedValue(makeGraveyard(apps));
 }
 
 async function renderApp(path = "/dashboard") {
@@ -69,6 +83,7 @@ beforeEach(() => {
   stream = null;
   callOrder = [];
   serverHas();
+  graveyardHas();
   getHealth.mockResolvedValue({
     status: "ok",
     version: "0.1.0",
@@ -97,41 +112,62 @@ describe("loading and live updates", () => {
   it("shows an empty graveyard, the run mode and the watched namespaces", async () => {
     await renderApp();
 
-    expect(await screen.findByText(/no incidents yet/i)).toBeVisible();
-    expect(await screen.findByText(/dry-run mode/i)).toHaveTextContent("Watching: crypt.");
+    expect(await screen.findByText("No apps to watch yet.")).toBeVisible();
+    expect(screen.getByText(/no apps here yet/i)).toBeVisible();
+    expect(screen.getByText("Dry run")).toHaveTextContent("Dry run: nothing is changed");
+    expect(
+      await screen.findByText(
+        "Watching crypt, built-in demo apps. Diagnosis by the built-in rules: no LLM is called.",
+      ),
+    ).toBeVisible();
   });
 
-  it("re-fetches the list on every event", async () => {
+  it("reads the incidents and the graveyard once per burst of events", async () => {
     await renderApp();
-    const before = listIncidents.mock.calls.length;
+    await waitFor(() => expect(listApps).toHaveBeenCalledOnce());
+    const incidentsBefore = listIncidents.mock.calls.length;
 
     await emit(agentEvent("fix_proposed"));
+    await emit(agentEvent("fix_started"));
     await emit(agentEvent("fix_applied"));
 
-    await waitFor(() => expect(listIncidents.mock.calls.length).toBe(before + 2));
+    await waitFor(() => expect(listIncidents.mock.calls.length).toBe(incidentsBefore + 1));
+    await waitFor(() => expect(listApps).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(listIncidents.mock.calls.length).toBe(incidentsBefore + 1);
+    expect(listApps).toHaveBeenCalledTimes(2);
   });
 
-  it("shows Argus's eyes on the incident being investigated", async () => {
-    serverHas(makeIncident({ status: "investigating" }));
+  it("asks only for the newest incidents", async () => {
     await renderApp();
-    const card = await screen.findByRole("article", { name: "memory-zombie" });
-    expect(within(card).queryByRole("status")).not.toBeInTheDocument();
+    expect(listIncidents).toHaveBeenCalledWith();
+    expect(client.DASHBOARD_INCIDENTS).toBe(50);
+  });
 
-    await emit(agentEvent("node_entered"));
+  it("shows Argus's eyes on the grave of an app Argus works on", async () => {
+    graveyardHas(
+      makeApp({ state: "investigating", detail: "Argus is reading the evidence" }),
+      makeHealthyApp(),
+    );
+    await renderApp();
 
-    expect(await within(card).findByRole("status", { name: /investigating/i })).toBeVisible();
+    const working = await screen.findByRole("article", { name: "memory-zombie" });
+    expect(within(working).getByText("Investigating")).toBeVisible();
+    expect(within(working).getByTestId("owl-eyes")).toBeInTheDocument();
+    const calm = screen.getByRole("article", { name: "healthy-ghost" });
+    expect(within(calm).queryByTestId("owl-eyes")).not.toBeInTheDocument();
   });
 
   it("reports the connection state and catches up after a dropped stream", async () => {
     await renderApp();
-    expect(screen.getByText(/live updates: connecting/i)).toBeVisible();
+    expect(screen.getByText("Connecting…")).toBeVisible();
 
     act(() => stream?.onOpen?.());
-    expect(screen.getByText(/live updates: connected/i)).toBeVisible();
+    expect(screen.getByText("Connected")).toBeVisible();
     const before = listIncidents.mock.calls.length;
 
     act(() => stream?.onError?.());
-    expect(screen.getByText(/live updates: connecting/i)).toBeVisible();
+    expect(screen.getByText("Reconnecting…")).toBeVisible();
     await act(async () => {
       stream?.onOpen?.();
       await Promise.resolve();
@@ -140,10 +176,21 @@ describe("loading and live updates", () => {
     expect(listIncidents.mock.calls.length).toBe(before + 1);
   });
 
-  it("shows an error when the list cannot be loaded", async () => {
+  it("shows an error when the incidents cannot be read", async () => {
     listIncidents.mockRejectedValue(new Error("Backend unreachable"));
     await renderApp();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Backend unreachable");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The case files could not be read: Backend unreachable.",
+    );
+    expect(screen.queryByText(/no case files yet/i)).not.toBeInTheDocument();
+  });
+
+  it("shows an error when the graveyard cannot be read", async () => {
+    listApps.mockRejectedValue(new Error("Service Unavailable"));
+    await renderApp();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The graveyard could not be read: Service Unavailable.",
+    );
   });
 
   it("closes the event stream when the dashboard goes away", async () => {
@@ -166,10 +213,12 @@ describe("approval flow", () => {
 
   it("sends the approval and closes the dialog", async () => {
     serverHas(makeIncident());
+    graveyardHas(makeApp());
     postDecision.mockResolvedValue(makeIncident({ status: "investigating" }));
     await renderApp();
 
-    fireEvent.click(await screen.findByRole("button", { name: /review fix/i }));
+    const grave = await screen.findByRole("article", { name: "memory-zombie" });
+    fireEvent.click(within(grave).getByRole("button", { name: "Review fix for memory-zombie" }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText("Your name"), { target: { value: "Ada" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /seal the ritual/i }));
@@ -193,11 +242,36 @@ describe("approval flow", () => {
   it("does not open a dialog for an incident that no longer waits for approval", async () => {
     serverHas(makeIncident({ status: "resolved" }));
     await renderApp();
+    await screen.findByRole("link", { name: /memory-zombie/ });
 
     await emit(agentEvent("awaiting_approval"));
 
-    await screen.findByRole("article", { name: "memory-zombie" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("reads an incident that is not in the list before it opens its dialog", async () => {
+    serverHas();
+    getIncident.mockResolvedValue(makeIncident({ id: "inc-old" }));
+    await renderApp();
+
+    await emit(agentEvent("awaiting_approval", "inc-old"));
+
+    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
+    expect(getIncident).toHaveBeenCalledWith("inc-old");
+  });
+
+  it("offers the review on the approval strip as well", async () => {
+    serverHas(makeIncident());
+    graveyardHas(makeApp(), makeHealthyApp());
+    await renderApp();
+
+    const strip = await screen.findByRole("region", { name: "Waiting for your approval" });
+    expect(strip).toHaveTextContent(
+      "memory-zombie: Wants to raise its memory limit (medium risk)",
+    );
+    fireEvent.click(within(strip).getByRole("button", { name: "Review fix for memory-zombie" }));
+
+    expect(await screen.findByRole("dialog", { name: "Seal the Ritual" })).toBeVisible();
   });
 });
 
@@ -301,16 +375,20 @@ describe("incident case file", () => {
       demoMode: false,
     });
     await renderApp();
-    const banner = await screen.findByText(/dry-run mode/i);
-    expect(banner).toHaveTextContent("Data: read from the cluster.");
-    expect(banner).toHaveTextContent("Diagnosis: openai/gpt-4o-mini.");
+    expect(
+      await screen.findByText(
+        "Watching crypt, read from the cluster. Diagnosis by openai/gpt-4o-mini.",
+      ),
+    ).toBeVisible();
   });
 
   it("says when no LLM is called", async () => {
     await renderApp();
-    expect(await screen.findByText(/dry-run mode/i)).toHaveTextContent(
-      "Diagnosis: built-in rules (no LLM is called).",
-    );
+    expect(
+      await screen.findByText(
+        "Watching crypt, built-in demo apps. Diagnosis by the built-in rules: no LLM is called.",
+      ),
+    ).toBeVisible();
   });
 
   it("explains why Argus did not act on an escalated incident", async () => {

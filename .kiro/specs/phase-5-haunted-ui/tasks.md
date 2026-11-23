@@ -20,7 +20,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R1.1, R1.3, R1.7, R5.4*
 
-- [ ] 2. **P5-T02: The haunted shell and the graveyard** *(owner: Claude)*
+- [x] 2. **P5-T02: The haunted shell and the graveyard** *(owner: Claude)*
 
   - Night tokens under `data-theme="night"`; `AppShell` (pages, live dot, mode in
     words, "Unlock" for the access code).

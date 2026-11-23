@@ -5,6 +5,7 @@
  * `/api` to the backend (see vite.config.ts).
  */
 
+import type { AppsResponse } from "../types/apps";
 import type { AgentEvent, Health, Incident, IncidentEvent, Scenario } from "../types/incident";
 
 const API = "/api/v1";
@@ -102,8 +103,17 @@ function postJson<T>(path: string, body: unknown, protectedCall = false): Promis
   });
 }
 
-export function listIncidents(): Promise<Incident[]> {
-  return request<Incident[]>("/incidents");
+/** How many incidents the dashboard keeps; the case files page asks for more. */
+export const DASHBOARD_INCIDENTS = 50;
+
+/** The newest incidents first, at most `limit` of them (the backend allows 1 to 500). */
+export function listIncidents(limit = DASHBOARD_INCIDENTS): Promise<Incident[]> {
+  return request<Incident[]>(`/incidents?limit=${limit}`);
+}
+
+/** The graveyard: every app of every watched namespace, with its grave. */
+export function listApps(): Promise<AppsResponse> {
+  return request<AppsResponse>("/apps");
 }
 
 export function getIncident(id: string): Promise<Incident> {
