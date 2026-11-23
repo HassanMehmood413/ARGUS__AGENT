@@ -83,13 +83,16 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R1, R2.1, R2.4*
 
-- [ ] 5. **P4-T05 — A fix runs at most once** *(owner: Claude)*
+- [x] 5. **P4-T05 — A fix runs at most once** *(owner: Claude)*
 
   - Table `action_intent`; `claim_intent`, `complete_intent`, `intents_of`.
   - `apply_fix` claims before each write and completes after it; reuses an applied
     record; ends `uncertain` for a started one.
-  - Startup recovery closes `fixing` and `verifying` incidents, naming the applied
-    actions. Schema version 3.
+  - Startup recovery closes interrupted incidents with a note built from their intents,
+    naming the applied actions (`fixing` and `verifying` join with P4-T03).
+  - Schema version 3: the table, and the incident columns of the whole phase
+    (`decided_by`, `decided_at`, `actions`, `verification`, filled by P4-T06, T02 and
+    T03), so `make db-reset` is needed once.
 
   Tests: `tests/test_intents.py`, `tests/test_hardening.py`. Property 3.
 
@@ -110,7 +113,7 @@ first, so that no build of this phase can apply a real fix without it.
   - Node `verify` after `apply_fix`; settings `VERIFY_TIMEOUT_SECONDS`,
     `VERIFY_STABLE_SECONDS`; `Incident.verification`.
   - Statuses `fixing` and `verifying` from task-start events
-    (`stream_mode=["updates", "tasks"]`).
+    (`stream_mode=["updates", "tasks"]`); startup recovery closes them too.
   - `summarize`: `resolved` only when verified; `escalated` when not recovered (a
     rejected write is already `failed`, since P4-T01).
   - Plain UI: the two statuses and the verification result.

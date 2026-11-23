@@ -44,12 +44,20 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlmodel import Session, col, select
 
 import app.db.session as db_session_module
+from app.actions.intents import record_of
 from app.actions.registry import effective_risk, highest_risk
 from app.agents.graph import APPROVAL_NODE, build_graph, open_checkpointer
 from app.agents.state import AgentState
 from app.api.stream import AgentEvent, broadcaster
 from app.config import Settings, get_settings
-from app.db.models import Incident, IncidentEvent, IncidentStatus, Risk
+from app.db.models import (
+    ActionIntent,
+    Incident,
+    IncidentEvent,
+    IncidentStatus,
+    IntentStatus,
+    Risk,
+)
 from app.integrations.clients import Clients
 
 logger = logging.getLogger(__name__)
@@ -162,8 +170,11 @@ def recover_interrupted_incidents() -> list[str]:
     Called once at startup.  A run lives in the process that started it, so an
     incident still ``pending`` or ``investigating`` when Argus starts can never
     finish; without this it would look busy forever.  Such incidents become
-    ``failed`` with a note saying why.  Incidents in ``awaiting_approval`` are
-    left alone: their run is checkpointed and resumes when a human decides.
+    ``failed`` with a note saying why, and what the fix had done: built from
+    the incident's intents, it names each action that was applied, each one
+    that may or may not have been, and each one that was not made.  Incidents
+    in ``awaiting_approval`` are left alone: their run is checkpointed and
+    resumes when a human decides.
 
     Returns the ids of the incidents that were closed.
     """
@@ -177,17 +188,12 @@ def recover_interrupted_incidents() -> list[str]:
             )
         ).all()
         for incident in stuck:
-            message = (
-                "Argus was restarted while this incident was being handled, "
-                "so the run was lost."
-            )
-            if incident.decision == "approved":
-                message += (
-                    " A fix had been approved and may or may not have been applied: "
-                    "check the deployment before acting again."
-                )
-            else:
-                message += " No fix was applied by that run."
+            intents = session.exec(
+                select(ActionIntent)
+                .where(col(ActionIntent.incident_id) == incident.id)
+                .order_by(col(ActionIntent.id))
+            ).all()
+            message = _interrupted_note(incident, intents)
             incident.status = IncidentStatus.failed
             if not incident.report:
                 incident.report = (
@@ -209,6 +215,33 @@ def recover_interrupted_incidents() -> list[str]:
             "Closed %d incident(s) interrupted by a restart: %s", len(recovered), recovered
         )
     return recovered
+
+
+def _interrupted_note(incident: Incident, intents: Sequence[ActionIntent]) -> str:
+    """Why an incident was closed at startup, and what its fix had done.
+
+    An action is claimed before it is written, so an incident without intents
+    had nothing written by its run.
+    """
+    notes = ["Argus was restarted while this incident was being handled, so the run was lost."]
+    for intent in intents:
+        record = record_of(intent)
+        if intent.status is IntentStatus.applied and record is not None:
+            notes.append(f"Applied before the restart: {record.message}")
+        elif intent.status in {IntentStatus.started, IntentStatus.uncertain}:
+            notes.append(
+                f"{intent.action} may or may not have been applied: check "
+                f"{intent.deployment_name} in {intent.namespace} before acting again."
+            )
+        elif record is not None:
+            notes.append(f"Not applied: {record.message}")
+    if not intents:
+        notes.append(
+            "A fix had been approved, but no change had been made yet."
+            if incident.decision == "approved"
+            else "No fix was applied by that run."
+        )
+    return " ".join(notes)
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────

@@ -66,6 +66,7 @@ __all__ = [
     "highest_risk",
     "may_auto_apply",
     "should_auto_approve",
+    "validate_action",
 ]
 
 logger = logging.getLogger(__name__)
@@ -201,14 +202,8 @@ async def execute_action(
     """
     started_at = now_iso()
 
-    # 1. Allowlist check.
-    if action_name not in ACTIONS:
-        raise ActionNotAllowedError(action_name)
-
-    # 2. Namespace guard.
-    namespace = params.get("namespace")
-    if not isinstance(namespace, str) or namespace not in settings.watched_namespaces:
-        raise NamespaceNotWatchedError(str(namespace), settings.watched_namespaces)
+    # 1 and 2. Allowlist and namespace guard.
+    namespace = _watched_namespace(action_name, params, settings)
 
     # 3. Dry run: a record, and no cluster call at all.
     if settings.dry_run:
@@ -298,6 +293,26 @@ async def execute_action(
         before=before,
         after=after,
     )
+
+
+def validate_action(action_name: str, params: Mapping[str, Any], settings: Settings) -> None:
+    """Raise what ``execute_action`` would raise before any cluster call.
+
+    The allowlist, the namespace guard and the parameters (steps 1, 2 and 4),
+    so ``apply_fix`` claims an action only when it is about to be written.
+    """
+    _watched_namespace(action_name, params, settings)
+    _validated(action_name, params)
+
+
+def _watched_namespace(action_name: str, params: Mapping[str, Any], settings: Settings) -> str:
+    """Steps 1 and 2: the action is allowlisted and its namespace is watched."""
+    if action_name not in ACTIONS:
+        raise ActionNotAllowedError(action_name)
+    namespace = params.get("namespace")
+    if not isinstance(namespace, str) or namespace not in settings.watched_namespaces:
+        raise NamespaceNotWatchedError(str(namespace), settings.watched_namespaces)
+    return namespace
 
 
 def _detail(exc: Exception) -> str:

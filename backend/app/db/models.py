@@ -3,6 +3,8 @@
 Tables:
     Incident      — one row per detected problem, tracks the full lifecycle.
     IncidentEvent — append-only log of agent node transitions for an incident.
+    ActionIntent  — one row per action of a fix, claimed before it is written,
+                    so no action is ever written twice for one incident.
 
 Note: we do NOT use `from __future__ import annotations` here because SQLAlchemy
 relationship() resolution relies on real runtime annotations, not string-deferred ones.
@@ -12,6 +14,7 @@ import enum
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -64,6 +67,20 @@ class IncidentSource(enum.StrEnum):
 
     alertmanager = "alertmanager"
     manual = "manual"
+
+
+class IntentStatus(enum.StrEnum):
+    """Where one action of a fix stands (``action_intent``)."""
+
+    started = "started"
+    """Claimed: the write is about to be sent, or was sent and has no answer yet."""
+    applied = "applied"
+    refused = "refused"
+    """Out of bounds against the live Deployment, or the Deployment was gone."""
+    failed = "failed"
+    """The cluster rejected the write, or the Deployment could not be read first."""
+    uncertain = "uncertain"
+    """The write got no answer: it may or may not have been applied."""
 
 
 OPEN_STATUSES: frozenset[IncidentStatus] = frozenset(
@@ -124,6 +141,20 @@ class Incident(SQLModel, table=True):
     report: str | None = Field(default=None)
     """Markdown incident report written by the summarize node."""
 
+    decided_by: str | None = Field(default=None)
+    """The name the approver gave with the decision (P4-T06).  A record, not an
+    authentication."""
+
+    decided_at: datetime | None = Field(default=None)
+    """When the decision was recorded (P4-T06)."""
+
+    actions: str | None = Field(default=None)
+    """JSON list of ``app.actions.records.ActionRecord``: what the fix did, with
+    the Deployment before and after (P4-T02)."""
+
+    verification: str | None = Field(default=None)
+    """JSON of the verification after an applied fix (P4-T03)."""
+
     created_at: datetime = Field(default_factory=_utcnow)
     updated_at: datetime = Field(
         default_factory=_utcnow,
@@ -154,3 +185,38 @@ class IncidentEvent(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_utcnow)
 
     incident: Incident | None = Relationship(back_populates="events")
+
+
+class ActionIntent(SQLModel, table=True):
+    """One action of a fix, claimed before it is written.
+
+    ``apply_fix`` inserts the row (``started``) before the write and completes
+    it after.  The unique constraint on (incident, action) is what makes a
+    second write impossible: a resumed graph, a second run or a restart of
+    Argus finds the row and does not write again (``app.actions.intents``).
+    The applied rows are also the history the cooldown reads.
+    """
+
+    __tablename__ = "action_intent"
+    __table_args__ = (
+        UniqueConstraint("incident_id", "action", name="uq_action_intent_incident_action"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    incident_id: str = Field(foreign_key="incident.id", index=True)
+    action: str
+    """Name of the allowlisted action."""
+
+    namespace: str = Field(index=True)
+    deployment_name: str = Field(index=True)
+    """The Deployment the action writes to."""
+
+    params: str = Field(default="{}")
+    """JSON of the action's parameters as proposed."""
+
+    status: IntentStatus = Field(default=IntentStatus.started)
+    record: str | None = Field(default=None)
+    """JSON of the ``ActionRecord``, once the action finished."""
+
+    created_at: datetime = Field(default_factory=_utcnow)
+    finished_at: datetime | None = Field(default=None)

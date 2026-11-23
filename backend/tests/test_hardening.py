@@ -27,6 +27,8 @@ from sqlalchemy import Engine
 from sqlmodel import Session, create_engine, select
 
 import app.db.session as db_session_module
+from app.actions.intents import claim_intent, complete_intent
+from app.actions.records import ActionRecord, now_iso
 from app.api import agent as agent_module
 from app.api.agent import recover_interrupted_incidents, run_agent
 from app.config import Settings
@@ -57,6 +59,18 @@ def _add(session: Session, **fields: object) -> str:
     session.add(inc)
     session.commit()
     return inc.id
+
+
+def _record(status: str, message: str) -> ActionRecord:
+    now = now_iso()
+    return ActionRecord(
+        name="set_memory_limit",
+        params={},
+        status=status,  # type: ignore[arg-type]
+        message=message,
+        started_at=now,
+        finished_at=now,
+    )
 
 
 def _get(engine: Engine, incident_id: str) -> Incident:
@@ -209,10 +223,10 @@ class TestRestartRecovery:
         assert [event.type for event in events] == ["error"]
         assert "restarted" in json.loads(events[0].payload)["message"]
 
-    def test_interrupted_after_approval_says_the_fix_state_is_unknown(
+    def test_interrupted_after_approval_before_any_claim_changed_nothing(
         self, db_engine: Engine, db_session: Session
     ) -> None:
-        """Honesty over comfort: Argus cannot know whether the fix went through."""
+        """An action is claimed before it is written: no claim, no write."""
         incident_id = _add(
             db_session, status=IncidentStatus.investigating, decision="approved"
         )
@@ -220,7 +234,33 @@ class TestRestartRecovery:
 
         report = _get(db_engine, incident_id).report
         assert report is not None
-        assert "may or may not have been applied" in report
+        assert "A fix had been approved, but no change had been made yet." in report
+        assert "may or may not" not in report
+
+    def test_the_note_names_what_the_fix_had_done(
+        self, db_engine: Engine, db_session: Session
+    ) -> None:
+        """Built from the intents: applied, unknown, and not made."""
+        incident_id = _add(
+            db_session, status=IncidentStatus.investigating, decision="approved"
+        )
+        target = {"deployment_name": "memory-zombie", "namespace": "crypt"}
+        applied = claim_intent(incident_id, "set_memory_limit", target)
+        complete_intent(applied.intent_id, _record("applied", "Raised the memory limit."))
+        claim_intent(incident_id, "restart_deployment", target)  # stopped mid-write
+        refused = claim_intent(incident_id, "scale_deployment", target)
+        complete_intent(refused.intent_id, _record("refused", "Too many replicas."))
+
+        recover_interrupted_incidents()
+
+        report = _get(db_engine, incident_id).report
+        assert report is not None
+        assert "Applied before the restart: Raised the memory limit." in report
+        assert (
+            "restart_deployment may or may not have been applied: check memory-zombie in "
+            "crypt before acting again."
+        ) in report
+        assert "Not applied: Too many replicas." in report
         assert "No fix was applied" not in report
 
     def test_existing_report_is_kept(self, db_engine: Engine, db_session: Session) -> None:

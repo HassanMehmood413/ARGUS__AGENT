@@ -102,18 +102,22 @@ taken. The incident ends `escalated` with the reason.
 
 ### Intents
 
-Table `action_intent`: `id`, `incident_id`, `action`, `params` (JSON), `status`
-(`started`, `applied`, `refused`, `failed`), `record` (JSON of the ActionRecord),
-`created_at`, `finished_at`, and a unique constraint on (`incident_id`, `action`).
+Table `action_intent`: `id`, `incident_id`, `action`, `namespace`, `deployment_name`,
+`params` (JSON), `status` (`started`, `applied`, `refused`, `failed`, `uncertain`),
+`record` (JSON of the ActionRecord), `created_at`, `finished_at`, and a unique
+constraint on (`incident_id`, `action`).
 
 - `claim_intent(incident_id, action, params)` inserts a `started` row. If the insert
   hits the unique constraint, it returns the existing row instead, and `apply_fix`
   does not write:
   - existing `applied`: its record is reused; the fix counts as applied;
-  - existing `started`: Argus stopped during the write; the incident ends `escalated`,
-    "the fix may or may not have been applied";
-  - existing `refused` or `failed`: not retried.
-- `complete_intent(id, status, record)` after the write.
+  - existing `started`: Argus stopped during the write; the record is `uncertain` and
+    the incident ends `escalated`, "the change may or may not have been made";
+  - existing `refused`, `failed` or `uncertain`: not retried.
+- `complete_intent(id, record)` after the write; the intent takes the record's status.
+- An exception from `execute_action` leaves the intent `started`: whether the write
+  was sent is then unknown, so it is never repeated.
+- A dry run claims nothing.
 - Database work runs in a worker thread (`asyncio.to_thread`), as everywhere in a run.
 
 ### Verification
@@ -154,7 +158,10 @@ event that announces it.
 | `verifying` | the fix was applied; Argus is watching the app | yes |
 
 At startup, an incident still `fixing` or `verifying` ends `failed`, with a note built
-from its intents: which actions were applied, and that the verification did not finish.
+from its intents: which actions were applied, which may or may not have been, which
+were not made, and that the verification did not finish. (The same note closes an
+interrupted `pending` or `investigating` incident since P4-T05; an incident with no
+intent had nothing written, because an action is claimed before it is written.)
 
 ### Cooldown
 

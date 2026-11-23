@@ -254,6 +254,10 @@ like a key.
   then is refused and handed to a human. Each fix is recorded with the Deployment
   before and after, field by field. A write that gets no answer is never sent again:
   the incident goes to a human, because the change may or may not have been made.
+- Each action of a fix is claimed in the database before it is written, so it is
+  written at most once per incident, even when Argus restarts in the middle of a fix.
+  After such a restart the incident says which changes were made and which may or
+  may not have been.
 - Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
   `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
 - No crash loop is ever restarted: Kubernetes is already restarting the container. A

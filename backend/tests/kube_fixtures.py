@@ -581,7 +581,11 @@ def json_patch(target: dict[str, Any], operations: list[dict[str, Any]]) -> dict
 
 
 class FakeAppsApi:
-    """Answers like ``AppsV1Api`` from in-memory objects and records each call."""
+    """Answers like ``AppsV1Api`` from in-memory objects and records each call.
+
+    Set ``delay`` to make every call slow (seconds, on the worker thread), or
+    put an exception in ``failing_calls`` to make one call raise it.
+    """
 
     def __init__(
         self,
@@ -592,9 +596,12 @@ class FakeAppsApi:
         self.replica_sets = victim_replica_sets() if replica_sets is None else replica_sets
         self.calls: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
         self.failing_calls: dict[str, BaseException] = {}
+        self.delay = 0.0
 
     def _record(self, name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> None:
         self.calls.append((name, args, kwargs))
+        if self.delay:
+            time.sleep(self.delay)
         if name in self.failing_calls:
             raise self.failing_calls[name]
 

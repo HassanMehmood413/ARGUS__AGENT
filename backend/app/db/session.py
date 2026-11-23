@@ -27,12 +27,14 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from app.config import Settings, get_settings
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 """Bump whenever a table or column changes.
 
 History:
     1  incident, incident_event (T03)
     2  incident: deployment_name, source, fingerprint, evidence, diagnosis (T15)
+    3  action_intent; incident: decided_by, decided_at, actions, verification
+       (Phase 4, P4-T05)
 """
 
 

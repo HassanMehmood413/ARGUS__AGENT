@@ -47,6 +47,7 @@ from hypothesis import settings as h_settings
 from hypothesis import strategies as st
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
+from sqlalchemy import Engine
 
 from app.actions.registry import ACTIONS, ApprovalRequiredError
 from app.agents.diagnosis import Diagnosis, IncidentContext
@@ -862,10 +863,11 @@ class TestFailurePaths:
 
     @pytest.mark.anyio
     async def test_a_live_run_on_the_fake_cluster_fails_instead_of_faking_a_fix(
-        self, tmp_settings: Settings
+        self, tmp_settings: Settings, db_engine: Engine
     ) -> None:
         """The built-in data cannot be changed: a live run on it must fail, never
-        report 'resolved'.  (Startup refuses this setup; this is the backstop.)"""
+        report 'resolved'.  (Startup refuses this setup; this is the backstop.)
+        A live fix claims its actions in the database first, hence ``db_engine``."""
         live = tmp_settings.model_copy(update={"dry_run": False})
         incident_id = str(uuid.uuid4())
         config = _config(incident_id)

@@ -54,11 +54,10 @@ def _new_incident(**kwargs: Any) -> Incident:
 
 
 class TestSchema:
-    def test_both_tables_exist(self, db_engine: Engine) -> None:
+    def test_all_tables_exist(self, db_engine: Engine) -> None:
         insp = sa_inspect(db_engine)
         tables = insp.get_table_names()
-        assert "incident" in tables
-        assert "incident_event" in tables
+        assert {"incident", "incident_event", "action_intent"} <= set(tables)
 
     def test_incident_columns(self, db_engine: Engine) -> None:
         insp = sa_inspect(db_engine)
@@ -67,6 +66,7 @@ class TestSchema:
             "id", "pod_name", "namespace", "status", "severity",
             "proposed_action", "risk", "confidence", "decision",
             "decision_reason", "report", "created_at", "updated_at",
+            "decided_by", "decided_at", "actions", "verification",
         }
         assert expected <= cols
 
@@ -74,6 +74,16 @@ class TestSchema:
         insp = sa_inspect(db_engine)
         cols = {c["name"] for c in insp.get_columns("incident_event")}
         assert {"id", "incident_id", "type", "payload", "created_at"} <= cols
+
+    def test_action_intent_is_unique_per_incident_and_action(self, db_engine: Engine) -> None:
+        insp = sa_inspect(db_engine)
+        cols = {c["name"] for c in insp.get_columns("action_intent")}
+        assert {
+            "id", "incident_id", "action", "namespace", "deployment_name", "params",
+            "status", "record", "created_at", "finished_at",
+        } <= cols
+        unique = [set(u["column_names"]) for u in insp.get_unique_constraints("action_intent")]
+        assert {"incident_id", "action"} in unique
 
 
 # ── init_db ───────────────────────────────────────────────────────────────────
