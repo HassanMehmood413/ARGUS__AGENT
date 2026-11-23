@@ -142,6 +142,26 @@ class TestSummarize:
         assert (await summarize(state))["final_status"] == "resolved"
 
     @pytest.mark.anyio
+    async def test_the_report_lists_each_change_field_by_field(self) -> None:
+        record = {
+            **_record("applied", "Raised the memory limit of container app of web in crypt."),
+            "changes": [
+                {"field": "container app memory limit", "before": "64Mi", "after": "128Mi"},
+                {"field": "restarted at", "before": None, "after": "2026-11-23T10:42:00Z"},
+            ],
+        }
+        state = AgentState(
+            fix_outcome="applied", action_results=[record], diagnosis=_diagnosis()
+        )
+        report = (await summarize(state))["report"]
+
+        assert (
+            "- `applied`: Raised the memory limit of container app of web in crypt.\n"
+            "  - container app memory limit: 64Mi → 128Mi\n"
+            "  - restarted at: (none) → 2026-11-23T10:42:00Z\n"
+        ) in report
+
+    @pytest.mark.anyio
     @pytest.mark.parametrize("outcome", ["refused", "uncertain"])
     async def test_a_fix_that_could_not_be_made_is_escalated_with_its_reason(
         self, outcome: str

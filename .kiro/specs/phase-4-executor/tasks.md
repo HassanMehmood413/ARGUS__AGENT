@@ -98,7 +98,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R5*
 
-- [ ] 2. **P4-T02 — Snapshots in the incident** *(owner: Claude)*
+- [x] 2. **P4-T02 — Snapshots in the incident** *(owner: Claude)*
 
   - `Incident.actions` (JSON list of ActionRecord); the API returns them; the report
     lists the changes field by field.

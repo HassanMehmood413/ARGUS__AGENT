@@ -394,7 +394,9 @@ async def _on_node_finished(
         )
 
     elif node_name == "apply_fix":
-        typed_event = ("fix_applied", {"results": node_output.get("action_results", [])})
+        results = node_output.get("action_results", [])
+        fields = {"actions": json.dumps(results)}
+        typed_event = ("fix_applied", {"results": results})
 
     elif node_name == "summarize":
         status = _TERMINAL_STATUS.get(

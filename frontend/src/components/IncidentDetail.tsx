@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { ApiError, getIncident, getIncidentEvents } from "../api/client";
 import {
+  ACTION_STATUS_LABEL,
   actionLabel,
   diagnosisSource,
   formatConfidence,
@@ -17,7 +18,7 @@ import {
   targetName,
 } from "../lib/format";
 import { useIncidents } from "../state/IncidentsProvider";
-import type { Incident, IncidentEvent } from "../types/incident";
+import type { ActionRecord, Incident, IncidentEvent } from "../types/incident";
 import { ArgusEyes } from "./ArgusEyes";
 import { RiskBadge, StatusBadge } from "./Badges";
 
@@ -42,7 +43,7 @@ function describeEvent(event: IncidentEvent): string {
     case "awaiting_approval":
       return "Waiting for a human to approve the fix";
     case "fix_applied":
-      return "The fix was applied";
+      return describeFix(payload.results);
     case "escalated":
       return `Handed to a human: ${String(payload.reason ?? "no safe fix is known")}`;
     case "report_written":
@@ -52,6 +53,71 @@ function describeEvent(event: IncidentEvent): string {
     default:
       return event.type;
   }
+}
+
+/** The fix_applied event in words, from the status of each action. */
+function describeFix(results: unknown): string {
+  const statuses = Array.isArray(results)
+    ? results.map((result) => (result as Partial<ActionRecord>).status)
+    : [];
+  if (statuses.length > 0 && statuses.every((status) => status === "dry_run")) {
+    return "Dry run: the fix was recorded, nothing was changed";
+  }
+  if (statuses.length > 0 && statuses.every((status) => status === "applied")) {
+    return "The fix was applied";
+  }
+  const last = statuses.at(-1);
+  return last ? `The fix stopped: ${ACTION_STATUS_LABEL[last]}` : "The fix finished";
+}
+
+/** What the escalation section says about the cluster, from what the fix did. */
+function escalationNote(actions: ActionRecord[]): string {
+  if (actions.some((record) => record.status === "uncertain")) {
+    return "A change may or may not have been made: check the Deployment before acting.";
+  }
+  if (actions.some((record) => record.status === "applied")) {
+    return "Argus changed the Deployment: see What Argus changed.";
+  }
+  return "Nothing was changed.";
+}
+
+function ActionResult({ record }: { record: ActionRecord }) {
+  const label = actionLabel(record.name);
+  return (
+    <li className="flex flex-col gap-1">
+      <p>
+        <span className="font-semibold">{label}</span> — {ACTION_STATUS_LABEL[record.status]}
+      </p>
+      <p className="text-sm">{record.message}</p>
+      {record.changes.length > 0 && (
+        <table className="w-fit text-left text-sm" aria-label={`Changes made by ${label}`}>
+          <thead>
+            <tr>
+              <th scope="col" className="pr-4">
+                Field
+              </th>
+              <th scope="col" className="pr-4">
+                Before
+              </th>
+              <th scope="col">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {record.changes.map((change) => (
+              <tr key={change.field}>
+                <td className="pr-4">{change.field}</td>
+                <td className="pr-4">{change.before ?? "—"}</td>
+                <td>{change.after ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {record.status === "dry_run" && (
+        <p className="text-sm text-fog">Dry run: nothing was changed in the cluster.</p>
+      )}
+    </li>
+  );
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -166,8 +232,8 @@ export function IncidentDetail() {
         <Section title="Why Argus did not act">
           <p>{diagnosis?.escalationReason || "No safe automatic fix is known for this problem."}</p>
           <p className="mt-1 text-sm text-fog">
-            Nothing was changed. The diagnosis and the evidence below are what a human needs to
-            take it from here.
+            {escalationNote(incident.actions)} The diagnosis and the evidence below are what a
+            human needs to take it from here.
           </p>
         </Section>
       )}
@@ -223,6 +289,16 @@ export function IncidentDetail() {
           <p>Argus has not diagnosed this incident yet.</p>
         )}
       </Section>
+
+      {incident.actions.length > 0 && (
+        <Section title="What Argus changed">
+          <ul className="flex flex-col gap-3">
+            {incident.actions.map((record) => (
+              <ActionResult key={record.name} record={record} />
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Evidence">
         {evidence ? (

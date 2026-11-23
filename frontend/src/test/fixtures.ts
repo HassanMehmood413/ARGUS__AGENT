@@ -1,4 +1,11 @@
-import type { Diagnosis, Evidence, Incident, IncidentEvent } from "../types/incident";
+import type {
+  ActionRecord,
+  DeploymentSnapshot,
+  Diagnosis,
+  Evidence,
+  Incident,
+  IncidentEvent,
+} from "../types/incident";
 
 /** memory-zombie as a real cluster reports it: phase Running, container waiting. */
 export const oomEvidence: Evidence = {
@@ -86,6 +93,54 @@ export const oomDiagnosis: Diagnosis = {
   promptVersion: null,
 };
 
+const zombieBefore: DeploymentSnapshot = {
+  name: "memory-zombie",
+  namespace: "crypt",
+  revision: 1,
+  generation: 1,
+  observedGeneration: 1,
+  replicas: 1,
+  readyReplicas: 0,
+  updatedReplicas: 1,
+  availableReplicas: 0,
+  restartedAt: null,
+  containers: [
+    {
+      name: "app",
+      image: "memory-zombie:1.0",
+      memoryLimit: "64Mi",
+      memoryRequest: "32Mi",
+      cpuLimit: null,
+      cpuRequest: "10m",
+    },
+  ],
+};
+
+/** set_memory_limit on memory-zombie, as the cluster accepted it. */
+export function makeActionRecord(overrides: Partial<ActionRecord> = {}): ActionRecord {
+  return {
+    name: "set_memory_limit",
+    params: {
+      deployment_name: "memory-zombie",
+      namespace: "crypt",
+      container: "app",
+      memory_limit: "128Mi",
+    },
+    status: "applied",
+    message: "Raised the memory limit of container app of memory-zombie in crypt from 64Mi to 128Mi.",
+    before: zombieBefore,
+    after: {
+      ...zombieBefore,
+      generation: 2,
+      containers: [{ ...zombieBefore.containers[0]!, memoryLimit: "128Mi" }],
+    },
+    changes: [{ field: "container app memory limit", before: "64Mi", after: "128Mi" }],
+    startedAt: "2026-11-22T08:00:05Z",
+    finishedAt: "2026-11-22T08:00:06Z",
+    ...overrides,
+  };
+}
+
 export function makeIncident(overrides: Partial<Incident> = {}): Incident {
   return {
     id: "inc-1",
@@ -103,6 +158,7 @@ export function makeIncident(overrides: Partial<Incident> = {}): Incident {
     report: null,
     evidence: oomEvidence,
     diagnosis: oomDiagnosis,
+    actions: [],
     createdAt: "2026-11-22T08:00:00Z",
     updatedAt: "2026-11-22T08:00:04Z",
     ...overrides,

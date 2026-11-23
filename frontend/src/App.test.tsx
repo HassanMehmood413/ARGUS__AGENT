@@ -6,7 +6,7 @@ import * as client from "./api/client";
 import type { EventStreamHandlers } from "./api/client";
 import { App } from "./App";
 import { IncidentsProvider } from "./state/IncidentsProvider";
-import { makeEvent, makeIncident } from "./test/fixtures";
+import { makeActionRecord, makeEvent, makeIncident } from "./test/fixtures";
 import type { AgentEvent, Incident } from "./types/incident";
 
 vi.mock("./api/client", async (importOriginal) => {
@@ -352,6 +352,89 @@ describe("incident case file", () => {
     await renderApp("/incidents/inc-1");
 
     expect(await screen.findByRole("list", { name: "Guardrail notes" })).toHaveTextContent(note);
+  });
+
+  it("shows what Argus changed, field by field", async () => {
+    const record = makeActionRecord();
+    const incident = makeIncident({ status: "resolved", actions: [record] });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "fix_applied", payload: { results: [record] } }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const heading = await screen.findByRole("heading", { name: "What Argus changed" });
+    expect(heading.parentElement).toHaveTextContent("Set memory limit — Applied");
+    expect(heading.parentElement).toHaveTextContent(record.message);
+    const changes = screen.getByRole("table", { name: "Changes made by Set memory limit" });
+    const rows = within(changes).getAllByRole("row");
+    expect(rows[1]).toHaveTextContent("container app memory limit64Mi128Mi");
+    expect(await screen.findByText("— The fix was applied")).toBeVisible();
+  });
+
+  it("says a dry run changed nothing", async () => {
+    const record = makeActionRecord({
+      status: "dry_run",
+      message: "would set_memory_limit memory-zombie in crypt",
+      before: null,
+      after: null,
+      changes: [],
+    });
+    const incident = makeIncident({ status: "resolved", actions: [record] });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "fix_applied", payload: { results: [record] } }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const heading = await screen.findByRole("heading", { name: "What Argus changed" });
+    expect(heading.parentElement).toHaveTextContent("Set memory limit — Dry run");
+    expect(heading.parentElement).toHaveTextContent("Dry run: nothing was changed in the cluster.");
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      await screen.findByText("— Dry run: the fix was recorded, nothing was changed"),
+    ).toBeVisible();
+  });
+
+  it("never says nothing was changed when a change may have been made", async () => {
+    const message =
+      "No answer to the Kubernetes write 'set_memory_limit'; the change may or may not have " +
+      "been made. Check memory-zombie in crypt before changing it again.";
+    const record = makeActionRecord({ status: "uncertain", message, after: null, changes: [] });
+    const incident = makeIncident({
+      status: "escalated",
+      actions: [record],
+      diagnosis: { ...makeIncident().diagnosis!, escalate: true, escalationReason: message },
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "fix_applied", payload: { results: [record] } }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    const why = await screen.findByRole("heading", { name: "Why Argus did not act" });
+    expect(why.parentElement).toHaveTextContent("A change may or may not have been made");
+    expect(why.parentElement).not.toHaveTextContent("Nothing was changed.");
+    const changed = screen.getByRole("heading", { name: "What Argus changed" });
+    expect(changed.parentElement).toHaveTextContent("Set memory limit — Outcome unknown");
+    expect(await screen.findByText("— The fix stopped: Outcome unknown")).toBeVisible();
+  });
+
+  it("does not show what Argus changed before a fix ran", async () => {
+    const incident = makeIncident();
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+
+    await renderApp("/incidents/inc-1");
+    await screen.findByRole("heading", { name: "memory-zombie" });
+
+    expect(screen.queryByRole("heading", { name: "What Argus changed" })).toBeNull();
   });
 
   it("does not show the escalation section for an incident Argus fixed", async () => {

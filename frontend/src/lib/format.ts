@@ -6,6 +6,7 @@
  */
 
 import type {
+  ActionStatus,
   Diagnosis,
   Incident,
   IncidentStatus,
@@ -22,6 +23,14 @@ export const STATUS_LABEL: Record<IncidentStatus, string> = {
   rejected: "Fix rejected",
   escalated: "Needs a human",
   failed: "Failed",
+};
+
+export const ACTION_STATUS_LABEL: Record<ActionStatus, string> = {
+  dry_run: "Dry run",
+  applied: "Applied",
+  refused: "Refused",
+  failed: "Failed",
+  uncertain: "Outcome unknown",
 };
 
 export const SEVERITY_LABEL: Record<Severity, string> = {

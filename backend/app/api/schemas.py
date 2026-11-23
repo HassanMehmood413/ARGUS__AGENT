@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 
+from app.actions.records import ActionRecord
 from app.agents.diagnosis import Diagnosis
 from app.agents.evidence import Evidence
 from app.db.models import IncidentSource, IncidentStatus, Risk, Severity
@@ -33,6 +34,11 @@ def _parse_json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
+def _parse_json_list(value: Any) -> Any:
+    """A JSON list column; an empty column is an empty list."""
+    return [] if value is None else _parse_json(value)
+
+
 class IncidentResponse(CamelModel):
     """Incident as returned by the API."""
 
@@ -51,11 +57,16 @@ class IncidentResponse(CamelModel):
     report: str | None
     evidence: Evidence | None
     diagnosis: Diagnosis | None
+    actions: list[ActionRecord]
+    """What the fix did, one record per action, with the Deployment before and
+    after and the changes field by field.  Empty until a fix ran."""
+
     created_at: datetime
     updated_at: datetime
 
     _utc = field_validator("created_at", "updated_at")(as_utc)
     _json = field_validator("evidence", "diagnosis", mode="before")(_parse_json)
+    _json_list = field_validator("actions", mode="before")(_parse_json_list)
 
 
 class IncidentEventResponse(CamelModel):

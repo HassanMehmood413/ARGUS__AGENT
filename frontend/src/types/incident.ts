@@ -141,6 +141,44 @@ export interface Diagnosis {
   promptVersion: string | null;
 }
 
+/** The Deployment at one moment: read just before a fix, or answered by the write. */
+export interface DeploymentSnapshot {
+  name: string;
+  namespace: string;
+  revision: number;
+  generation: number;
+  observedGeneration: number;
+  replicas: number;
+  readyReplicas: number;
+  updatedReplicas: number;
+  availableReplicas: number;
+  restartedAt: string | null;
+  containers: ContainerEvidence[];
+}
+
+/** One field a fix changed, in words: "container app memory limit", 64Mi → 128Mi. */
+export interface FieldChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
+export type ActionStatus = "dry_run" | "applied" | "refused" | "failed" | "uncertain";
+
+/** One action of a fix, as it was run. */
+export interface ActionRecord {
+  name: string;
+  params: Record<string, unknown>;
+  status: ActionStatus;
+  /** One sentence: what was done, or why nothing was. */
+  message: string;
+  before: DeploymentSnapshot | null;
+  after: DeploymentSnapshot | null;
+  changes: FieldChange[];
+  startedAt: string;
+  finishedAt: string;
+}
+
 export interface Incident {
   id: string;
   podName: string;
@@ -157,6 +195,8 @@ export interface Incident {
   report: string | null;
   evidence: Evidence | null;
   diagnosis: Diagnosis | null;
+  /** What the fix did, one record per action. Empty until a fix ran. */
+  actions: ActionRecord[];
   createdAt: string;
   updatedAt: string;
 }

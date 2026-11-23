@@ -126,9 +126,10 @@ class TestListIncidents:
         assert set(item.keys()) == {
             "id", "podName", "namespace", "deploymentName", "source", "status", "severity",
             "proposedAction", "risk", "confidence", "decision", "decisionReason", "report",
-            "evidence", "diagnosis", "createdAt", "updatedAt",
+            "evidence", "diagnosis", "actions", "createdAt", "updatedAt",
         }
         assert item["id"] == inc.id
+        assert item["actions"] == []
         assert item["status"] == "pending"
         assert item["severity"] == "medium"
         assert item["source"] == "alertmanager"
@@ -460,6 +461,10 @@ class TestLowRiskFlow:
         after = _get_incident(client, incident_id)
         assert after["status"] == "resolved"
         assert "would set_memory_limit memory-zombie in default" in after["report"]
+        (record,) = after["actions"]
+        assert (record["name"], record["status"]) == ("set_memory_limit", "dry_run")
+        assert record["message"] == "would set_memory_limit memory-zombie in default"
+        assert {"startedAt", "finishedAt", "before", "after", "changes"} <= set(record)
 
     def test_run_stays_inside_the_temporary_database(self, client: TestClient) -> None:
         """Neither the incident table nor the checkpoints may leak into argus.db."""

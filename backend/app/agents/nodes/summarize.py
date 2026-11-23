@@ -111,11 +111,17 @@ def _no_fix_text(state: AgentState) -> str:
 
 
 def _outcome_lines(state: AgentState) -> list[str]:
+    """One line per action that ran, and under it each field it changed."""
     lines: list[str] = []
     for result in state.get("action_results", []):
         status = result.get("status", "unknown")
         message = result.get("message") or result.get("deployment", "")
-        lines.append(f"`{status}`: {message}")
+        line = f"`{status}`: {message}"
+        for change in result.get("changes") or []:
+            before = change.get("before") or "(none)"
+            after = change.get("after") or "(none)"
+            line += f"\n  - {change.get('field')}: {before} → {after}"
+        lines.append(line)
     return lines
 
 

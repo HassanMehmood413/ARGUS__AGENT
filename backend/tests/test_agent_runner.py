@@ -137,6 +137,31 @@ class TestRunAgentLowRisk:
         assert by_type["report_written"]["status"] == "resolved"
         assert by_type["report_written"]["report_length"] > 0
 
+    @pytest.mark.anyio
+    async def test_the_records_are_stored_before_fix_applied_is_announced(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        stored_at_announcement: list[str | None] = []
+        original = agent_module.broadcaster.broadcast
+
+        async def _check(event: AgentEvent) -> None:
+            if event.type == "fix_applied":
+                stored_at_announcement.append(_load(db_engine, event.incident_id).actions)
+            await original(event)
+
+        monkeypatch.setattr(agent_module.broadcaster, "broadcast", _check)
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
+
+        (stored,) = stored_at_announcement
+        assert stored is not None
+        (record,) = json.loads(stored)
+        assert (record["name"], record["status"]) == ("restart_deployment", "dry_run")
+        assert json.loads(_load(db_engine, incident_id).actions or "[]") == [record]
+
 
 class TestEventLog:
     """Every broadcast event is also stored, in the same order (task T18)."""
