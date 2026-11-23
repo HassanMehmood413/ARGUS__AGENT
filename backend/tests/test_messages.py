@@ -609,6 +609,18 @@ class TestSafeText:
         assert "notarealtoken0123456789" not in text
         assert redact_secrets(text) == text
 
+    def test_two_safe_texts_side_by_side_are_safe_too(self) -> None:
+        """Found by Property 6: a person called "AUTHORIZATION:" followed by
+        Argus's own "rejected the fix" reads like a header and its value."""
+        incident = _decided(
+            _incident("rejected"), "rejected", by="AUTHORIZATION:", reason="AUTHORIZATION:"
+        )
+        message = compose(incident, SETTINGS)
+        assert message is not None
+        text = message.plain(LINK)
+        assert redact_secrets(text) == text
+        assert all(redact_secrets(line.text) == line.text for line in message.lines)
+
     def test_a_long_text_is_cut_to_one_line(self) -> None:
         cut = safe_text("first line\nsecond line " + "x" * 1000)
         assert "\n" not in cut

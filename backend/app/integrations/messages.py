@@ -33,6 +33,12 @@ redacted, made one line, cut to ``MAX_TEXT`` characters.  Nothing from logs or
 event messages is ever used.  Escaping is the channel's job: a Message holds
 plain text.
 
+Two safe texts side by side can still read like a secret: a person called
+"Authorization:" followed by Argus's "rejected the fix" looks like a header
+and its value.  So every line, and every text a channel sends, passes through
+``redact_secrets`` once more as its very last step (redaction is idempotent,
+so nothing it sends has anything left to redact).
+
 Every reason a message gives for asking comes from ``approval_reasons``, the
 routing rule itself, so a message never gives a reason the router did not use.
 """
@@ -122,7 +128,8 @@ class Message:
         lines = [line.plain() for line in self.lines]
         if self.asks:
             lines.append(ASK)
-        return f"{self.headline}\n\n" + "\n".join(lines) + f"\n\nCase file: {link}"
+        text = f"{self.headline}\n\n" + "\n".join(lines) + f"\n\nCase file: {link}"
+        return redact_secrets(text)
 
 
 def safe_text(text: object, limit: int = MAX_TEXT) -> str:
@@ -405,7 +412,7 @@ def compose(incident: Incident, settings: Settings) -> Message | None:
             root_cause=root_cause,
             kind=kind,
             headline=headline,
-            lines=lines,
+            lines=tuple(Line(line.label, redact_secrets(line.text)) for line in lines),
             asks=asks,
             follow_up=incident.decision is not None,
         )

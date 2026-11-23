@@ -332,11 +332,37 @@ def _notifier(settings: Settings, clients: Clients | None) -> Notifier:
     return Notifier(settings)
 
 
-def _message(incident_id: str, settings: Settings) -> Message | None:
-    """The message about the incident as it is stored now (blocking)."""
+def _message(incident_id: str, settings: Settings) -> tuple[Message | None, int | None]:
+    """The message about the incident as it is stored now, and the Telegram
+    message it replies to (blocking)."""
     with Session(db_session_module.engine) as session:
         incident = session.get(Incident, incident_id)
-        return compose(incident, settings) if incident is not None else None
+        if incident is None:
+            return None, None
+        return compose(incident, settings), _telegram_thread(session, incident_id)
+
+
+def _telegram_thread(session: Session, incident_id: str) -> int | None:
+    """The incident's first Telegram message, which its later ones reply to."""
+    events = session.exec(
+        select(IncidentEvent)
+        .where(
+            col(IncidentEvent.incident_id) == incident_id,
+            col(IncidentEvent.type) == "notification_sent",
+        )
+        .order_by(col(IncidentEvent.id))
+    ).all()
+    for event in events:
+        try:
+            payload = json.loads(event.payload)
+        except ValueError:
+            continue
+        if not isinstance(payload, dict) or payload.get("channel") != "telegram":
+            continue
+        message_id = payload.get("message_id")
+        if isinstance(message_id, int):
+            return message_id
+    return None
 
 
 async def _notify(incident_id: str, notifier: Notifier, settings: Settings) -> None:
@@ -345,21 +371,25 @@ async def _notify(incident_id: str, notifier: Notifier, settings: Settings) -> N
     Called when a run ends or pauses, after the incident is stored: a fix
     applied by itself, a fix that waits for approval, an escalation, a failure,
     the end of the run that follows a decision.  The notifier never raises and
-    takes at most a few seconds; each channel's outcome becomes an event.
-    Nothing is sent when no channel is configured.
+    takes at most a few seconds; each channel's outcome becomes an event, with
+    Telegram's message id, so a later message about the incident replies to
+    the first one.  Nothing is sent when no channel is configured.
     """
     if not notifier.channels:
         return
     try:
-        message = await asyncio.to_thread(_message, incident_id, settings)
+        message, reply_to = await asyncio.to_thread(_message, incident_id, settings)
     except Exception:  # noqa: BLE001 - a notification must never break a run
         logger.exception("Could not read incident_id=%s to notify", incident_id)
         return
     if message is None:
         return
-    for outcome in await notifier.notify(message):
+    for outcome in await notifier.notify(message, reply_to):
         if outcome.sent:
-            await _publish("notification_sent", incident_id, {"channel": outcome.channel})
+            sent: dict[str, Any] = {"channel": outcome.channel}
+            if outcome.message_id is not None:
+                sent["message_id"] = outcome.message_id
+            await _publish("notification_sent", incident_id, sent)
         else:
             await _publish(
                 "notification_failed",

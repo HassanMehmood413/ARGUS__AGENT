@@ -200,9 +200,9 @@ class Settings(BaseSettings):
     """True for the public demo.  Requires ACCESS_CODE and WEBHOOK_TOKEN."""
 
     # ── Notifications ─────────────────────────────────────────────────────────
-    # A message goes out when an incident waits for approval, is escalated or
-    # fails (app.integrations.notify).  Both URLs are secrets: anyone who has
-    # one can post to the channel.
+    # A message in plain words goes out whenever a run stops or pauses
+    # (app.integrations.notify, app.integrations.messages).  The URLs and the
+    # bot token are secrets: anyone who has one can post to the channel.
 
     notify_slack_webhook_url: SecretStr = SecretStr("")
     """A Slack incoming webhook (https://hooks.slack.com/...).  Empty: no
@@ -215,6 +215,19 @@ class Settings(BaseSettings):
     public_base_url: str = "http://localhost:5173"
     """Where people open the dashboard; a notification links to
     PUBLIC_BASE_URL/incidents/<id>."""
+
+    telegram_bot_token: SecretStr = SecretStr("")
+    """The token @BotFather gives a bot.  Empty: no Telegram.  A secret: it is
+    part of every Bot API address."""
+
+    telegram_chat_id: str = ""
+    """The chat Argus writes to: a whole number, positive for a person's
+    private chat with the bot, negative for a group.  Required with the token;
+    ``make telegram-check`` lists the chats that wrote to the bot."""
+
+    telegram_approver_ids: Annotated[list[int], NoDecode] = []
+    """Telegram user ids that may press Approve or Reject.  Empty: only the
+    owner of the private chat TELEGRAM_CHAT_ID."""
 
     # ── Persistence ───────────────────────────────────────────────────────────
 
@@ -237,7 +250,11 @@ class Settings(BaseSettings):
     # ── Validators ────────────────────────────────────────────────────────────
 
     @field_validator(
-        "watched_namespaces", "auto_approve_risk_levels", "cors_origins", mode="before"
+        "watched_namespaces",
+        "auto_approve_risk_levels",
+        "cors_origins",
+        "telegram_approver_ids",
+        mode="before",
     )
     @classmethod
     def _parse_list(cls, v: object) -> object:
@@ -341,6 +358,38 @@ class Settings(BaseSettings):
             )
         return SecretStr(url)
 
+    @field_validator("telegram_bot_token")
+    @classmethod
+    def _telegram_token_valid(cls, v: SecretStr) -> SecretStr:
+        token = v.get_secret_value().strip()
+        if token and not _TELEGRAM_TOKEN.fullmatch(token):
+            # The value is a secret: the message names the setting, never the value.
+            raise ValueError(
+                "telegram_bot_token must be the token @BotFather gives "
+                "(digits, a colon, then letters, digits, '_' or '-'), or empty"
+            )
+        return SecretStr(token)
+
+    @field_validator("telegram_chat_id")
+    @classmethod
+    def _telegram_chat_valid(cls, v: str) -> str:
+        chat = v.strip()
+        if chat and not re.fullmatch(r"-?[1-9][0-9]{0,19}", chat):
+            raise ValueError(
+                f"telegram_chat_id must be a whole number (negative for a group), got '{v}'"
+            )
+        return chat
+
+    @field_validator("telegram_approver_ids")
+    @classmethod
+    def _telegram_approvers_valid(cls, v: list[int]) -> list[int]:
+        wrong = [user for user in v if user <= 0]
+        if wrong:
+            raise ValueError(
+                f"telegram_approver_ids must be Telegram user ids (positive numbers), got {wrong}"
+            )
+        return v
+
     @field_validator("public_base_url")
     @classmethod
     def _public_base_url_valid(cls, v: str) -> str:
@@ -410,6 +459,9 @@ class Settings(BaseSettings):
 
 MIN_ACCESS_CODE_LENGTH = 12
 
+_TELEGRAM_TOKEN = re.compile(r"[0-9]{5,16}:[A-Za-z0-9_-]{30,64}")
+"""The shape of a bot token: the bot's id, a colon, and the secret part."""
+
 
 def access_code_required(settings: Settings) -> bool:
     """True when changes to the cluster need the access code."""
@@ -449,6 +501,30 @@ def validate_safety_settings(settings: Settings) -> list[str]:
                 "DRY_RUN=false without WEBHOOK_TOKEN: anyone who can reach this port can "
                 "send alerts. Acceptable only on a developer machine."
             )
+    return warnings
+
+
+def validate_telegram_settings(settings: Settings) -> list[str]:
+    """Refuse a Telegram setup Argus could not use; return the warnings to log.
+
+    Called once at startup.  A token without a chat would leave Argus with no
+    one to write to.  The message names settings, never a value.
+    """
+    token = bool(settings.telegram_bot_token.get_secret_value())
+    chat = settings.telegram_chat_id
+    if token and not chat:
+        raise ValueError(
+            "TELEGRAM_BOT_TOKEN is set but TELEGRAM_CHAT_ID is not: Argus would not know "
+            "where to write. Run make telegram-check to see the chats that wrote to the bot."
+        )
+    warnings: list[str] = []
+    if chat and not token:
+        warnings.append("TELEGRAM_CHAT_ID is set without TELEGRAM_BOT_TOKEN: no Telegram messages.")
+    if token and chat.startswith("-") and not settings.telegram_approver_ids:
+        warnings.append(
+            "TELEGRAM_CHAT_ID is a group and TELEGRAM_APPROVER_IDS is empty: nobody can "
+            "approve in Telegram, so messages there carry no buttons."
+        )
     return warnings
 
 

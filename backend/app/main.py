@@ -16,7 +16,12 @@ from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.stream import router as stream_router
 from app.api.webhooks import router as webhooks_router
-from app.config import Settings, get_settings, validate_safety_settings
+from app.config import (
+    Settings,
+    get_settings,
+    validate_safety_settings,
+    validate_telegram_settings,
+)
 from app.db.session import init_db
 from app.integrations.clients import build_clients
 from app.integrations.llm import validate_llm_settings
@@ -45,6 +50,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Live fixes and a public demo need an access code (and the demo a
         # webhook token); without them the application does not start.
         for warning in validate_safety_settings(resolved):
+            logger.warning(warning)
+        # A Telegram token without a chat, or a chat id that is not a number,
+        # stops the application here.
+        for warning in validate_telegram_settings(resolved):
             logger.warning(warning)
         # Fails here, before any request is served, if the database file was
         # created by a different schema version.

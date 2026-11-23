@@ -21,12 +21,14 @@
 │   │   ├── integrations/   # kubernetes.py (interface), kubernetes_fake.py,
 │   │   │                   # kubernetes_real.py, prometheus.py, redaction.py,
 │   │   │                   # clients.py (chooses fake or real), llm.py, notify.py,
-│   │                   # messages.py (an incident in plain words)
+│   │                   # messages.py (an incident in plain words), telegram.py,
+│   │                   # hidden_urls.py (secret addresses kept out of the logs)
 │   │   ├── actions/        # registry (allowlist, execute_action), bounds (against
 │   │   │                   # the live Deployment), records, intents (at most once)
 │   │   └── db/             # models, session
 │   ├── scripts/            # record_llm_fixtures.py (run by hand, with a key),
-│   │                       # rbac_check.py (run by make rbac-check)
+│   │                       # rbac_check.py (run by make rbac-check),
+│   │                       # telegram_check.py (run by make telegram-check)
 │   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
 │                           # tests; fixtures/llm/ holds recorded LLM answers
 ├── frontend/

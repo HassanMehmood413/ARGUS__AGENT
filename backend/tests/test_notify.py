@@ -506,6 +506,9 @@ def _answer(kind: str) -> Handler:
     return handler
 
 
+_TELEGRAM_TOKEN = "".join(["4242424242", ":", "notarealtelegramtoken", "0" * 15])
+
+
 def _incident_with(text: str, deployment: str, status: str) -> Incident:
     """An incident whose every free text is *text*."""
     decided = status in {"rejected", "resolved"}
@@ -545,15 +548,23 @@ def test_property_6_a_notification_cannot_leak_or_block(
     text: str, deployment: str, status: str, answer: str
 ) -> None:
     recorder = Recorder(_answer(answer))
-    notifier = Notifier(_settings(), recorder.transport)
-    message = compose(_incident_with(text, deployment, status), _settings())
+    settings = _settings(
+        telegram_bot_token=SecretStr(_TELEGRAM_TOKEN), telegram_chat_id="5550001"
+    )
+    notifier = Notifier(settings, recorder.transport)
+    message = compose(_incident_with(text, deployment, status), settings)
 
     if message is None:
         assert status == "investigating"
         return
-    outcomes = asyncio.run(notifier.notify(message))  # must not raise
+    outcomes = asyncio.run(notifier.notify(message, reply_to=7))  # must not raise
 
-    assert len(outcomes) == 2
+    assert len(outcomes) == 3
+    assert {request.url.host for request in recorder.requests} == {
+        "hooks.slack.com",
+        "localhost",
+        "api.telegram.org",
+    }
     for request in recorder.requests:
         sent = request.content.decode("utf-8")
         payload = json.loads(sent)

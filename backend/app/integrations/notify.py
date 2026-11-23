@@ -6,7 +6,8 @@ approval, is escalated, fails, is resolved or is rejected
 (``NOTIFIED_STATUSES``).  What it says comes from ``app.integrations.messages``
 (the incident in plain words); this module only formats and sends it, to a
 Slack incoming webhook (``NOTIFY_SLACK_WEBHOOK_URL``), to any endpoint that
-takes JSON (``NOTIFY_WEBHOOK_URL``), or to both.
+takes JSON (``NOTIFY_WEBHOOK_URL``), to a Telegram chat (``TELEGRAM_BOT_TOKEN``
+and ``TELEGRAM_CHAT_ID``), or to any of them together.
 
 ========  ======================================================================
 Channel   Body
@@ -16,6 +17,10 @@ slack     ``{"text": ...}``: the headline in bold, the lines, for a message
 webhook   ``{"incident_id", "status", "deployment", "namespace", "severity",
           "risk", "root_cause", "url", "headline", "text"}``; ``text`` is the
           whole message as plain text
+telegram  ``sendMessage`` in HTML mode (``app.integrations.telegram``): the
+          headline and labels in bold, the link; a message that asks carries
+          the buttons Approve and Reject when a Telegram approver can exist;
+          a later message about the incident replies to its first one
 ========  ======================================================================
 
 What a message may carry is limited on purpose: every text Argus did not
@@ -27,11 +32,10 @@ a mention.
 A notification can never stop or slow down an incident: ``notify`` never
 raises, all channels together get at most ``TIMEOUT_SECONDS``, and a failure
 is reported by its kind only (``HTTP 500``, ``ConnectError``), never with the
-URL, which is a secret.
+URL, which is a secret, nor with what the endpoint answered.
 
-The URLs also stay out of the logs.  ``httpx`` logs the URL of every request
-at INFO; a filter on its logger replaces a notification URL with a
-placeholder, whatever the log level of the deployment is.
+The URLs and the Telegram API addresses (which contain the bot token) also
+stay out of the logs: see ``app.integrations.hidden_urls``.
 """
 
 from __future__ import annotations
@@ -44,6 +48,15 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 
 from app.config import Settings
+from app.integrations.hidden_urls import HIDDEN_URL, hide_url
+from app.integrations.redaction import redact_secrets
+from app.integrations.telegram import (
+    TelegramBot,
+    TelegramError,
+    approvals_possible,
+    keyboard,
+    telegram_text,
+)
 
 if TYPE_CHECKING:
     # Only a type here: app.integrations.messages imports the registry, which
@@ -52,6 +65,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ASK",
+    "HIDDEN_URL",
     "NOTIFIED_STATUSES",
     "TIMEOUT_SECONDS",
     "Notifier",
@@ -71,36 +85,7 @@ NOTIFIED_STATUSES: frozenset[str] = frozenset(
 ASK = "Approve or reject it in the case file."
 """The last line of a message that asks, on a channel without buttons."""
 
-Channel = Literal["slack", "webhook"]
-
-HIDDEN_URL = "[notification endpoint]"
-
-
-class _NotificationUrlFilter(logging.Filter):
-    """Replaces the URL of a notification in a log record with a placeholder.
-
-    A webhook URL is a secret: anyone who has it can post to the channel.
-    Requests to anything else (Prometheus, for example) are logged as before.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.urls: set[str] = set()
-
-    def hide(self, *urls: str) -> None:
-        for url in urls:
-            if url:
-                # As configured, and as httpx writes it after normalising it.
-                self.urls.update({url, str(httpx.URL(url))})
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if self.urls and isinstance(record.args, tuple):
-            record.args = tuple(HIDDEN_URL if str(arg) in self.urls else arg for arg in record.args)
-        return True
-
-
-_url_filter = _NotificationUrlFilter()
-logging.getLogger("httpx").addFilter(_url_filter)
+Channel = Literal["slack", "webhook", "telegram"]
 
 
 @dataclass(frozen=True)
@@ -111,6 +96,9 @@ class Outcome:
     sent: bool
     kind: str | None = None
     """Why it failed, by kind only: ``HTTP 500``, ``ConnectError``, ``TimeoutError``."""
+
+    message_id: int | None = None
+    """Telegram's id of the message sent, which later messages reply to."""
 
 
 def _slack_escape(text: str) -> str:
@@ -126,7 +114,14 @@ class Notifier:
         self._webhook = settings.notify_webhook_url.get_secret_value()
         self._base_url = settings.public_base_url
         self._transport = transport
-        _url_filter.hide(self._slack, self._webhook)
+        hide_url(self._slack, self._webhook)
+        # Telegram needs the token and the chat (the startup check refuses one
+        # without the other).
+        self._telegram = (
+            TelegramBot.from_settings(settings, transport) if settings.telegram_chat_id else None
+        )
+        self._telegram_chat = int(settings.telegram_chat_id or 0)
+        self._buttons = approvals_possible(settings)
 
     @property
     def channels(self) -> list[Channel]:
@@ -136,6 +131,8 @@ class Notifier:
             found.append("slack")
         if self._webhook:
             found.append("webhook")
+        if self._telegram is not None:
+            found.append("telegram")
         return found
 
     def link(self, incident_id: str) -> str:
@@ -149,7 +146,7 @@ class Notifier:
         if message.asks:
             lines.append(ASK)
         lines.append(f"<{self.link(message.incident_id)}|Open the case file>")
-        return {"text": "\n".join(lines)}
+        return {"text": redact_secrets("\n".join(lines))}
 
     def webhook_body(self, message: Message) -> dict[str, Any]:
         link = self.link(message.incident_id)
@@ -162,20 +159,37 @@ class Notifier:
             "risk": message.risk,
             "root_cause": message.root_cause,
             "url": link,
-            "headline": message.headline,
+            "headline": redact_secrets(message.headline),
             "text": message.plain(link),
         }
 
-    async def notify(self, message: Message) -> list[Outcome]:
+    def telegram_body(self, message: Message, reply_to: int | None = None) -> dict[str, Any]:
+        """What ``sendMessage`` gets: the text, the buttons, the reply."""
+        buttons = message.asks and self._buttons
+        text = telegram_text(
+            message,
+            self.link(message.incident_id),
+            ask=ASK if message.asks and not buttons else None,
+        )
+        return {
+            "text": text,
+            "reply_markup": keyboard(message.incident_id) if buttons else None,
+            "reply_to": reply_to,
+        }
+
+    async def notify(self, message: Message, reply_to: int | None = None) -> list[Outcome]:
         """Send to every configured channel.  Never raises.
 
-        Returns one outcome per channel; nothing when no channel is configured
-        or no message is sent for the status.
+        *reply_to* is the Telegram message the incident's later messages reply
+        to (its first one).  Returns one outcome per channel; nothing when no
+        channel is configured or no message is sent for the status.
         """
         if message.status not in NOTIFIED_STATUSES or not self.channels:
             return []
         try:
-            return await asyncio.wait_for(self._send_all(message), timeout=TIMEOUT_SECONDS)
+            return await asyncio.wait_for(
+                self._send_all(message, reply_to), timeout=TIMEOUT_SECONDS
+            )
         except TimeoutError:
             return [Outcome(channel, sent=False, kind="TimeoutError") for channel in self.channels]
         except Exception as exc:  # noqa: BLE001 - a notification must never break a run
@@ -183,7 +197,7 @@ class Notifier:
             kind = type(exc).__name__
             return [Outcome(channel, sent=False, kind=kind) for channel in self.channels]
 
-    async def _send_all(self, message: Message) -> list[Outcome]:
+    async def _send_all(self, message: Message, reply_to: int | None) -> list[Outcome]:
         targets: list[tuple[Channel, str, dict[str, Any]]] = []
         if self._slack:
             targets.append(("slack", self._slack, self.slack_body(message)))
@@ -192,11 +206,24 @@ class Notifier:
         async with httpx.AsyncClient(
             timeout=TIMEOUT_SECONDS, transport=self._transport, follow_redirects=False
         ) as http:
-            return list(
-                await asyncio.gather(
-                    *(self._send(http, channel, url, body) for channel, url, body in targets)
-                )
+            jobs = [self._send(http, channel, url, body) for channel, url, body in targets]
+            if self._telegram is not None:
+                jobs.append(self._send_telegram(self._telegram, message, reply_to))
+            return list(await asyncio.gather(*jobs))
+
+    async def _send_telegram(
+        self, bot: TelegramBot, message: Message, reply_to: int | None
+    ) -> Outcome:
+        body = self.telegram_body(message, reply_to)
+        try:
+            sent = await bot.send(
+                self._telegram_chat, body["text"], body["reply_markup"], body["reply_to"]
             )
+        except TelegramError as error:
+            logger.warning("Notification to telegram failed: %s", error.kind)
+            return Outcome("telegram", sent=False, kind=error.kind)
+        logger.info("Notification sent to telegram")
+        return Outcome("telegram", sent=True, message_id=sent.message_id)
 
     async def _send(
         self, http: httpx.AsyncClient, channel: Channel, url: str, body: dict[str, Any]

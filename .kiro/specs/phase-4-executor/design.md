@@ -260,8 +260,11 @@ Added after the first exit check, at the owner's request (R12).
 `Message`: a headline, a few short lines, whether it asks for a decision, and whether
 it follows up an earlier message. It reads only the incident row (diagnosis, evidence,
 action records, verification, `held_back`, decision); it never reads logs or event
-messages, and every text taken from the model goes through `safe_root_cause` (cut,
-redacted). Each channel only formats it.
+messages, and every text taken from the model, the cluster or a person goes through
+`safe_text` (redacted, one line, cut, redacted again). Each channel only formats it,
+and passes what it sends through `redact_secrets` once more as its very last step:
+Property 6 found that two safe texts side by side can read like a secret (a person
+called "Authorization:" followed by Argus's "rejected the fix").
 
 | Incident | Headline | Lines |
 |---|---|---|
@@ -318,10 +321,13 @@ which anyone can reach. A press reaches Argus only through the bot's own
 only listed approvers count. Human approval for every major fix is unchanged.
 
 **The token.** It is part of every API address
-(`https://api.telegram.org/bot<token>/<method>`), so the log filter of the notifier
-hides every address under that prefix, failures are reported by kind only, and the
-token is never part of an exception message Argus writes. Telegram's own error text
-(`description`) is not logged either; only the status code is.
+(`https://api.telegram.org/bot<token>/<method>`), so `app/integrations/hidden_urls.py`
+(the log filter the notifier's webhook URLs already used, moved to a module of its
+own) hides every address under that prefix, in a record's arguments and in its
+message; every `TelegramBot` registers its prefix when it is built. Failures are a
+`TelegramError` with the kind only, raised without the original exception, so no
+traceback can show the address. Telegram's own error text (`description`) is never
+logged; only the status code is.
 
 **Errors.** A network error or a 5xx waits 1, 2, 4 ... up to 60 s and tries again.
 401 or 404 (the token is wrong) stops the wait for presses with one warning; messages
@@ -330,9 +336,12 @@ a webhook is set) is logged once and retried after 30 s. One application process
 bot: SQLite and the in-process runs already require it.
 
 **Setup.** `make telegram-check` (`backend/scripts/telegram_check.py`) reads the token
-in-process, says which bot it is, lists the chats that wrote to it (id and name, so the
-owner can set `TELEGRAM_CHAT_ID`), and with a chat set sends a test message. It never
-prints the token. It is run while Argus is stopped, because one reader per bot.
+in-process and says which bot it is. Without `TELEGRAM_CHAT_ID` it waits up to a minute
+for a message to the bot and lists the chats that wrote (id, kind, name), marking
+nothing as read; with it, it sends a test message and says who can approve there. It
+never prints the token, not even when the settings refuse it (it prints the field and
+the reason, never pydantic's text, which repeats the input). It is run while Argus is
+stopped, because one reader per bot.
 
 ### Access code
 

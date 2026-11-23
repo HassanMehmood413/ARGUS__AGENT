@@ -18,7 +18,7 @@ HELM         := helm --kube-context $(KUBE_CONTEXT)
 .PHONY: dev dev-cluster test lint backend-check frontend-check frontend-lock \
         frontend-lock-check secret-scan db-reset \
         cluster-up cluster-down monitoring-up prometheus-forward \
-        victims-up victims-status victims-down rbac-check \
+        victims-up victims-status victims-down rbac-check telegram-check \
         backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -199,3 +199,11 @@ rbac-check:
 	$(KUBECTL) apply -f deploy/argus-rbac.yaml
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/rbac/
 	cd $(BACKEND_DIR) && uv run python scripts/rbac_check.py --context $(KUBE_CONTEXT)
+
+# ── Telegram ──────────────────────────────────────────────────────────────────
+
+# Says which bot TELEGRAM_BOT_TOKEN belongs to; without TELEGRAM_CHAT_ID, lists
+# the chats that write to it (to find the id); with it, sends a test message.
+# Run it while Argus is stopped: Telegram gives a bot's updates to one reader.
+telegram-check:
+	cd $(BACKEND_DIR) && uv run python scripts/telegram_check.py

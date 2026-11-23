@@ -211,7 +211,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R8.1, R12.1–12.5*
 
-- [ ] 12. **P4-T12 — Telegram** *(owner: Claude)*
+- [x] 12. **P4-T12 — Telegram** *(owner: Claude)*
 
   - Settings `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_APPROVER_IDS`.
   - `app/integrations/telegram.py`; Telegram in the notifier, with buttons and threads.

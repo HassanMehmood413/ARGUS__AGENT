@@ -157,6 +157,19 @@ message names every reason that applies. Escalations, failures and dry runs get 
 message too, and every text that comes from the model or the cluster is redacted and
 cut before it is sent.
 
+#### Telegram
+
+1. In Telegram, talk to **@BotFather**, send `/newbot`, and follow its two questions.
+   Put the token it gives you in `backend/.env` as `TELEGRAM_BOT_TOKEN=...` (never in a
+   chat, an issue or a commit).
+2. Run `make telegram-check` and send any message to your new bot while it waits: it
+   prints the chat's id. Put it in `backend/.env` as `TELEGRAM_CHAT_ID=...`.
+3. Run `make telegram-check` again: a test message arrives in that chat.
+
+Each incident then gets one message in that chat, and every later message about it is a
+reply to the first, so one incident reads as one conversation. Run the check while
+Argus is stopped: Telegram gives a bot's updates to one reader at a time.
+
 ---
 
 ## All make targets
@@ -181,6 +194,7 @@ cut before it is sent.
 | `make victims-status` | Show the demo apps and their pods |
 | `make victims-down` | Remove the demo apps |
 | `make rbac-check` | Apply Argus's permissions (`deploy/argus-rbac.yaml`), bind them in namespace `crypt`, and check them as Argus's service account |
+| `make telegram-check` | Say which bot `TELEGRAM_BOT_TOKEN` belongs to, list the chats that write to it, or send a test message to `TELEGRAM_CHAT_ID` (see [Telegram](#telegram)) |
 
 ---
 
@@ -208,6 +222,9 @@ cut before it is sent.
 | `NOTIFY_SLACK_WEBHOOK_URL` | — | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
 | `NOTIFY_WEBHOOK_URL` | — | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
+| `TELEGRAM_BOT_TOKEN` | — | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](#telegram)). A secret |
+| `TELEGRAM_CHAT_ID` | — | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
+| `TELEGRAM_APPROVER_IDS` | — | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
