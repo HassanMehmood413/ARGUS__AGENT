@@ -68,6 +68,10 @@ function describeEvent(event: IncidentEvent): string {
         : `The app did not recover within ${String(payload.seconds ?? "?")} s`;
     case "escalated":
       return `Handed to a human: ${String(payload.reason ?? "no safe fix is known")}`;
+    case "notification_sent":
+      return `Notified ${channelName(payload.channel)}`;
+    case "notification_failed":
+      return `Could not notify ${channelName(payload.channel)} (${String(payload.kind ?? "error")})`;
     case "report_written":
       return `Report written (status: ${String(payload.status ?? "unknown")})`;
     case "error":
@@ -75,6 +79,10 @@ function describeEvent(event: IncidentEvent): string {
     default:
       return event.type;
   }
+}
+
+function channelName(channel: unknown): string {
+  return channel === "slack" ? "Slack" : "the webhook";
 }
 
 /** The fix_applied event in words, from the status of each action. */

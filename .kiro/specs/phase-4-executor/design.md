@@ -209,7 +209,10 @@ notifier never raises.
 
 The root cause is cut to 300 characters and passed through `redact_secrets`; no log line
 or event message is ever included. The link is `PUBLIC_BASE_URL/incidents/<id>`. Slack's
-control characters `&`, `<` and `>` are escaped. Failures are recorded by class only.
+control characters `&`, `<` and `>` are escaped. Failures are recorded by class only
+(`HTTP 500`, `ConnectError`, `TimeoutError`), never with the URL, which is a secret. A
+redirect is not followed: it counts as a failure. The runner notifies after a run ends
+or pauses, so the message always describes the incident as it is stored.
 
 ### Access code
 

@@ -148,7 +148,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R6*
 
-- [ ] 8. **P4-T08 — Notifications** *(owner: Claude)*
+- [x] 8. **P4-T08 — Notifications** *(owner: Claude)*
 
   - `app/integrations/notify.py`, `Clients.notifier`; settings
     `NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`, `PUBLIC_BASE_URL`.

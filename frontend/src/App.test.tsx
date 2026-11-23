@@ -461,6 +461,25 @@ describe("incident case file", () => {
     expect(screen.getByText(`— Set memory limit: Applied. ${record.message}`)).toBeVisible();
   });
 
+  it("shows the notifications in the timeline", async () => {
+    const incident = makeIncident();
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({ id: 1, type: "notification_sent", payload: { channel: "slack" } }),
+      makeEvent({
+        id: 2,
+        type: "notification_failed",
+        payload: { channel: "webhook", kind: "HTTP 500" },
+      }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(await screen.findByText("— Notified Slack")).toBeVisible();
+    expect(screen.getByText("— Could not notify the webhook (HTTP 500)")).toBeVisible();
+  });
+
   it("shows the verification and the steps of a live fix", async () => {
     const record = makeActionRecord();
     const incident = makeIncident({

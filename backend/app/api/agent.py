@@ -18,6 +18,8 @@ action_finished     — one action of the fix ended: its record, without the sna
 fix_applied         — the apply_fix node completed
 verification_started  — verify starts after an applied fix (status ``verifying``)
 verification_finished — verify completed: outcome, seconds, detail
+notification_sent   — a message went out (the incident needs a human): channel
+notification_failed — a message could not be sent: channel, kind of failure
 escalated           — Argus did not act; the payload says why (status ``escalated``)
 report_written      — the summarize node completed; incident is terminal
 error               — the run failed; incident status is ``failed``
@@ -68,6 +70,7 @@ from app.db.models import (
     Risk,
 )
 from app.integrations.clients import Clients
+from app.integrations.notify import IncidentFacts, Notifier
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +112,7 @@ async def run_agent(
                      from the settings if None).
     """
     resolved = settings or get_settings()
+    notifier = _notifier(resolved, clients)
 
     try:
         async with _run_slot(slots):
@@ -125,6 +129,7 @@ async def run_agent(
                 await _stream_run(graph, initial, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
+    await _notify(incident_id, notifier)
 
 
 async def resume_agent(
@@ -155,6 +160,7 @@ async def resume_agent(
     """
     resolved = settings or get_settings()
     config = _config(incident_id)
+    notifier = _notifier(resolved, clients)
 
     try:
         if decision not in _DECISIONS:
@@ -184,6 +190,7 @@ async def resume_agent(
             await _stream_run(graph, None, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
         await _fail(incident_id, exc)
+    await _notify(incident_id, notifier)
 
 
 def recover_interrupted_incidents() -> list[str]:
@@ -307,6 +314,58 @@ async def _publish(event_type: str, incident_id: str, payload: dict[str, Any]) -
             "Could not store event type=%s for incident_id=%s", event_type, incident_id
         )
     await broadcaster.broadcast(AgentEvent(event_type, incident_id, payload))
+
+
+def _notifier(settings: Settings, clients: Clients | None) -> Notifier:
+    if clients is not None and clients.notifier is not None:
+        return clients.notifier
+    return Notifier(settings)
+
+
+def _facts(incident_id: str) -> IncidentFacts | None:
+    """What a notification may say about the incident, as it is stored now."""
+    with Session(db_session_module.engine) as session:
+        incident = session.get(Incident, incident_id)
+        if incident is None:
+            return None
+        diagnosis = json.loads(incident.diagnosis) if incident.diagnosis else {}
+        return IncidentFacts(
+            incident_id=incident.id,
+            status=incident.status.value,
+            deployment=incident.deployment_name or incident.pod_name,
+            namespace=incident.namespace,
+            severity=incident.severity.value,
+            risk=incident.risk.value if incident.risk else None,
+            root_cause=str(diagnosis.get("root_cause") or ""),
+        )
+
+
+async def _notify(incident_id: str, notifier: Notifier) -> None:
+    """Tell a human when the run stopped at a status that needs one.
+
+    Called when a run ends or pauses, after the incident is stored.  The
+    notifier never raises and takes at most a few seconds; each channel's
+    outcome becomes an event.  Nothing is sent for a resolved or rejected
+    incident, or when no channel is configured.
+    """
+    if not notifier.channels:
+        return
+    try:
+        facts = await asyncio.to_thread(_facts, incident_id)
+    except Exception:  # noqa: BLE001 - a notification must never break a run
+        logger.exception("Could not read incident_id=%s to notify", incident_id)
+        return
+    if facts is None:
+        return
+    for outcome in await notifier.notify(facts):
+        if outcome.sent:
+            await _publish("notification_sent", incident_id, {"channel": outcome.channel})
+        else:
+            await _publish(
+                "notification_failed",
+                incident_id,
+                {"channel": outcome.channel, "kind": outcome.kind},
+            )
 
 
 def _decided_at(incident_id: str) -> datetime | None:

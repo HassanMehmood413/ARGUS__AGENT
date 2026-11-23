@@ -165,6 +165,9 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `WEBHOOK_TOKEN` | — | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
 | `ACCESS_CODE` | — | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
 | `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN` |
+| `NOTIFY_SLACK_WEBHOOK_URL` | — | Slack incoming webhook (`https://hooks.slack.com/...`). A message goes out when an incident waits for approval, is escalated or fails. A secret |
+| `NOTIFY_WEBHOOK_URL` | — | Any endpoint that takes a JSON POST, for the same moments (`https://`, or `http://` to localhost only). A secret |
+| `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |

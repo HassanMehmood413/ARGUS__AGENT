@@ -242,6 +242,8 @@ export type AgentEventType =
   | "fix_applied"
   | "verification_started"
   | "verification_finished"
+  | "notification_sent"
+  | "notification_failed"
   | "escalated"
   | "report_written"
   | "error";

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from typing import Annotated, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -198,6 +199,23 @@ class Settings(BaseSettings):
     demo_mode: bool = False
     """True for the public demo.  Requires ACCESS_CODE and WEBHOOK_TOKEN."""
 
+    # ── Notifications ─────────────────────────────────────────────────────────
+    # A message goes out when an incident waits for approval, is escalated or
+    # fails (app.integrations.notify).  Both URLs are secrets: anyone who has
+    # one can post to the channel.
+
+    notify_slack_webhook_url: SecretStr = SecretStr("")
+    """A Slack incoming webhook (https://hooks.slack.com/...).  Empty: no
+    Slack messages."""
+
+    notify_webhook_url: SecretStr = SecretStr("")
+    """Any endpoint that takes a JSON POST: https://, or http:// to this
+    machine only.  Empty: none."""
+
+    public_base_url: str = "http://localhost:5173"
+    """Where people open the dashboard; a notification links to
+    PUBLIC_BASE_URL/incidents/<id>."""
+
     # ── Persistence ───────────────────────────────────────────────────────────
 
     database_url: str = "sqlite:///argus.db"
@@ -291,6 +309,48 @@ class Settings(BaseSettings):
             raise ValueError(
                 "openai_base_url must be empty (OpenAI's own API) or start with https://; "
                 "an API key is never sent over an unencrypted connection"
+            )
+        return url
+
+    @field_validator("notify_slack_webhook_url")
+    @classmethod
+    def _slack_webhook_valid(cls, v: SecretStr) -> SecretStr:
+        url = v.get_secret_value().strip()
+        if url and not url.startswith("https://hooks.slack.com/"):
+            # The value is a secret: the message names the setting, never the value.
+            raise ValueError(
+                "notify_slack_webhook_url must be a Slack incoming webhook "
+                "(https://hooks.slack.com/...) or empty"
+            )
+        return SecretStr(url)
+
+    @field_validator("notify_webhook_url")
+    @classmethod
+    def _notify_webhook_valid(cls, v: SecretStr) -> SecretStr:
+        url = v.get_secret_value().strip()
+        if not url:
+            return SecretStr("")
+        parts = urlsplit(url)
+        local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+        if not parts.hostname or not (
+            parts.scheme == "https" or (parts.scheme == "http" and local)
+        ):
+            raise ValueError(
+                "notify_webhook_url must start with https://, or with http:// only for "
+                "this machine (localhost), or be empty"
+            )
+        return SecretStr(url)
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _public_base_url_valid(cls, v: str) -> str:
+        url = v.strip().rstrip("/")
+        parts = urlsplit(url)
+        if parts.scheme not in {"http", "https"} or not parts.hostname:
+            raise ValueError(f"public_base_url must start with http:// or https://, got '{v}'")
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ValueError(
+                "public_base_url must be a plain address: no user, password, query or fragment"
             )
         return url
 
