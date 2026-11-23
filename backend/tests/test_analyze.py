@@ -305,7 +305,8 @@ class TestThroughTheApplication:
         assert incident["diagnosis"]["source"] == "fallback"
 
         decided = client.post(
-            f"/api/v1/incidents/{incident['id']}/decision", json={"approved": True}
+            f"/api/v1/incidents/{incident['id']}/decision",
+            json={"approved": True, "approver": "Ada"},
         )
         assert decided.status_code == 200
         done = client.get(f"/api/v1/incidents/{incident['id']}").json()

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import Engine
@@ -116,6 +117,7 @@ class TestRunAgentLowRisk:
             "node_entered",       # propose_fix
             "fix_proposed",
             "fix_started",        # apply_fix starts (status fixing)
+            "action_finished",    # the restart (a dry run)
             "node_entered",       # apply_fix
             "fix_applied",
             "node_entered",       # verify (a dry run: nothing to verify)
@@ -625,3 +627,72 @@ class TestLiveFixIsVerified:
         inc = _load(db_engine, incident_id)
         assert inc.status is IncidentStatus.resolved
         assert inc.verification is None
+
+
+# ── The audit trail (P4-T06) ──────────────────────────────────────────────────
+
+
+class TestAuditTrail:
+    @pytest.mark.anyio
+    async def test_the_decision_is_the_first_event_of_the_resumed_run(
+        self,
+        incident_id: str,
+        db_engine: Engine,
+        tmp_settings: Settings,
+        medium_risk_proposal: None,
+        published_events: Drain,
+    ) -> None:
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
+        published_events()  # the investigation, up to the pause
+        decided_at = datetime(2026, 11, 23, 10, 43, tzinfo=UTC)
+        with Session(db_engine) as session:
+            inc = session.get(Incident, incident_id)
+            assert inc is not None
+            inc.status = IncidentStatus.investigating
+            inc.decision = "approved"
+            inc.decided_by = "Ada"
+            inc.decided_at = decided_at
+            session.add(inc)
+            session.commit()
+
+        await resume_agent(
+            incident_id, "approved", "rollback is fine", tmp_settings, approver="Ada"
+        )
+
+        events = published_events()
+        first = events[0]
+        assert first.type == "decision_recorded"
+        assert first.payload == {
+            "decision": "approved",
+            "approver": "Ada",
+            "reason": "rollback is fine",
+            "decided_at": decided_at.isoformat(),
+        }
+        report = _load(db_engine, incident_id).report
+        assert report is not None
+        assert "Human decision: approved by Ada" in report
+
+    @pytest.mark.anyio
+    async def test_each_action_is_announced_without_its_snapshots(
+        self, incident_id: str, db_engine: Engine, tmp_settings: Settings, published_events: Drain
+    ) -> None:
+        await run_agent(incident_id, "frozen-specter", "default", tmp_settings)
+
+        events = published_events()
+        (finished,) = [e for e in events if e.type == "action_finished"]
+        assert set(finished.payload) == {
+            "name",
+            "params",
+            "status",
+            "message",
+            "changes",
+            "started_at",
+            "finished_at",
+        }
+        assert (finished.payload["name"], finished.payload["status"]) == (
+            "restart_deployment",
+            "dry_run",
+        )
+        types = _types(events)
+        assert types.index("fix_started") < types.index("action_finished")
+        assert types.index("action_finished") < types.index("fix_applied")

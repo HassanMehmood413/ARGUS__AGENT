@@ -44,6 +44,16 @@ function describeEvent(event: IncidentEvent): string {
         : "A fix was proposed";
     case "awaiting_approval":
       return "Waiting for a human to approve the fix";
+    case "decision_recorded": {
+      const verdict = payload.decision === "approved" ? "Approved" : "Rejected";
+      const reason = payload.reason ? `: ${String(payload.reason)}` : "";
+      return `${verdict} by ${String(payload.approver ?? "an unnamed approver")}${reason}`;
+    }
+    case "action_finished": {
+      const status = payload.status as ActionRecord["status"] | undefined;
+      const label = status ? (ACTION_STATUS_LABEL[status] ?? status) : "finished";
+      return `${actionLabel(String(payload.name ?? "action"))}: ${label}. ${String(payload.message ?? "")}`.trim();
+    }
     case "fix_started":
       return `Applying the fix: ${
         Array.isArray(payload.actions) ? payload.actions.map(String).join(", ") : "the fix"
@@ -227,6 +237,14 @@ export function IncidentDetail() {
           )}
         </p>
         {incident.heldBack && <p className="text-sm">{incident.heldBack.note}</p>}
+        {incident.decision && incident.decidedBy && (
+          <p className="text-sm">
+            {incident.decision === "approved" ? "Approved" : "Rejected"} by{" "}
+            <strong>{incident.decidedBy}</strong>
+            {incident.decidedAt && <> on {formatTime(incident.decidedAt)}</>}
+            {incident.decisionReason && <>: {incident.decisionReason}</>}
+          </p>
+        )}
         {incident.status === "awaiting_approval" && (
           <div>
             <button

@@ -9,7 +9,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.actions.records import ActionRecord
 from app.agents.diagnosis import Diagnosis
@@ -28,6 +28,10 @@ def as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
+
+
+def _optional_utc(value: datetime | None) -> datetime | None:
+    return as_utc(value) if value is not None else None
 
 
 def _parse_json(value: Any) -> Any:
@@ -80,10 +84,16 @@ class IncidentResponse(CamelModel):
     held_back: HeldBack | None
     """Why the fix waits for a human although it could run by itself."""
 
+    decided_by: str | None
+    """The name the approver gave.  A record, not an authentication."""
+
+    decided_at: datetime | None
+
     created_at: datetime
     updated_at: datetime
 
     _utc = field_validator("created_at", "updated_at")(as_utc)
+    _decided_at = field_validator("decided_at")(_optional_utc)
     _json = field_validator(
         "evidence", "diagnosis", "verification", "held_back", mode="before"
     )(_parse_json)
@@ -103,9 +113,28 @@ class IncidentEventResponse(CamelModel):
     _json = field_validator("payload", mode="before")(_parse_json)
 
 
+MAX_APPROVER_LENGTH = 80
+
+
 class DecisionRequest(BaseModel):
     approved: bool
     reason: str | None = None
+    approver: str = Field(min_length=1, max_length=MAX_APPROVER_LENGTH)
+    """Who decides, as they give their name: 1 to 80 printable characters,
+    trimmed.  Stored and shown with the decision; it is a record of who said
+    yes or no, not an authentication (the access code is)."""
+
+    @field_validator("approver", mode="before")
+    @classmethod
+    def _trimmed(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("approver")
+    @classmethod
+    def _printable(cls, value: str) -> str:
+        if not value.isprintable():
+            raise ValueError("the approver's name must be printable text on one line")
+        return value
 
 
 Scenario = Literal["crash_loop", "oom", "bad_release", "not_responding"]

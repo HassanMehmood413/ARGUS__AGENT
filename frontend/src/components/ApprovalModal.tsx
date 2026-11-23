@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
-import { ApiError, postDecision } from "../api/client";
+import { ApiError, getApproverName, postDecision } from "../api/client";
 import { actionLabel, formatConfidence, targetName } from "../lib/format";
 import type { Incident, Risk } from "../types/incident";
 import { RiskBadge } from "./Badges";
@@ -22,8 +22,10 @@ interface ApprovalModalProps {
 export function ApprovalModal({ incident, onClose, onDecided }: ApprovalModalProps) {
   const titleId = useId();
   const reasonId = useId();
+  const approverId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState("");
+  const [approver, setApprover] = useState(getApproverName);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,10 +45,14 @@ export function ApprovalModal({ incident, onClose, onDecided }: ApprovalModalPro
   }, [onClose]);
 
   async function decide(approved: boolean) {
+    if (!approver.trim()) {
+      setError("Please give your name: it is recorded with the decision.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await postDecision(incident.id, approved, reason);
+      await postDecision(incident.id, approved, approver, reason);
       onDecided();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
@@ -120,6 +126,21 @@ export function ApprovalModal({ incident, onClose, onDecided }: ApprovalModalPro
         </section>
 
         <form className="mt-4 flex flex-col gap-3" onSubmit={onSubmit}>
+          <label htmlFor={approverId} className="text-sm font-semibold">
+            Your name
+          </label>
+          <input
+            id={approverId}
+            value={approver}
+            onChange={(event) => setApprover(event.target.value)}
+            maxLength={80}
+            required
+            autoComplete="name"
+            className="rounded border border-tomb-stone bg-night-sky p-2"
+          />
+          <p className="-mt-2 text-xs text-fog">
+            Recorded with the decision and shown in the timeline.
+          </p>
           <label htmlFor={reasonId} className="text-sm font-semibold">
             Reason (optional)
           </label>

@@ -136,7 +136,7 @@ def test_alert_waits_for_approval_then_resolves(
 
     decision = client.post(
         f"/api/v1/incidents/{incident_id}/decision",
-        json={"approved": True, "reason": "128Mi was never enough"},
+        json={"approved": True, "approver": "Ada", "reason": "128Mi was never enough"},
     )
     assert decision.status_code == 200
 
@@ -154,7 +154,9 @@ def test_alert_waits_for_approval_then_resolves(
     assert timeline.count("analysis_complete") == 1
 
     # A second decision cannot re-apply the fix.
-    again = client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": True})
+    again = client.post(
+        f"/api/v1/incidents/{incident_id}/decision", json={"approved": True, "approver": "Ada"}
+    )
     assert again.status_code == 409
 
 
@@ -166,7 +168,7 @@ def test_rejected_fix_changes_nothing(client: TestClient) -> None:
 
     client.post(
         f"/api/v1/incidents/{incident_id}/decision",
-        json={"approved": False, "reason": "the release is being fixed forward"},
+        json={"approved": False, "approver": "Ada", "reason": "the release is being fixed forward"},
     )
 
     done = _incident(client, incident_id)

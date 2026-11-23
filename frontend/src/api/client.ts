@@ -71,6 +71,25 @@ export function setAccessCode(code: string | null): void {
   }
 }
 
+const APPROVER_KEY = "argus.approver";
+
+/** The name given with the last decision in this browser session, to offer again. */
+export function getApproverName(): string {
+  try {
+    return window.sessionStorage.getItem(APPROVER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function rememberApproverName(name: string): void {
+  try {
+    window.sessionStorage.setItem(APPROVER_KEY, name);
+  } catch {
+    // Nothing to do: the name is typed again next time.
+  }
+}
+
 function postJson<T>(path: string, body: unknown, protectedCall = false): Promise<T> {
   const code = protectedCall ? getAccessCode() : null;
   return request<T>(path, {
@@ -100,16 +119,29 @@ export function summonIncident(scenario: Scenario): Promise<Incident> {
   return postJson<Incident>("/incidents", { scenario }, true);
 }
 
-export function postDecision(id: string, approved: boolean, reason?: string): Promise<Incident> {
+/**
+ * Approve or reject a fix. The approver's name is recorded with the decision
+ * (it is a record, not an authentication) and offered again in this session.
+ */
+export async function postDecision(
+  id: string,
+  approved: boolean,
+  approver: string,
+  reason?: string,
+): Promise<Incident> {
   const trimmed = reason?.trim();
-  return postJson<Incident>(
+  const name = approver.trim();
+  const incident = await postJson<Incident>(
     `/incidents/${encodeURIComponent(id)}/decision`,
     {
       approved,
+      approver: name,
       ...(trimmed ? { reason: trimmed } : {}),
     },
     true,
   );
+  rememberApproverName(name);
+  return incident;
 }
 
 export function getHealth(): Promise<Health> {

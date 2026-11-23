@@ -4,6 +4,7 @@ import { makeIncident } from "../test/fixtures";
 import type { AgentEvent } from "../types/incident";
 import {
   ApiError,
+  getApproverName,
   getIncidentEvents,
   listIncidents,
   openEventStream,
@@ -60,26 +61,43 @@ describe("REST calls", () => {
     expect(JSON.parse(String(init.body))).toEqual({ scenario: "oom" });
   });
 
-  it("posts an approval with a trimmed reason", async () => {
+  it("posts an approval with the approver and a trimmed reason", async () => {
     fetchMock.mockResolvedValue(jsonResponse(makeIncident()));
 
-    await postDecision("inc-1", true, "  looks safe  ");
+    await postDecision("inc-1", true, "  Ada  ", "  looks safe  ");
 
     const { url, init } = lastCall();
     expect(url).toBe("/api/v1/incidents/inc-1/decision");
-    expect(JSON.parse(String(init.body))).toEqual({ approved: true, reason: "looks safe" });
+    expect(JSON.parse(String(init.body))).toEqual({
+      approved: true,
+      approver: "Ada",
+      reason: "looks safe",
+    });
   });
 
   it("leaves the reason out when it is empty", async () => {
     fetchMock.mockResolvedValue(jsonResponse(makeIncident()));
-    await postDecision("inc-1", false, "   ");
-    expect(JSON.parse(String(lastCall().init.body))).toEqual({ approved: false });
+    await postDecision("inc-1", false, "Ada", "   ");
+    expect(JSON.parse(String(lastCall().init.body))).toEqual({ approved: false, approver: "Ada" });
+  });
+
+  it("offers the approver's name again after a decision, in this session only", async () => {
+    window.sessionStorage.clear();
+    expect(getApproverName()).toBe("");
+
+    fetchMock.mockResolvedValue(jsonResponse({ detail: "Cannot record a decision." }, 409));
+    await postDecision("inc-1", true, "Grace").catch(() => undefined);
+    expect(getApproverName()).toBe("");
+
+    fetchMock.mockResolvedValue(jsonResponse(makeIncident()));
+    await postDecision("inc-1", true, " Ada ");
+    expect(getApproverName()).toBe("Ada");
   });
 
   it("throws ApiError with the status and the backend's detail", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ detail: "Cannot record a decision." }, 409));
 
-    const failure = await postDecision("inc-1", true).catch((cause: unknown) => cause);
+    const failure = await postDecision("inc-1", true, "Ada").catch((cause: unknown) => cause);
 
     expect(failure).toBeInstanceOf(ApiError);
     expect((failure as ApiError).status).toBe(409);

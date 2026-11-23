@@ -126,13 +126,14 @@ class TestListIncidents:
         assert set(item.keys()) == {
             "id", "podName", "namespace", "deploymentName", "source", "status", "severity",
             "proposedAction", "risk", "confidence", "decision", "decisionReason", "report",
-            "evidence", "diagnosis", "actions", "verification", "heldBack", "createdAt",
-            "updatedAt",
+            "evidence", "diagnosis", "actions", "verification", "heldBack", "decidedBy",
+            "decidedAt", "createdAt", "updatedAt",
         }
         assert item["id"] == inc.id
         assert item["actions"] == []
         assert item["verification"] is None
         assert item["heldBack"] is None
+        assert (item["decidedBy"], item["decidedAt"]) == (None, None)
         assert item["status"] == "pending"
         assert item["severity"] == "medium"
         assert item["source"] == "alertmanager"
@@ -176,13 +177,15 @@ class TestDecision:
     def test_404_for_unknown(self, client: TestClient) -> None:
         resp = client.post(
             f"/api/v1/incidents/{uuid.uuid4()}/decision",
-            json={"approved": True},
+            json={"approved": True, "approver": "Ada"},
         )
         assert resp.status_code == 404
 
     def test_409_when_not_awaiting(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.pending)
-        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
+        resp = client.post(
+            f"/api/v1/incidents/{inc.id}/decision", json={"approved": True, "approver": "Ada"}
+        )
         assert resp.status_code == 409
         assert _get_incident(client, inc.id)["decision"] is None
 
@@ -195,20 +198,56 @@ class TestDecision:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
         resp = client.post(
             f"/api/v1/incidents/{inc.id}/decision",
-            json={"approved": True, "reason": "looks good"},
+            json={"approved": True, "approver": "Ada", "reason": "looks good"},
         )
         assert resp.status_code == 200
         data = resp.json()
         assert data["decision"] == "approved"
         assert data["decisionReason"] == "looks good"
+        assert data["decidedBy"] == "Ada"
+        decided_at = datetime.fromisoformat(data["decidedAt"])
+        assert abs((datetime.now(UTC) - decided_at).total_seconds()) < 60
         # The incident leaves 'awaiting_approval' in the same step.
         assert data["status"] == "investigating"
+
+    @pytest.mark.parametrize(
+        "approver",
+        [None, "", "   ", "x" * 81, "Ada\nLovelace", "Ada\x00", "\t"],
+        ids=["missing", "empty", "blank", "too-long", "newline", "control", "tab"],
+    )
+    def test_a_decision_needs_the_approvers_name(
+        self, client: TestClient, db_session: Session, approver: str | None
+    ) -> None:
+        inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
+        body: dict[str, object] = {"approved": True}
+        if approver is not None:
+            body["approver"] = approver
+        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json=body)
+        assert resp.status_code == 422
+        after = _get_incident(client, inc.id)
+        assert (after["status"], after["decision"], after["decidedBy"]) == (
+            "awaiting_approval",
+            None,
+            None,
+        )
+
+    def test_the_name_is_trimmed_and_may_be_80_characters(
+        self, client: TestClient, db_session: Session
+    ) -> None:
+        inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
+        name = "Grace Brewster Murray Hopper " + "x" * 51
+        resp = client.post(
+            f"/api/v1/incidents/{inc.id}/decision",
+            json={"approved": False, "approver": f"  {name}  "},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["decidedBy"] == name
 
     def test_reject_records_decision(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
         resp = client.post(
             f"/api/v1/incidents/{inc.id}/decision",
-            json={"approved": False, "reason": "too risky"},
+            json={"approved": False, "approver": "Ada", "reason": "too risky"},
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -217,7 +256,9 @@ class TestDecision:
 
     def test_approve_without_reason(self, client: TestClient, db_session: Session) -> None:
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
-        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
+        resp = client.post(
+            f"/api/v1/incidents/{inc.id}/decision", json={"approved": True, "approver": "Ada"}
+        )
         assert resp.status_code == 200
         assert resp.json()["decision"] == "approved"
         assert resp.json()["decisionReason"] is None
@@ -227,7 +268,9 @@ class TestDecision:
     ) -> None:
         """An approval must never mark an incident resolved if nothing was applied."""
         inc = _make_incident(db_session, status=IncidentStatus.awaiting_approval)
-        resp = client.post(f"/api/v1/incidents/{inc.id}/decision", json={"approved": True})
+        resp = client.post(
+            f"/api/v1/incidents/{inc.id}/decision", json={"approved": True, "approver": "Ada"}
+        )
         assert resp.status_code == 200
 
         after = _get_incident(client, inc.id)
@@ -368,7 +411,8 @@ class TestDuplicateAlerts:
         alert = _firing_alert(deployment="memory-zombie")
         first = _post_alerts(client, alert)
         client.post(
-            f"/api/v1/incidents/{first['created'][0]}/decision", json={"approved": False}
+            f"/api/v1/incidents/{first['created'][0]}/decision",
+            json={"approved": False, "approver": "Ada"},
         )
 
         assert len(_post_alerts(client, alert)["created"]) == 1
@@ -460,7 +504,9 @@ class TestLowRiskFlow:
         assert inc["proposedAction"] == "set_memory_limit"
         assert inc["risk"] == "medium"
 
-        client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": True})
+        client.post(
+            f"/api/v1/incidents/{incident_id}/decision", json={"approved": True, "approver": "Ada"}
+        )
         after = _get_incident(client, incident_id)
         assert after["status"] == "resolved"
         assert "would set_memory_limit memory-zombie in default" in after["report"]
@@ -497,7 +543,7 @@ class TestApprovalFlow:
         incident_id = self._paused_incident(client)
         resp = client.post(
             f"/api/v1/incidents/{incident_id}/decision",
-            json={"approved": True, "reason": "rollback is fine"},
+            json={"approved": True, "approver": "Ada", "reason": "rollback is fine"},
         )
         assert resp.status_code == 200
 
@@ -512,7 +558,7 @@ class TestApprovalFlow:
         incident_id = self._paused_incident(client)
         resp = client.post(
             f"/api/v1/incidents/{incident_id}/decision",
-            json={"approved": False, "reason": "not during business hours"},
+            json={"approved": False, "approver": "Ada", "reason": "not during business hours"},
         )
         assert resp.status_code == 200
 
@@ -526,8 +572,12 @@ class TestApprovalFlow:
         self, client: TestClient, medium_risk_proposal: None
     ) -> None:
         incident_id = self._paused_incident(client)
-        first = client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": False})
-        second = client.post(f"/api/v1/incidents/{incident_id}/decision", json={"approved": True})
+        first = client.post(
+            f"/api/v1/incidents/{incident_id}/decision", json={"approved": False, "approver": "Ada"}
+        )
+        second = client.post(
+            f"/api/v1/incidents/{incident_id}/decision", json={"approved": True, "approver": "Ada"}
+        )
 
         assert first.status_code == 200
         assert second.status_code == 409
@@ -609,7 +659,10 @@ class TestManualTrigger:
         assert paused["diagnosis"]["category"] == "oom"
         assert paused["report"] is None
 
-        resp = client.post(f"/api/v1/incidents/{created['id']}/decision", json={"approved": True})
+        resp = client.post(
+            f"/api/v1/incidents/{created['id']}/decision",
+            json={"approved": True, "approver": "Ada"},
+        )
         assert resp.status_code == 200
         done = _get_incident(client, created["id"])
         assert done["status"] == "resolved"
@@ -624,7 +677,7 @@ class TestManualTrigger:
 
         client.post(
             f"/api/v1/incidents/{created['id']}/decision",
-            json={"approved": False, "reason": "release is intended"},
+            json={"approved": False, "approver": "Ada", "reason": "release is intended"},
         )
         done = _get_incident(client, created["id"])
         assert done["status"] == "rejected"
@@ -686,6 +739,7 @@ class TestIncidentEvents:
             "node_entered",
             "fix_proposed",
             "fix_started",
+            "action_finished",
             "node_entered",
             "fix_applied",
             "node_entered",
@@ -710,7 +764,10 @@ class TestIncidentEvents:
         url = f"/api/v1/incidents/{created['id']}/events"
         assert client.get(url).json()[-1]["type"] == "awaiting_approval"
 
-        client.post(f"/api/v1/incidents/{created['id']}/decision", json={"approved": True})
+        client.post(
+            f"/api/v1/incidents/{created['id']}/decision",
+            json={"approved": True, "approver": "Ada"},
+        )
 
         types = [event["type"] for event in client.get(url).json()]
         assert types.index("awaiting_approval") < types.index("fix_applied")

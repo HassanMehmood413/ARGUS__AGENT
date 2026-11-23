@@ -103,6 +103,10 @@ class AgentState(TypedDict, total=False):
     decision_reason: str | None
     """Optional free-text reason supplied with the /decision request."""
 
+    approver: str | None
+    """The name the human gave with the decision.  A record, not an
+    authentication."""
+
     # ── Outcome ───────────────────────────────────────────────────────────────
     action_results: list[dict[str, Any]]
     """The record of each action ``apply_fix`` ran (``app.actions.records.

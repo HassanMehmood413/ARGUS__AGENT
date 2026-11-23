@@ -161,6 +161,8 @@ export function makeIncident(overrides: Partial<Incident> = {}): Incident {
     actions: [],
     verification: null,
     heldBack: null,
+    decidedBy: null,
+    decidedAt: null,
     createdAt: "2026-11-22T08:00:00Z",
     updatedAt: "2026-11-22T08:00:04Z",
     ...overrides,

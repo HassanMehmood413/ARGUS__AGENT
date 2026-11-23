@@ -171,10 +171,11 @@ describe("approval flow", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /review fix/i }));
     const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Your name"), { target: { value: "Ada" } });
     fireEvent.click(within(dialog).getByRole("button", { name: /seal the ritual/i }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(postDecision).toHaveBeenCalledWith("inc-1", true, "");
+    expect(postDecision).toHaveBeenCalledWith("inc-1", true, "Ada", "");
   });
 
   it("closes the dialog when the report for that incident is written", async () => {
@@ -424,6 +425,40 @@ describe("incident case file", () => {
     const changed = screen.getByRole("heading", { name: "What Argus changed" });
     expect(changed.parentElement).toHaveTextContent("Set memory limit — Outcome unknown");
     expect(await screen.findByText("— The fix stopped: Outcome unknown")).toBeVisible();
+  });
+
+  it("shows who decided, and the decision and each action in the timeline", async () => {
+    const record = makeActionRecord();
+    const incident = makeIncident({
+      status: "resolved",
+      decision: "approved",
+      decisionReason: "128Mi is fine",
+      decidedBy: "Ada",
+      decidedAt: "2026-11-22T08:00:02Z",
+      actions: [record],
+    });
+    serverHas(incident);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([
+      makeEvent({
+        id: 1,
+        type: "decision_recorded",
+        payload: { decision: "approved", approver: "Ada", reason: "128Mi is fine" },
+      }),
+      makeEvent({
+        id: 2,
+        type: "action_finished",
+        payload: { name: "set_memory_limit", status: "applied", message: record.message },
+      }),
+    ]);
+
+    await renderApp("/incidents/inc-1");
+
+    expect(await screen.findByText(/Approved by/, { selector: "p" })).toHaveTextContent(
+      /Approved by Ada on .+: 128Mi is fine/,
+    );
+    expect(await screen.findByText("— Approved by Ada: 128Mi is fine")).toBeVisible();
+    expect(screen.getByText(`— Set memory limit: Applied. ${record.message}`)).toBeVisible();
   });
 
   it("shows the verification and the steps of a live fix", async () => {

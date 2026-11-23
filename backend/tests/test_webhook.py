@@ -207,7 +207,10 @@ class TestSameAlert:
         """A human said no; the same alert must not ask again."""
         alert = _alert(T1, "f-zombie", deployment="memory-zombie")
         first = _post(client, alert)
-        client.post(f"/api/v1/incidents/{first['created'][0]}/decision", json={"approved": False})
+        client.post(
+            f"/api/v1/incidents/{first['created'][0]}/decision",
+            json={"approved": False, "approver": "Ada"},
+        )
         assert _status(client, first["created"][0]) == "rejected"
 
         assert _post(client, alert)["duplicates"] == 1
@@ -405,6 +408,9 @@ class TestApplicationClients:
         summoned = client.post("/api/v1/incidents", json={"scenario": "oom"}).json()
         assert counting.namespaces_listed == ["default"]
 
-        resp = client.post(f"/api/v1/incidents/{summoned['id']}/decision", json={"approved": True})
+        resp = client.post(
+            f"/api/v1/incidents/{summoned['id']}/decision",
+            json={"approved": True, "approver": "Ada"},
+        )
         assert resp.status_code == 200
         assert _status(client, summoned["id"]) == "resolved"

@@ -331,7 +331,9 @@ class TestRestartRecovery:
             url = f"/api/v1/incidents/{created['id']}"
             assert second_process.get(url).json()["status"] == "awaiting_approval"
 
-            decided = second_process.post(f"{url}/decision", json={"approved": True})
+            decided = second_process.post(
+                f"{url}/decision", json={"approved": True, "approver": "Ada"}
+            )
             assert decided.status_code == 200
             done = second_process.get(url).json()
 

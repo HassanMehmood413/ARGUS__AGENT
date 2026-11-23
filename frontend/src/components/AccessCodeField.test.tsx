@@ -60,7 +60,7 @@ describe("the access code on requests", () => {
     setAccessCode("correct-horse-battery");
     const calls = captureFetch();
 
-    await postDecision("inc-1", true, "ok");
+    await postDecision("inc-1", true, "Ada", "ok");
     await summonIncident("oom");
 
     for (const init of calls) {

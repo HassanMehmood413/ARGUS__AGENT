@@ -11,7 +11,10 @@ llm_called          — one call to the LLM: model, prompt version, attempt,
 analysis_complete   — the analyze node finished
 fix_proposed        — the propose_fix node chose actions
 awaiting_approval   — the graph paused before await_approval; a human must decide
+decision_recorded   — a human decided: decision, approver, reason, decided_at (the
+                      first event of the resumed run)
 fix_started         — apply_fix starts (status ``fixing``); payload: the action names
+action_finished     — one action of the fix ended: its record, without the snapshots
 fix_applied         — the apply_fix node completed
 verification_started  — verify starts after an applied fix (status ``verifying``)
 verification_finished — verify completed: outcome, seconds, detail
@@ -131,6 +134,7 @@ async def resume_agent(
     settings: Settings | None = None,
     slots: asyncio.Semaphore | None = None,
     clients: Clients | None = None,
+    approver: str | None = None,
 ) -> None:
     """Resume a graph that is paused before ``await_approval``.
 
@@ -147,6 +151,7 @@ async def resume_agent(
         slots:       Limits how many runs execute at once (MAX_CONCURRENT_RUNS).
         clients:     The application's Kubernetes and metrics clients (built
                      from the settings if None).
+        approver:    The name the human gave with the decision.
     """
     resolved = settings or get_settings()
     config = _config(incident_id)
@@ -163,7 +168,18 @@ async def resume_agent(
                     f"(next nodes: {tuple(snapshot.next)!r})."
                 )
             await graph.aupdate_state(
-                config, {"decision": decision, "decision_reason": reason}
+                config, {"decision": decision, "decision_reason": reason, "approver": approver}
+            )
+            decided_at = await asyncio.to_thread(_decided_at, incident_id)
+            await _publish(
+                "decision_recorded",
+                incident_id,
+                {
+                    "decision": decision,
+                    "approver": approver,
+                    "reason": reason,
+                    "decided_at": decided_at.isoformat() if decided_at else None,
+                },
             )
             await _stream_run(graph, None, incident_id, resolved)
     except Exception as exc:  # noqa: BLE001 — a background task must not raise
@@ -293,6 +309,16 @@ async def _publish(event_type: str, incident_id: str, payload: dict[str, Any]) -
     await broadcaster.broadcast(AgentEvent(event_type, incident_id, payload))
 
 
+def _decided_at(incident_id: str) -> datetime | None:
+    """When the decision was recorded (by the decision endpoint), in UTC."""
+    with Session(db_session_module.engine) as session:
+        incident = session.get(Incident, incident_id)
+        if incident is None or incident.decided_at is None:
+            return None
+        decided_at = incident.decided_at
+        return decided_at.replace(tzinfo=UTC) if decided_at.tzinfo is None else decided_at
+
+
 def _store_event(incident_id: str, event_type: str, payload: dict[str, Any]) -> None:
     """Append one row to the incident's event log (blocking)."""
     with Session(db_session_module.engine) as session:
@@ -395,6 +421,7 @@ async def _on_node_finished(
     fields: dict[str, Any] = {}
     typed_event: tuple[str, dict[str, Any]] | None = None
     llm_calls: list[dict[str, Any]] = []
+    finished: list[dict[str, Any]] = []
 
     if node_name == "collect_evidence":
         evidence = node_output.get("evidence")
@@ -444,6 +471,10 @@ async def _on_node_finished(
         results = node_output.get("action_results", [])
         fields = {"actions": json.dumps(results)}
         typed_event = ("fix_applied", {"results": results})
+        finished = [
+            {key: value for key, value in record.items() if key not in {"before", "after"}}
+            for record in results
+        ]
 
     elif node_name == "verify":
         verification = node_output.get("verification")
@@ -477,6 +508,8 @@ async def _on_node_finished(
 
     if fields:
         await _update_incident(incident_id, **fields)
+    for record in finished:
+        await _publish("action_finished", incident_id, record)
     await _publish("node_entered", incident_id, {"node": node_name})
     for call in llm_calls:
         await _publish("llm_called", incident_id, call)

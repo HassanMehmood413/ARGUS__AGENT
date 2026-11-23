@@ -21,7 +21,12 @@ function renderModal() {
 
 beforeEach(() => {
   postDecision.mockReset();
+  window.sessionStorage.clear();
 });
+
+function typeName(name = "Ada") {
+  fireEvent.change(screen.getByLabelText("Your name"), { target: { value: name } });
+}
 
 describe("ApprovalModal", () => {
   it("puts everything needed to decide on one screen", () => {
@@ -72,27 +77,30 @@ describe("ApprovalModal", () => {
     postDecision.mockResolvedValue(makeIncident({ status: "investigating" }));
     const { onDecided } = renderModal();
 
+    typeName();
     fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: "limit is too low" } });
     fireEvent.click(screen.getByRole("button", { name: /seal the ritual/i }));
 
     await waitFor(() => expect(onDecided).toHaveBeenCalledOnce());
-    expect(postDecision).toHaveBeenCalledWith("inc-1", true, "limit is too low");
+    expect(postDecision).toHaveBeenCalledWith("inc-1", true, "Ada", "limit is too low");
   });
 
   it("rejects when Banish is chosen", async () => {
     postDecision.mockResolvedValue(makeIncident({ status: "investigating" }));
     const { onDecided } = renderModal();
 
+    typeName();
     fireEvent.click(screen.getByRole("button", { name: /banish/i }));
 
     await waitFor(() => expect(onDecided).toHaveBeenCalledOnce());
-    expect(postDecision).toHaveBeenCalledWith("inc-1", false, "");
+    expect(postDecision).toHaveBeenCalledWith("inc-1", false, "Ada", "");
   });
 
   it("explains a decision that was already taken instead of failing silently", async () => {
     postDecision.mockRejectedValue(new client.ApiError(409, "Cannot record a decision."));
     const { onDecided } = renderModal();
 
+    typeName();
     fireEvent.click(screen.getByRole("button", { name: /seal the ritual/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -105,10 +113,30 @@ describe("ApprovalModal", () => {
     postDecision.mockRejectedValue(new Error("Network down"));
     renderModal();
 
+    typeName();
     fireEvent.click(screen.getByRole("button", { name: /banish/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Network down");
     expect(screen.getByRole("button", { name: /banish/i })).toBeEnabled();
+  });
+
+  it("asks for a name before it records a decision", () => {
+    renderModal();
+
+    fireEvent.click(screen.getByRole("button", { name: /seal the ritual/i }));
+    typeName("   ");
+    fireEvent.click(screen.getByRole("button", { name: /banish/i }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Please give your name: it is recorded with the decision.",
+    );
+    expect(postDecision).not.toHaveBeenCalled();
+  });
+
+  it("offers the name given earlier in this session", () => {
+    window.sessionStorage.setItem("argus.approver", "Grace");
+    renderModal();
+    expect(screen.getByLabelText("Your name")).toHaveValue("Grace");
   });
 
   it("closes on Escape and on 'Decide later' without deciding", () => {

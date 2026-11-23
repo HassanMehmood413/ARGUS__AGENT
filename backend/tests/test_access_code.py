@@ -148,14 +148,16 @@ class TestEndpoints:
         url = f"/api/v1/incidents/{incident_id}/decision"
 
         for headers in ({}, {ACCESS_CODE_HEADER: "nope-nope-nope"}):
-            response = demo.post(url, json={"approved": True}, headers=headers)
+            response = demo.post(url, json={"approved": True, "approver": "Ada"}, headers=headers)
             assert response.status_code == 401
             assert response.json() == {"detail": ACCESS_CODE_REFUSED}
         incident = db_session.get(Incident, incident_id)
         assert incident is not None and incident.status is IncidentStatus.awaiting_approval
         assert incident.decision is None
 
-        accepted = demo.post(url, json={"approved": False}, headers={ACCESS_CODE_HEADER: CODE})
+        accepted = demo.post(
+            url, json={"approved": False, "approver": "Ada"}, headers={ACCESS_CODE_HEADER: CODE}
+        )
         assert accepted.status_code == 200
 
     def test_reading_needs_no_code(self, demo: TestClient) -> None:

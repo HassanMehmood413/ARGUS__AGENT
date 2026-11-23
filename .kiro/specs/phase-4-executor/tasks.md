@@ -136,7 +136,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R4*
 
-- [ ] 6. **P4-T06 — Audit trail** *(owner: Claude)*
+- [x] 6. **P4-T06 — Audit trail** *(owner: Claude)*
 
   - `DecisionRequest.approver`; `Incident.decided_by`, `decided_at`.
   - Events `decision_recorded` and `action_finished` (`fix_started`,

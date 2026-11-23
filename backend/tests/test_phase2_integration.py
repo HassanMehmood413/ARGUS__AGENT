@@ -204,7 +204,7 @@ def test_memory_zombie_gets_real_evidence_and_waits_for_approval(
 
     # Approving applies nothing for real: DRY_RUN is true.
     decided = app_client.post(
-        f"/api/v1/incidents/{incident['id']}/decision", json={"approved": True}
+        f"/api/v1/incidents/{incident['id']}/decision", json={"approved": True, "approver": "Ada"}
     )
     assert decided.status_code == 200
     final = _incident(app_client, incident["id"])

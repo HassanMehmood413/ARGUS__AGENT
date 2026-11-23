@@ -164,7 +164,8 @@ def _decision_text(state: AgentState, final_status: str) -> str:
     decision = state.get("decision")
     held_back = state.get("held_back")
     if decision:
-        text = f"Human decision: {decision}"
+        approver = state.get("approver")
+        text = f"Human decision: {decision}" + (f" by {approver}" if approver else "")
         if held_back:
             text = f"{held_back.get('note', '')}\n{text}"
     elif state.get("action_results"):

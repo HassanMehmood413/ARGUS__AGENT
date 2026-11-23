@@ -223,6 +223,9 @@ export interface Incident {
   verification: Verification | null;
   /** Why the fix waits for a human although it could run by itself. */
   heldBack: HeldBack | null;
+  /** The name the approver gave. A record, not an authentication. */
+  decidedBy: string | null;
+  decidedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -233,7 +236,9 @@ export type AgentEventType =
   | "analysis_complete"
   | "fix_proposed"
   | "awaiting_approval"
+  | "decision_recorded"
   | "fix_started"
+  | "action_finished"
   | "fix_applied"
   | "verification_started"
   | "verification_finished"

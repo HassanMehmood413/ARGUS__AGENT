@@ -282,6 +282,9 @@ like a key.
   authorization headers, private keys) before they are stored or shown.
 - Names taken from alert labels are checked before they are used in a cluster request
   or a Prometheus query.
+- Every decision records the name the approver gives and the time, and the timeline
+  shows each step of a fix. The name is a record of who said yes or no, not an
+  authentication: who may decide at all is controlled by the `ACCESS_CODE`.
 - Any action with `medium` or `high` risk requires explicit human approval before it
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.

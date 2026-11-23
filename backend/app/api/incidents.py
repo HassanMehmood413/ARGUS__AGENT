@@ -11,6 +11,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from sqlmodel import Session, col, select, update
@@ -169,6 +170,8 @@ def post_decision(
             status=IncidentStatus.investigating,
             decision=decision,
             decision_reason=body.reason,
+            decided_by=body.approver,
+            decided_at=datetime.now(UTC),
         )
     )
     session.commit()
@@ -183,11 +186,23 @@ def post_decision(
             ),
         )
 
-    logger.info("Decision recorded: incident_id=%s decision=%s", incident_id, decision)
+    logger.info(
+        "Decision recorded: incident_id=%s decision=%s approver=%r",
+        incident_id,
+        decision,
+        body.approver,
+    )
 
     # Resume the graph in the background so the HTTP response returns immediately.
     background_tasks.add_task(
-        resume_agent, incident_id, decision, body.reason, settings, slots, clients
+        resume_agent,
+        incident_id,
+        decision,
+        body.reason,
+        settings,
+        slots,
+        clients,
+        approver=body.approver,
     )
 
     return IncidentResponse.model_validate(inc)
