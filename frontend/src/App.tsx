@@ -7,6 +7,7 @@ import { CaseFile } from "./components/dashboard/CaseFile";
 import { CaseFilesPage } from "./components/dashboard/CaseFilesPage";
 import { Graveyard } from "./components/dashboard/Graveyard";
 import { RitualDialog } from "./components/dashboard/RitualDialog";
+import { SummoningCircle } from "./components/dashboard/SummoningCircle";
 import { usePageTitle } from "./lib/usePageTitle";
 import { useIncidents } from "./state/IncidentsProvider";
 import type { Incident } from "./types/incident";
@@ -69,6 +70,7 @@ export function App() {
         <Route path="/dashboard" element={<Graveyard />} />
         <Route path="/incidents" element={<CaseFilesPage />} />
         <Route path="/incidents/:id" element={<CaseFile />} />
+        <Route path="/setup" element={<SummoningCircle />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
 

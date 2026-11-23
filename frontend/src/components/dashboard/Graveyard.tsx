@@ -8,7 +8,6 @@ import { useIncidents } from "../../state/IncidentsProvider";
 import { useApps } from "../../state/useApps";
 import type { AppGrave, NamespaceProblem } from "../../types/apps";
 import type { Health } from "../../types/incident";
-import { SummonControl } from "../SummonControl";
 import { CaseFileList } from "./CaseFileList";
 import { Grave } from "./Grave";
 import { type GraveGroup, groupOf } from "./graveLook";
@@ -213,13 +212,7 @@ function Placeholders() {
  */
 export function Graveyard() {
   const { data, error, loading } = useApps();
-  const {
-    incidents,
-    error: caseFilesError,
-    openApproval,
-    refresh,
-    health,
-  } = useIncidents();
+  const { incidents, error: caseFilesError, openApproval, health } = useIncidents();
 
   const graves = data?.apps ?? [];
   const counts = useMemo(() => countGroups(graves), [graves]);
@@ -295,13 +288,15 @@ export function Graveyard() {
               !caseFilesError && (
                 <p className="text-muted-foreground">
                   No case files yet. When an alert reaches Argus, its investigation is written up
-                  here.
+                  here. To see one now,{" "}
+                  <Link to="/setup" className="font-medium text-signal-ink hover:underline">
+                    test Argus in the Summoning Circle
+                  </Link>
+                  .
                 </p>
               )
             )}
           </section>
-
-          <SummonControl onSummoned={() => void refresh()} />
         </div>
 
         <Legend className="lg:sticky lg:top-24 lg:self-start" />

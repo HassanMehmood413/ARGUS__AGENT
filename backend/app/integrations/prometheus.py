@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -33,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 # Seconds added to the query timeout before the awaiting side gives up.
 _AWAIT_MARGIN_SECONDS = 2.0
+
+# The Summoning Circle's question to Prometheus may take this long at most.
+_CHECK_TIMEOUT_SECONDS = 3.0
 
 _MIB = 1024 * 1024
 
@@ -127,6 +131,14 @@ def build_queries(
     return {field: template.format(ns=namespace, pods=pods) for field, _, template in _QUERIES}
 
 
+@dataclass(frozen=True)
+class MetricsCheck:
+    """Whether the metrics source answers, in words a person can act on."""
+
+    ok: bool
+    message: str
+
+
 # ── Interface ─────────────────────────────────────────────────────────────────
 
 
@@ -135,6 +147,12 @@ class MetricsClient(ABC):
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+
+    async def check(self) -> MetricsCheck:
+        """Ask the metrics source the cheapest question there is, for the
+        Summoning Circle.  Never raises.  A client without a source to ask
+        says so."""
+        return MetricsCheck(ok=True, message="No metrics source to check.")
 
     @final
     async def get_metrics(
@@ -160,6 +178,20 @@ class MetricsClient(ABC):
 
 class PrometheusError(Exception):
     """A Prometheus query did not produce a usable answer."""
+
+
+def _why(exc: BaseException) -> str:
+    """A failed check in words, from the kind of failure only: an error's own
+    text can contain the URL, and a URL can contain credentials."""
+    if isinstance(exc, httpx.TimeoutException):
+        return f"no answer within {_CHECK_TIMEOUT_SECONDS:g} s"
+    if isinstance(exc, httpx.ConnectError):
+        return "it could not be reached"
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"it answered HTTP {exc.response.status_code}"
+    if isinstance(exc, PrometheusError | ValueError):
+        return "its answer was not a query result"
+    return f"the request failed ({type(exc).__name__})"
 
 
 def parse_scalar(payload: Any) -> float | None:
@@ -199,6 +231,22 @@ class PrometheusClient(MetricsClient):
         response = await http.get("/api/v1/query", params={"query": query})
         response.raise_for_status()
         return parse_scalar(response.json())
+
+    async def check(self) -> MetricsCheck:
+        """One query that always has an answer (``vector(1)``), timed."""
+        started = time.monotonic()
+        try:
+            async with httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=min(self._timeout, _CHECK_TIMEOUT_SECONDS),
+                transport=self._transport,
+            ) as http:
+                await self._query(http, "vector(1)")
+        except (httpx.HTTPError, PrometheusError, ValueError, OSError) as exc:
+            logger.warning("Prometheus check failed: %s", type(exc).__name__)
+            return MetricsCheck(ok=False, message=f"Prometheus did not answer: {_why(exc)}.")
+        elapsed_ms = round((time.monotonic() - started) * 1000)
+        return MetricsCheck(ok=True, message=f"Answered in {elapsed_ms} ms.")
 
     async def _run_queries(self, queries: dict[str, str]) -> list[float | None | BaseException]:
         async with httpx.AsyncClient(
@@ -327,3 +375,6 @@ class FakeMetricsClient(MetricsClient):
         self, deployment_name: str, namespace: str, pod_names: Sequence[str]
     ) -> MetricsResult:
         return MetricsResult(metrics=_FAKE_METRICS.get(deployment_name))
+
+    async def check(self) -> MetricsCheck:
+        return MetricsCheck(ok=True, message="Built-in demo metrics: no Prometheus is read.")

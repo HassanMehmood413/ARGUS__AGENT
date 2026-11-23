@@ -43,12 +43,9 @@ export function SummonControl({ onSummoned }: SummonControlProps) {
       className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5"
       aria-label="Summon test incident"
     >
-      <div>
-        <h2 className="text-lg font-semibold">Test Argus</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Start an investigation of a demo app by hand, as an alert would.
-        </p>
-      </div>
+      <p className="text-sm text-muted-foreground">
+        Start an investigation of a demo app by hand, as an alert would.
+      </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1.5">
           <label htmlFor={selectId} className="text-sm font-medium">

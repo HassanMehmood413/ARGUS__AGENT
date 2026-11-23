@@ -7,6 +7,7 @@
 
 import type { AppsResponse } from "../types/apps";
 import type { AgentEvent, Health, Incident, IncidentEvent, Scenario } from "../types/incident";
+import type { Components } from "../types/status";
 
 const API = "/api/v1";
 
@@ -156,6 +157,11 @@ export async function postDecision(
 
 export function getHealth(): Promise<Health> {
   return request<Health>("/health");
+}
+
+/** The Summoning Circle's checks. The backend keeps the answer for 10 seconds. */
+export function getComponents(): Promise<Components> {
+  return request<Components>("/health/components");
 }
 
 export interface EventStreamHandlers {

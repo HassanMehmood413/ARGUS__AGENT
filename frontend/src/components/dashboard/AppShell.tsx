@@ -12,19 +12,20 @@ import { OwlMark } from "../OwlMark";
 const PAGES = [
   { to: "/dashboard", label: "Graveyard" },
   { to: "/incidents", label: "Case files" },
+  { to: "/setup", label: "Summoning Circle" },
 ];
 
 function Navigation({ className }: { className?: string }) {
   return (
-    <nav aria-label="Dashboard" className={className}>
+    <nav aria-label="Dashboard" className={cn("overflow-x-auto", className)}>
       <ul className="flex gap-1">
         {PAGES.map((page) => (
-          <li key={page.to}>
+          <li key={page.to} className="shrink-0">
             <NavLink
               to={page.to}
               className={({ isActive }) =>
                 cn(
-                  "inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium transition-colors duration-150",
+                  "inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 sm:px-3.5",
                   isActive
                     ? "bg-foreground/10 text-foreground"
                     : "text-muted-foreground hover:text-foreground",

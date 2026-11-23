@@ -141,18 +141,27 @@ confidence meter draws, under which Argus never fixes anything by itself.
 {
   "checkedAt": "…",
   "kubernetes": {"mode": "real", "ok": true,
-                 "namespaces": [{"namespace": "crypt", "ok": true, "message": "5 apps"}]},
-  "prometheus": {"ok": true, "message": "Answered in 18 ms", "address": "localhost:9090"},
+                 "namespaces": [{"namespace": "crypt", "ok": true, "message": "5 apps",
+                                 "apps": ["crash-wraith", "…"]}]},
+  "prometheus": {"ok": true, "message": "Answered in 18 ms.", "address": "http://localhost:9090"},
   "llm": {"ok": true, "provider": "openai", "model": "openai/gpt-4o-mini",
           "message": "The last diagnosis came from the model."},
   "notifications": {"slack": false, "webhook": false, "telegram": true, "telegramApprovals": true},
-  "alertmanagerSnippet": "receivers:\n  - name: argus\n    webhook_configs: …"
+  "alertmanagerSnippet": "route:\n  routes:\n    - receiver: argus\n      continue: true …"
 }
 ```
 
 The model is never called by a check: it costs money. Its status says how it is set
 up and whether the last diagnosis came from the model or fell back to the rules.
-Results are cached for 10 seconds.
+Prometheus is asked `vector(1)`, timed, within 3 seconds; a failure is said from its
+kind only, because an error's text can carry the URL. The address is shown without
+user, password or query. The cluster is read through the graveyard's 3-second cache,
+and the whole answer is kept for 10 seconds.
+
+The Alertmanager snippet routes a copy of the watched namespaces' alerts to Argus
+(`continue: true`, so they still go where they went before), to
+`PUBLIC_BASE_URL/api/v1/webhooks/alertmanager`, with `<WEBHOOK_TOKEN>` where the
+token goes when one is set.
 
 ### `GET /api/v1/chaos` and `POST /api/v1/chaos/{app}`
 

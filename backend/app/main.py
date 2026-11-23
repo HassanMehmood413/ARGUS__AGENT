@@ -16,6 +16,8 @@ from app.api.apps import ClusterReads
 from app.api.apps import router as apps_router
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
+from app.api.status import ComponentChecks
+from app.api.status import router as status_router
 from app.api.stream import router as stream_router
 from app.api.telegram import start_telegram_approvals
 from app.api.webhooks import router as webhooks_router
@@ -96,8 +98,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = resolved
-    # The graveyard's short cache of cluster reads, shared by every request.
+    # The graveyard's short cache of cluster reads, shared by every request,
+    # and the Summoning Circle's, of its last answer.
     app.state.cluster_reads = ClusterReads()
+    app.state.component_checks = ComponentChecks()
 
     # Only the listed origins may call the API from a browser (CORS_ORIGINS).
     app.add_middleware(
@@ -114,6 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(health_router)
+    app.include_router(status_router)
     app.include_router(apps_router)
     app.include_router(incidents_router)
     app.include_router(webhooks_router)

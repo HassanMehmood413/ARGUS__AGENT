@@ -39,7 +39,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R2, R5*
 
-- [ ] 4. **P5-T04: The Summoning Circle** *(owner: Claude)*
+- [x] 4. **P5-T04: The Summoning Circle** *(owner: Claude)*
 
   - `GET /api/v1/health/components`: Kubernetes per namespace, Prometheus, the model
     (no call), notifications, the Alertmanager snippet; cached 10 s; Property 3.

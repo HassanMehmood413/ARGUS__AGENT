@@ -206,6 +206,64 @@ class AppsResponse(CamelModel):
     checked_at: datetime
 
 
+class NamespaceCheck(CamelModel):
+    """One watched namespace, as the Summoning Circle checks it."""
+
+    namespace: str
+    ok: bool
+    message: str
+    """"5 apps", or why it could not be read and what to do about it."""
+
+    apps: list[str]
+
+
+class KubernetesCheck(CamelModel):
+    mode: str
+    """``fake`` (built-in demo apps) or ``real`` (a cluster is read)."""
+
+    ok: bool
+    namespaces: list[NamespaceCheck]
+
+
+class PrometheusCheck(CamelModel):
+    ok: bool
+    message: str
+    address: str | None
+    """Where Prometheus is asked, without credentials; None for the demo metrics."""
+
+
+class LlmCheck(CamelModel):
+    """How diagnoses are made.  The model is never called to find out."""
+
+    ok: bool
+    provider: str
+    model: str | None
+    message: str
+
+
+class NotificationsCheck(CamelModel):
+    """Which channels are set up.  Never their URLs or tokens."""
+
+    slack: bool
+    webhook: bool
+    telegram: bool
+    telegram_approvals: bool
+
+
+class ComponentsResponse(CamelModel):
+    """Body of ``GET /api/v1/health/components``: the Summoning Circle.  Must
+    never contain a secret."""
+
+    checked_at: datetime
+    kubernetes: KubernetesCheck
+    prometheus: PrometheusCheck
+    llm: LlmCheck
+    notifications: NotificationsCheck
+    alertmanager_snippet: str
+    """Alertmanager configuration to copy.  A placeholder stands where the
+    webhook token goes, never the token (Property 3)."""
+
+
 class HealthResponse(CamelModel):
     """Body of ``GET /api/v1/health``.  Must never contain a secret."""
 
