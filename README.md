@@ -101,7 +101,7 @@ more before it fires.
 
 With `DRY_RUN=true` (the default) Argus reads the cluster and changes nothing: approving
 a fix records what it would do. With `DRY_RUN=false` the fix is written to the
-Deployment (see [Safety](#safety)).
+Deployment (see [Let Argus fix them](#let-argus-fix-them)).
 
 The alert rules are in `cluster/monitoring/argus-alert-rules.yaml`, the Alertmanager
 routing in `cluster/monitoring/alertmanager-values.yaml`. Alertmanager reaches the
@@ -117,6 +117,31 @@ python scripts/seed_incident.py --deployment memory-zombie
 
 Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
 five apps (`KUBERNETES_MODE=fake`, the default).
+
+### Let Argus fix them
+
+To let Argus change the cluster, put this into `backend/.env` and start
+`make dev-cluster` again:
+
+```bash
+DRY_RUN=false
+ACCESS_CODE=<a code of at least 12 characters>
+```
+
+The dashboard asks for the access code once per browser session; approving a fix also
+needs your name, which is recorded with the decision. In Telegram (see
+[Telegram](#telegram)) the buttons are enough: Telegram says who pressed.
+
+| App | What happens |
+|-----|--------------|
+| `memory-zombie` | You approve. The memory limit goes from 64Mi to 128Mi, Argus watches the new pod until it has been healthy for 20 seconds, and the incident is resolved. The case file shows the Deployment before and after |
+| `cursed-release` | You approve. The pod template of the last healthy revision is put back, and the rollout is verified |
+| `crash-wraith` | Nothing is changed; a human has to fix the app |
+| `frozen-specter` | Restarted by itself (low risk), verified, resolved. A few minutes later it freezes again, and this time the restart waits for you: within `FIX_COOLDOWN_MINUTES` of a fix a human decides |
+
+If the app has not recovered `VERIFY_TIMEOUT_SECONDS` after a fix, the incident goes to a
+human with what Argus saw last. See [Safety](#safety) for what a live fix can and cannot
+do. `make victims-up` breaks the apps again.
 
 ### What Argus tells you
 
@@ -335,6 +360,9 @@ like a key.
 - No automatic fix when Argus cannot see a pod of the app: an alert about a pod that
   no longer exists (Alertmanager can deliver an alert that is no longer true) leaves
   only old events as evidence, so a human decides.
+- An alert about a pod a fix already replaced, while every current pod is running,
+  ready and has never restarted, is closed as already over, without asking the model:
+  no false "needs a human" after a fix. A problem that comes back raises a new alert.
 - Each action of a fix is claimed in the database before it is written, so it is
   written at most once per incident, even when Argus restarts in the middle of a fix.
   After such a restart the incident says which changes were made and which may or

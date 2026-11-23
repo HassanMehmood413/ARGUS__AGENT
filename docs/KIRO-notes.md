@@ -230,3 +230,70 @@ between, each in its own commit, as they were found.
 - Real LLM calls made during the phase: about 35, all with gpt-4o-mini, together about
   one cent.
 
+## Phase 4 — Real fixes
+
+### Spec: written by Claude Code, not by Kiro
+
+- As for Phase 3, the spec (`.kiro/specs/phase-4-executor/`) was written by Claude Code
+  in the layout Kiro used for Phases 1 and 2; the commits that added and extended it say
+  so. Kiro did not generate it. Each later commit that changed what was built also
+  updated the spec, so it describes the code as it is.
+- After the first exit check the owner asked for one more thing before any UI work: a
+  conversation in Telegram or Slack. Argus fixes what is safe by itself and then says
+  what happened and what it changed; before a major fix it says what it wants to do and
+  why it asks, and in Telegram the answer is a button. That became requirement R12 and
+  tasks P4-T11 to T13, written into the spec before the code.
+
+### Built in this order, one commit per task
+
+The access code first, so that no build of the phase could apply a real fix without
+it (P4-T10); then real writes checked against the live Deployment (T01), at most one
+write per action (T05), the changes in the incident (T02), verification (T03), the
+cooldown (T04), the audit trail (T06), notifications (T08) and the permissions in a
+cluster (T07). A fix to the failure note and the integration test of the phase came
+after, each in its own commit. Then the three exit-check findings, each a commit, and
+the chat: messages in plain words (T11), Telegram with threads (T12), approve or
+reject in Telegram (T13).
+
+### What reading, property tests and the real cluster caught
+
+- Reading the installed Kubernetes client before writing the patches: it sends
+  `application/json-patch+json` for any body unless told otherwise, so a strategic
+  merge patch would have been rejected. Every write names its content type, and a
+  test checks the header of each one.
+- Review before commit: an action that failed validation would have left a claim
+  "started" in the database, which a restart would then have reported as "may or may
+  not have been applied". The action is now validated before it is claimed.
+- Review after commit: the note of a failed run said "no fix was applied", which a
+  live fix can make false. It is now built from the intents.
+- The exit check on the kind cluster, first run: Alertmanager delivered an alert about
+  a pod deleted a moment before. The evidence had no pod, the model diagnosed a hung app
+  with confidence 0.8, and a restart was applied automatically to an app that was only
+  starting. A fix for a pod Argus cannot see now waits for a human.
+- Second run: an alert about a memory-zombie pod that had just been replaced. The
+  evidence was the healthy current pod, and the model still called it "not
+  responding" (0.8) and proposed a restart; only the cooldown held it. The guardrails
+  now drop a restart of a pod that is running and ready, and the evidence says when
+  the alert's pod is gone.
+- Third run, with Telegram: an alert about the pod a fix had replaced arrived a minute
+  after the fix, and the owner's phone said "memory-zombie needs a human" about an app
+  that was fine. Such an alert is now closed as already over, from the evidence alone,
+  before the model is asked.
+- `httpx` logs the URL of every request at INFO, and a notification URL is a secret.
+  A log filter hides it; the same filter later hid the Telegram API addresses, which
+  contain the bot token.
+- Hypothesis, on the redaction of notifications: a secret that is itself a key name;
+  later, with the chat messages, two safe texts side by side that read like a secret
+  (a person called "AUTHORIZATION:" followed by Argus's "rejected the fix"). Every
+  text a channel sends is now redacted once more, as the last step.
+- Reading the message wording against the incidents of the live run: "I was 100%
+  sure" became "my confidence was 100%", and a rollback without a revision now names
+  the revision it returns to and the image it brings back.
+
+### Numbers at the end of the phase
+
+- 1,626 backend tests and 97 frontend tests; properties 1 to 9 of the phase as
+  Hypothesis tests; `make rbac-check`: 29 questions to the cluster, all as wanted.
+- The exit check in three runs on the kind cluster (live with the dashboard, dry run,
+  live with Telegram), with gpt-4o-mini through OpenRouter: every fix verified healthy
+  about 25 seconds after it was written.

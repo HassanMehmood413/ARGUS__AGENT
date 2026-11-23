@@ -267,3 +267,37 @@ through OpenRouter:
     a second press changes nothing.
 
 Tag: `phase-4-executor`
+
+## Result (November 23)
+
+All tasks of the code are done; P4-T09, the hosted deploy, waits for the hosting
+decision. The tasks were committed one by one, each ticked in its own commit.
+
+Exit check on the kind cluster, through OpenRouter with `openai/gpt-4o-mini`, in three
+runs: live fixes with the dashboard, a dry run, and live fixes with Telegram.
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | memory-zombie: approved, 64Mi to 128Mi, verified, resolved | met twice: approved on the dashboard (healthy 25.2 s after the fix), and with a press in Telegram (healthy 25.1 s after); the change carries the field manager `argus-agent` |
+| 2 | cursed-release: rolled back, verified, resolved | met twice: back to the pod template of its last healthy revision; in Telegram the owner approved 3 s after the request, healthy 25.1 s after the fix |
+| 3 | crash-wraith: escalated, nothing written | met in every run: "exits by itself with code 1; a restart cannot help" |
+| 4 | frozen-specter: restarted by itself; the next freeze waits | met twice: restarted, healthy 25.1 s later; it froze again 7 minutes after, and the new incident waited (cooldown), in Telegram with its buttons |
+| 5 | snapshots, changes, timeline with the approver | met; a Telegram decision is recorded as "<name> (Telegram)" |
+| 6 | a message with a working link | met: the link opens the incident through the dashboard (200) and its API (200) |
+| 7 | 401 without the access code | met, for a missing and a wrong code alike |
+| 8 | `DRY_RUN=true` writes nothing | met: an automatic restart and two approved medium fixes in a dry run left generation, memory limit, image and restart time as they were; the messages said "Dry run … nothing was changed" |
+| 9 | checks pass; CI green | 1,626 backend tests and 97 frontend tests, ruff and mypy strict clean; gitleaks found no leak in the branch; `make rbac-check` 29/29; CI after the push |
+| 10 | Telegram | met: four apps, four conversations; two approvals by the owner's press, each answered at once in the thread and followed by the result; the cooldown's request arrived with its buttons |
+
+Found in the exit check, each fixed in its own commit before the phase ended:
+
+- An alert about a pod deleted a moment before, with no current pod to see: the
+  restart was applied to an app that was only starting. Now such a fix waits for a
+  human (`2af8567`).
+- An alert about a replaced pod, whose healthy successor the model still called "not
+  responding": a restart was proposed and held only by the cooldown. Now a pod that is
+  running and ready is never restarted (`ed7162d`).
+- An alert about the pod a fix had replaced, delivered a minute after the fix: the
+  owner was told the app "needs a human" while it was healthy. Now such an alert is
+  closed as already over, without asking the model (`c0ff9f5`); confirmed on the
+  cluster.
