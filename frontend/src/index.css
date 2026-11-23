@@ -44,8 +44,15 @@
   --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+}
 
-  /* Magic UI animations (the keyframes are below). */
+/*
+ * Magic UI animations. `inline`, because they read variables the component sets on
+ * the element itself (--duration, --gap, --speed): as plain theme variables they
+ * were resolved at :root, where those do not exist, so the browser dropped the
+ * whole animation and the marquee and the shimmer never moved.
+ */
+@theme inline {
   --animate-shiny-text: shiny-text 8s infinite;
   --animate-marquee: marquee var(--duration) infinite linear;
   --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;

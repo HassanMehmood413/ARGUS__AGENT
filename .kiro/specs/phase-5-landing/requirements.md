@@ -62,7 +62,13 @@ that I learn what Argus is before I see its dashboard.
    when Argus is done. 3 AM is the pitch line's example only: the rest of the page
    SHALL hold for any hour (the owner: "anytime it will work, night was only a kind of
    pitch line"). The manual side SHALL say it is a typical incident; the Argus side
-   SHALL use durations measured in the exit check.
+   SHALL use durations measured in the exit check. It SHALL play again by itself while
+   it is on the screen, with no replay button (the owner's request).
+5. The hero SHALL show, in 3D, a cluster serving customer traffic, a pod that stops
+   answering, and Argus restarting it before anyone is paged, with captions for each
+   step (the owner's request: "traffic coming ... one suddenly down, no need to wait
+   for an engineer, Argus fixing"). Where 3D is not drawn, a still picture of the same
+   scene SHALL stand in, with the steps written out.
 
 ### R3: The story
 
@@ -72,11 +78,11 @@ that I learn what Argus is before I see its dashboard.
 
 1. A "How it works" section SHALL show the pipeline: Detect, Investigate, Approve,
    Fix, Verify, and how Alertmanager, the model, Kubernetes and Telegram connect.
-2. Argus's Telegram messages from the exit check SHALL be shown as notifications (the
-   owner chose a library component, Magic UI's animated list, over a drawn phone): a
-   fix applied by itself, a request with Approve and Reject, the approval, the result.
-   A Telegram section SHALL explain what Argus says, when it asks, how it answers, and
-   what it says when it will not fix something.
+2. Argus's Telegram messages from the exit check SHALL be shown as notification cards,
+   not in a drawn phone (the owner's choice): a fix applied by itself, a request with
+   Approve and Reject, the result, and an escalation. A Telegram section SHALL explain
+   what Argus says, when it asks, how it answers, and what it says when it will not fix
+   something.
 3. A terminal SHALL show one incident from alert to verified fix, as the log said.
 4. A safety section SHALL state the rules that make live fixes safe (four actions
    only, medium and high risk always ask, no restart of a crash loop or of a ready
@@ -91,9 +97,9 @@ that I learn what Argus is before I see its dashboard.
 
 #### Acceptance Criteria
 
-1. WITH reduced motion, nothing SHALL move: no shimmer, no beams, no marquee, no
-   typing, no messages arriving; every number and message SHALL be shown in its final
-   state.
+1. WITH reduced motion, nothing SHALL move: no 3D scene (its still picture instead),
+   no shimmer, no beams, no marquee, no typing, no race; every number and message SHALL
+   be shown in its final state.
 2. Text SHALL meet a contrast of 4.5:1 against its background; focus SHALL be
    visible; the headings SHALL run from `h1` down without gaps; decorative motion
    SHALL be hidden from screen readers.
@@ -106,6 +112,10 @@ that I learn what Argus is before I see its dashboard.
    only be a soft glow of the accent or a fade to white. (The owner's choice after the
    first version, which was dark with several accents: "a proper theme with two to
    three colours, white must be there".)
+7. The 3D scene SHALL not slow the page (the owner: "no lag"): it is loaded after the
+   first paint, only on wide screens with WebGL, draws nothing while off-screen, keeps
+   the device pixel ratio at 1.5 or less, and its chunk stays small (plain three.js,
+   no React renderer for it).
 
 ### R5: Magic UI, honestly
 
@@ -118,6 +128,7 @@ that I learn what Argus is before I see its dashboard.
    (reduced motion, accessibility, types), and say so at the top of the file.
 2. The MIT License of Magic UI SHALL be kept with the copied components.
 3. New npm packages SHALL be only what the components need: `motion`, `clsx`,
-   `tailwind-merge`, and `lucide-react` for the icons.
+   `tailwind-merge`, and `lucide-react` for the icons; for the 3D hero, `three` and its
+   types `@types/three` (pre-approved for the 3D landing page in the roadmap).
 4. The lockfile SHALL be written on Linux (`make frontend-lock`), as for every
    dependency change.

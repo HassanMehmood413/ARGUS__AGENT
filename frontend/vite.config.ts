@@ -20,6 +20,12 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: { "@": "/src" },
     },
+    build: {
+      // The landing page's 3D scene is three.js in its own chunk (about 560 kB, 140 kB
+      // compressed), fetched only after the first paint and only where it is drawn.
+      // Every other chunk stays far below this.
+      chunkSizeWarningLimit: 600,
+    },
     server: {
       port: 5173,
       proxy: {

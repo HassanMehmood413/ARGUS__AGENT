@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BellOff, BellRing, RotateCcw } from "lucide-react";
+import { BellOff, BellRing } from "lucide-react";
 import { motion, useInView } from "motion/react";
 
 import { OwlMark } from "@/components/OwlMark";
@@ -16,6 +16,8 @@ interface Side {
 
 const SLOW: Side = { steps: WITHOUT_ARGUS, pace: 1300 };
 const FAST: Side = { steps: WITH_ARGUS, pace: 850 };
+/** Milliseconds both endings stay on screen before the race starts again. */
+const REPLAY_AFTER = 5500;
 
 type Tone = "pain" | "relief";
 
@@ -124,19 +126,28 @@ function Ending({ share, note, done, tone }: { share: string; note: string; done
  * exactly which painful problem Argus solves). The same incident, twice: by hand,
  * and with Argus. Both sides start together when the section is seen; the hand is
  * still typing kubectl when Argus is done. Any hour: 3 AM is only the pitch line's
- * example.
+ * example. It plays again by itself after a pause (the owner asked for it to keep
+ * running instead of a replay button), and only while it is on the screen.
  */
 export function ProblemSection() {
   const ref = useRef<HTMLDivElement>(null);
   // Starts when the cards reach the lower quarter of the screen: on a phone they are
   // taller than the screen, so a share of them being visible would never be reached.
   const inView = useInView(ref, { once: true, margin: "0px 0px -25% 0px" });
+  const onScreen = useInView(ref, { amount: 0.1 });
   const reduced = useReducedMotion();
   const [run, setRun] = useState(0);
   const shown = useRace(inView, run);
 
   const slowDone = shown.slow >= SLOW.steps.length;
   const fastDone = shown.fast >= FAST.steps.length;
+
+  // Both sides finished: let the endings be read, then run the race again.
+  useEffect(() => {
+    if (reduced || !slowDone || !fastDone || !onScreen) return;
+    const again = setTimeout(() => setRun((n) => n + 1), REPLAY_AFTER);
+    return () => clearTimeout(again);
+  }, [reduced, slowDone, fastDone, onScreen]);
   const slowAt = SLOW.steps[Math.max(shown.slow, 1) - 1]?.at ?? "0 min";
   const fastAt = FAST.steps[Math.max(shown.fast, 1) - 1]?.at ?? "0 s";
 
@@ -217,19 +228,6 @@ export function ProblemSection() {
               </p>
             </div>
           </article>
-        </div>
-
-        <div className="mt-8 flex flex-wrap items-center justify-end gap-4">
-          {!reduced && (
-            <button
-              type="button"
-              onClick={() => setRun((n) => n + 1)}
-              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-white px-5 text-sm font-medium text-foreground transition-colors duration-200 hover:bg-muted"
-            >
-              <RotateCcw aria-hidden="true" className="size-4" />
-              Watch it again
-            </button>
-          )}
         </div>
       </div>
     </section>

@@ -3,12 +3,13 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  CLUSTER_NOTICE,
+  CLUSTER_STORY,
   ESCALATED,
   FACTS,
   FAILURES,
   LOG,
   MEANWHILE,
-  NOTICES,
   PARTIES,
   PITCH,
   WITH_ARGUS,
@@ -53,12 +54,16 @@ describe("The landing page", () => {
     }
   });
 
-  it("lets Argus's messages arrive one by one", () => {
+  it("tells the cluster's story in four steps, with a still picture where 3D is not drawn", () => {
     renderLanding();
-    const [first, ...later] = NOTICES.map((notice) => notice.title);
-    const messages = screen.getByRole("figure");
-    expect(within(messages).getByText(first ?? "")).toBeInTheDocument();
-    for (const title of later) expect(within(messages).queryByText(title)).toBeNull();
+    // jsdom has no WebGL: the hero shows its still picture, as such a browser would.
+    const story = screen.getByRole("figure");
+    expect(story.querySelector("canvas")).toBeNull();
+    expect(story.querySelector("img")).toHaveAttribute("src", "/hero-cluster.webp");
+    for (const step of CLUSTER_STORY) {
+      expect(within(story).getByText(step.title)).toBeVisible();
+    }
+    expect(within(story).getByText(CLUSTER_NOTICE.title)).toBeInTheDocument();
   });
 
   it("shows the problem: the same incident by hand and with Argus", () => {
@@ -124,20 +129,21 @@ describe("The landing page", () => {
     );
   });
 
-  it("offers to watch the comparison again, as motion is allowed", () => {
+  it("plays the comparison again by itself: there is no replay button", () => {
     renderLanding();
-    expect(screen.getByRole("button", { name: /watch it again/i })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /again|replay/i })).toBeNull();
   });
 });
 
 describe("The landing page with reduced motion (Property 1)", () => {
   beforeEach(() => setReducedMotion(true));
 
-  it("shows every message at once", () => {
+  it("shows the still picture of the cluster and every step of its story", () => {
     renderLanding();
-    const messages = screen.getByRole("figure");
-    for (const notice of NOTICES) {
-      expect(within(messages).getByText(notice.title)).toBeInTheDocument();
+    const story = screen.getByRole("figure");
+    expect(story.querySelector("canvas")).toBeNull();
+    for (const step of CLUSTER_STORY) {
+      expect(within(story).getByText(step.title)).toBeVisible();
     }
   });
 
@@ -176,8 +182,8 @@ describe("The landing page with reduced motion (Property 1)", () => {
     }
   });
 
-  it("offers no replay: nothing moves", () => {
+  it("has no replay button either: nothing moves", () => {
     renderLanding();
-    expect(screen.queryByRole("button", { name: /watch it again/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /again|replay/i })).toBeNull();
   });
 });

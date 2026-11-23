@@ -4,7 +4,9 @@
  *
  * - matchMedia, so a test can ask for reduced motion (setReducedMotion);
  * - IntersectionObserver, which never reports anything: nothing scrolls in jsdom;
- * - ResizeObserver, which never reports anything.
+ * - ResizeObserver, which never reports anything;
+ * - a canvas without a WebGL context, as in a browser that cannot draw 3D: the
+ *   hero then shows its still picture, as it does on such a browser.
  *
  * Plain assignments, not vi.stubGlobal: they stay for every test.
  */
@@ -39,3 +41,4 @@ class SilentObserver {
 
 window.IntersectionObserver = SilentObserver as unknown as typeof IntersectionObserver;
 window.ResizeObserver = SilentObserver as unknown as typeof ResizeObserver;
+HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;

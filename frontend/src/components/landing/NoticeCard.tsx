@@ -1,8 +1,7 @@
-import { AnimatedList } from "@/components/magicui/animated-list";
 import { OwlMark } from "@/components/OwlMark";
 import { cn } from "@/lib/utils";
 
-import { NOTICES, type Notice } from "./content";
+import type { Notice } from "./content";
 
 /** The plain labels of the state language (steering design.md). */
 const LABEL: Record<Notice["kind"], string> = {
@@ -62,38 +61,5 @@ export function NoticeCard({ notice, className }: { notice: Notice; className?: 
         </div>
       </div>
     </div>
-  );
-}
-
-/**
- * The hero's picture: Argus's messages arriving, newest on top, as
- * Magic UI's notification list shows them. It plays once and then stays still
- * (no endless motion next to text); with reduced motion, all at once.
- */
-export function NoticeList({ className }: { className?: string }) {
-  return (
-    <figure className={cn("relative w-full", className)}>
-      <div
-        aria-hidden="true"
-        className="absolute -inset-10 -z-10 bg-[radial-gradient(55%_55%_at_50%_35%,rgba(234,88,12,0.09),transparent_70%)]"
-      />
-      {/* Tall enough for the three newest messages on a phone, all four on a desktop. */}
-      <div className="relative h-[600px] overflow-clip rounded-3xl border border-border bg-paper/80 p-4 shadow-[0_30px_60px_-40px_rgba(12,10,9,0.35)] backdrop-blur-sm sm:p-5">
-        <AnimatedList delay={1900} className="gap-3">
-          {NOTICES.map((notice) => (
-            <NoticeCard key={notice.id} notice={notice} />
-          ))}
-        </AnimatedList>
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-paper to-transparent"
-        />
-      </div>
-      <figcaption className="sr-only">
-        Argus's messages in Telegram: frozen-specter fixed by itself;
-        memory-zombie needs your approval, with Approve and Reject; approved, applying the fix;
-        memory-zombie healthy again.
-      </figcaption>
-    </figure>
   );
 }

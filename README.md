@@ -333,7 +333,7 @@ like a key.
 ```
 (repository root)/
 ├── backend/        Python 3.11 · FastAPI · LangGraph
-├── frontend/       React · TypeScript · Vite · Tailwind CSS
+├── frontend/       React · TypeScript · Vite · Tailwind CSS · Magic UI · three.js
 ├── cluster/        kind config · Helm values · demo victim apps
 ├── scripts/        developer utilities
 └── .kiro/          specs, steering, hooks (tracked in VCS)

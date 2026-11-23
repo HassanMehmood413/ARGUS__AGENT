@@ -56,6 +56,29 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.4, R3.1, R3.2, R4.1, R4.6*
 
+- [x] 4. **P5-L04: The hero in 3D, and motion that keeps going** *(owner: Claude)*
+
+  - The owner's review: a 3D hero "like Kubernetes and clusters": traffic coming in,
+    one pod suddenly down, no need to wait for an engineer, Argus fixing it; the
+    comparison running on by itself instead of "Watch it again"; the "Built with" row
+    moving.
+  - `cluster/`: the story's timing, the scene in plain three.js (the roadmap's P5-T09
+    allows React Three Fiber; it was tried first and dropped: the scene's chunk went
+    from 247 KB to 140 KB compressed without it), its lazy canvas, and the hero
+    figure with the still picture, the captions and the notification.
+  - The still picture is a capture of the scene itself, for phones, reduced motion and
+    browsers without WebGL; an error boundary keeps it when the scene cannot load.
+  - The race plays again after a pause while on screen; the hero's notification list
+    gave way to the scene (`NoticeCard` stays for the Telegram section).
+  - The marquee and the buttons' shimmer never moved: their animation tokens are
+    `@theme inline` now (see design, "One fix that mattered").
+  - New dependency: `three` (and `@types/three`), pre-approved; the lockfile written
+    on Linux.
+  - Checked in Chrome at 1440, 768 and 375 px, with and without reduced motion,
+    through every step of the scene's story.
+
+  *Covers: R2.4, R2.5, R4.1, R4.7, R5.3*
+
 ## Exit criteria
 
 1. `/` shows the landing page; `/dashboard` the dashboard; a notification's link opens

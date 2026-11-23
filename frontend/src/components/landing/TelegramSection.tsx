@@ -3,7 +3,7 @@ import { MessageSquareText, ShieldCheck, UserRound, Workflow } from "lucide-reac
 import { MagicCard } from "@/components/magicui/magic-card";
 
 import { ESCALATED, NOTICES } from "./content";
-import { NoticeCard } from "./NoticeList";
+import { NoticeCard } from "./NoticeCard";
 
 const POINTS = [
   {

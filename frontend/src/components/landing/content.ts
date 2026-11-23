@@ -120,6 +120,30 @@ export const NOTICES: Notice[] = [
   },
 ];
 
+/**
+ * The hero's 3D story, one caption per step (the timing is in cluster/story.ts).
+ * A pod that stops answering gets a restart, which is low risk: Argus acts at once.
+ */
+export const CLUSTER_STORY = [
+  { title: "Traffic flows to four pods", text: "Every customer request is served." },
+  { title: "One pod stops answering", text: "The requests sent to it start failing." },
+  {
+    title: "Argus restarts it",
+    text: "A restart is low risk, so Argus acts at once. No one is paged.",
+  },
+  {
+    title: "Verified, all four serving",
+    text: "Healthy again in seconds, and checked before Argus says so.",
+  },
+];
+
+/** The message Argus sends at the end of the hero's story, shown as a small toast. */
+export const CLUSTER_NOTICE = {
+  title: "checkout is healthy again",
+  text: "Restarted without paging anyone. 4 of 4 pods serving.",
+  time: "now",
+};
+
 /** What Argus says when it will not fix something: the exit check's escalation. */
 export const ESCALATED: Notice = {
   id: "wraith-human",
