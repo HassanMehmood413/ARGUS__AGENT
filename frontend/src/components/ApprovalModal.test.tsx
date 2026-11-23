@@ -47,6 +47,7 @@ describe("ApprovalModal", () => {
       proposedAction: "restart_deployment",
       risk: "low",
       heldBack: {
+      reason: "cooldown",
       fixedAt: "2026-11-23T10:42:00+00:00",
       incidentId: "inc-0",
       action: "restart_deployment",
@@ -58,6 +59,25 @@ describe("ApprovalModal", () => {
     render(<ApprovalModal incident={incident} onClose={vi.fn()} onDecided={vi.fn()} />);
 
     expect(screen.getByText(/Not applied automatically: frozen-specter was fixed/)).toBeVisible();
+  });
+
+  it("says why when no pod of the app could be seen", () => {
+    const incident = makeIncident({
+      heldBack: {
+        reason: "pod_not_found",
+        note:
+          "Not applied automatically: no pod of memory-zombie could be seen for this alert " +
+          "(it named memory-zombie-old), so Argus could not check the app's state; a human decides.",
+        fixedAt: null,
+        incidentId: null,
+        action: null,
+        until: null,
+        minutes: null,
+      },
+    });
+    render(<ApprovalModal incident={incident} onClose={vi.fn()} onDecided={vi.fn()} />);
+
+    expect(screen.getByText(/no pod of memory-zombie could be seen/)).toBeVisible();
   });
 
   it("says nothing about a cooldown when there is none", () => {

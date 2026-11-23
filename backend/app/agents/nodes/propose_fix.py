@@ -29,6 +29,7 @@ def _as_utc(value: datetime) -> datetime:
 def _held_back(deployment: str, minutes: int, last: ActionIntent) -> dict[str, Any]:
     fixed_at = _as_utc(last.finished_at or last.created_at)
     return {
+        "reason": "cooldown",
         "fixed_at": fixed_at.isoformat(),
         "incident_id": last.incident_id,
         "action": last.action,
@@ -64,6 +65,31 @@ async def _cooldown(
     return held_back
 
 
+def _pod_unseen(state: AgentState, deployment: str) -> dict[str, Any] | None:
+    """Why the fix must wait for a human, or None: no pod could be seen for the
+    alert, so Argus could not check the state of what it would change.
+
+    It happens when the alert names a pod that no longer exists and the
+    Deployment has no pod at that moment (it is being created or replaced),
+    for example when Alertmanager delivers an alert that is no longer true.
+    The evidence then holds at most the old pod's events; an automatic write
+    on that is not justified, whatever the diagnosis says.
+    """
+    if (state.get("evidence") or {}).get("pod"):
+        return None
+    target = state.get("pod_name") or deployment
+    held_back = {
+        "reason": "pod_not_found",
+        "note": (
+            f"Not applied automatically: no pod of {deployment} could be seen for this "
+            f"alert (it named {target}), so Argus could not check the app's state; "
+            "a human decides."
+        ),
+    }
+    logger.info("propose_fix: held back, no pod seen: %s", held_back["note"])
+    return held_back
+
+
 async def propose_fix(state: AgentState, settings: Settings) -> AgentState:
     """Build the list of proposed actions from the diagnosis.
 
@@ -83,10 +109,14 @@ async def propose_fix(state: AgentState, settings: Settings) -> AgentState:
     is attempted.  Unless the workload is healthy, the incident then ends
     ``escalated``: a human has to look at it.
 
-    Cooldown: when the Deployment was fixed by another incident within
-    FIX_COOLDOWN_MINUTES, the state gets ``held_back`` (when, by which
-    incident, until when, and a sentence saying so).  ``may_auto_apply`` then
-    refuses, so a human decides, whatever the risk.
+    A fix that could run by itself waits for a human (the state gets
+    ``held_back``, with a ``reason`` and a sentence saying why, and
+    ``may_auto_apply`` then refuses, whatever the risk) when:
+
+    - ``cooldown``: the Deployment was fixed by another incident within
+      FIX_COOLDOWN_MINUTES (when, by which incident, until when);
+    - ``pod_not_found``: no pod could be seen for the alert, so the state of
+      what the fix would change is unknown.
     """
     logger.info("propose_fix: incident_id=%s", state.get("incident_id"))
 
@@ -134,6 +164,7 @@ async def propose_fix(state: AgentState, settings: Settings) -> AgentState:
     result = AgentState(proposed_actions=proposed_actions)
     if proposed_actions:
         held_back = await _cooldown(state, settings, deployment_name, namespace)
+        held_back = held_back or _pod_unseen(state, deployment_name)
         if held_back is not None:
             result["held_back"] = held_back
     return result

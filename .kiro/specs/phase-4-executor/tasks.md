@@ -131,6 +131,8 @@ first, so that no build of this phase can apply a real fix without it.
     held_back)`; setting `FIX_COOLDOWN_MINUTES`; the report and the case file say why.
   - `Incident.held_back`, returned by the API and shown in the approval dialog.
     Schema version 4.
+  - Found in the exit check: a fix for an alert whose pod Argus cannot see is held
+    back too (`reason: pod_not_found`).
 
   Tests: `tests/test_cooldown.py`. Property 4.
 

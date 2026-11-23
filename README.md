@@ -267,6 +267,9 @@ like a key.
   the incident goes to a human with what Argus saw last.
 - No automatic fix within `FIX_COOLDOWN_MINUTES` of the last one: when an app breaks
   again soon after a fix, a human decides, and the case file says why.
+- No automatic fix when Argus cannot see a pod of the app: an alert about a pod that
+  no longer exists (Alertmanager can deliver an alert that is no longer true) leaves
+  only old events as evidence, so a human decides.
 - Each action of a fix is claimed in the database before it is written, so it is
   written at most once per incident, even when Argus restarts in the middle of a fix.
   After such a restart the incident says which changes were made and which may or

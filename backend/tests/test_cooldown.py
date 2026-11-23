@@ -97,6 +97,9 @@ def _restart_proposed(incident_id: str) -> AgentState:
         namespace=NS,
         deployment_name=APP,
         confidence=1.0,
+        # The pod is seen; without one the fix is held back for another reason
+        # (see test_unseen_pod.py).
+        evidence={"pod": {"name": f"{APP}-5bd869cd7b-dqkpq", "ready": False}},
         diagnosis={
             "category": "not_responding",
             "source": "rules",
@@ -159,6 +162,7 @@ class TestProposeFix:
         result = await propose_fix(_restart_proposed(now), LIVE)
 
         held_back = result["held_back"]
+        assert held_back["reason"] == "cooldown"
         assert (held_back["incident_id"], held_back["action"], held_back["minutes"]) == (
             earlier,
             "restart_deployment",
@@ -205,6 +209,7 @@ class TestProposeFix:
 
 def _held(incident_id: str = "inc-0") -> dict[str, Any]:
     return {
+        "reason": "cooldown",
         "fixed_at": "2026-11-23T10:42:00+00:00",
         "incident_id": incident_id,
         "action": "restart_deployment",
@@ -325,6 +330,7 @@ class TestThroughTheApplication:
             body = client.get(f"/api/v1/incidents/{incident.id}").json()
 
         assert body["heldBack"] == {
+            "reason": "cooldown",
             "fixedAt": "2026-11-23T10:42:00Z",
             "incidentId": "inc-0",
             "action": "restart_deployment",

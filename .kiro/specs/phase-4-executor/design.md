@@ -180,6 +180,19 @@ finished within `FIX_COOLDOWN_MINUTES`. If there is one, the state gets
 A dry run writes no intent, so it starts no cooldown; it also reads no history,
 because nothing it routes is written.
 
+### A pod Argus cannot see
+
+Found in the exit check on the kind cluster: Alertmanager delivered an alert about a
+frozen-specter pod deleted a moment before, while the Deployment's new pod did not
+exist yet. The evidence had no pod, only the old pod's readiness events and "0 of 1
+replicas ready"; the model diagnosed a hung app with confidence 0.8, and the restart
+was applied automatically to an app that was only starting.
+
+So `propose_fix` also holds a fix back when the evidence has no pod:
+`held_back = {"reason": "pod_not_found", "note": ...}`. The cooldown's `held_back`
+carries `"reason": "cooldown"`; when both apply, the cooldown is the reason given. The
+rule holds in a dry run too, so a dry run routes exactly as a live run would.
+
 ### Audit trail
 
 | Event | Payload | When |

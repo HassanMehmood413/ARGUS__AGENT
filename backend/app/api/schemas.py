@@ -45,15 +45,22 @@ def _parse_json_list(value: Any) -> Any:
 
 
 class HeldBack(CamelModel):
-    """The cooldown: the Deployment was fixed by another incident a short while ago."""
+    """Why a fix that could run by itself waits for a human.
 
-    fixed_at: datetime
-    incident_id: str
-    action: str
-    until: datetime
-    minutes: int
+    ``cooldown``: the Deployment was fixed by another incident a short while
+    ago (the other fields say when, by which incident, and until when).
+    ``pod_not_found``: no pod could be seen for the alert.
+    """
+
+    reason: Literal["cooldown", "pod_not_found"]
     note: str
     """The reason in one sentence, as the report gives it."""
+
+    fixed_at: datetime | None = None
+    incident_id: str | None = None
+    action: str | None = None
+    until: datetime | None = None
+    minutes: int | None = None
 
 
 class IncidentResponse(CamelModel):

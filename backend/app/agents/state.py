@@ -92,9 +92,10 @@ class AgentState(TypedDict, total=False):
     """Ordered list of remediation actions.  Routing checks all entries."""
 
     held_back: dict[str, Any]
-    """Set by ``propose_fix`` when the Deployment was fixed by another incident
-    within FIX_COOLDOWN_MINUTES: ``fixed_at``, ``incident_id``, ``action``,
-    ``until``, ``minutes`` and ``note``.  The fix then waits for a human."""
+    """Set by ``propose_fix`` when a fix that could run by itself must wait for a
+    human: ``reason`` ('cooldown' or 'pod_not_found') and ``note`` (the reason
+    in one sentence); for the cooldown also ``fixed_at``, ``incident_id``,
+    ``action``, ``until`` and ``minutes``."""
 
     # ── Human decision (set ONLY by /decision endpoint) ──────────────────────
     decision: str | None

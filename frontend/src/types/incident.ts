@@ -191,15 +191,20 @@ export interface Verification {
   detail: string;
 }
 
-/** The cooldown: the Deployment was fixed by another incident a short while ago. */
+/**
+ * Why a fix that could run by itself waits for a human: the cooldown (the
+ * Deployment was fixed a short while ago; the other fields say when and by
+ * which incident), or no pod could be seen for the alert.
+ */
 export interface HeldBack {
-  fixedAt: string;
-  incidentId: string;
-  action: string;
-  until: string;
-  minutes: number;
+  reason: "cooldown" | "pod_not_found";
   /** The reason in one sentence, as the report gives it. */
   note: string;
+  fixedAt: string | null;
+  incidentId: string | null;
+  action: string | null;
+  until: string | null;
+  minutes: number | null;
 }
 
 export interface Incident {

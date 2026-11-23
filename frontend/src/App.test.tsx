@@ -560,6 +560,7 @@ describe("incident case file", () => {
 
   it("says why a fix waits for a human during the cooldown", async () => {
     const incident = makeIncident({ heldBack: {
+      reason: "cooldown",
       fixedAt: "2026-11-23T10:42:00+00:00",
       incidentId: "inc-0",
       action: "restart_deployment",
