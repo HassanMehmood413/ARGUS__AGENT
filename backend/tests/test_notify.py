@@ -6,6 +6,8 @@ Covers:
 - Sending: only for the statuses that need a human and only to configured
   channels; both channels at once; no redirect followed.
 - Failures by kind only (HTTP status, error class, timeout); notify never raises.
+- The notification URLs never reach the logs, also with INFO logging on for the
+  HTTP client; other requests are logged as before.
 - Settings: what each URL may be, and errors that never repeat a secret.
 - Through the runner: a run that waits for approval, is escalated or fails
   sends a message after the incident is stored; a resolved one does not; a
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -39,7 +42,13 @@ from app.db.models import Incident, IncidentStatus
 from app.integrations import notify as notify_module
 from app.integrations.clients import Clients
 from app.integrations.kubernetes_fake import FakeKubernetesClient
-from app.integrations.notify import MAX_ROOT_CAUSE, IncidentFacts, Notifier, Outcome
+from app.integrations.notify import (
+    HIDDEN_URL,
+    MAX_ROOT_CAUSE,
+    IncidentFacts,
+    Notifier,
+    Outcome,
+)
 from app.integrations.prometheus import FakeMetricsClient
 from app.integrations.redaction import redact_secrets
 
@@ -236,6 +245,41 @@ class TestFailures:
 
         outcomes = await Notifier(_settings(), Recorder(refuse).transport).notify(_facts())
         assert "notarealslacktoken" not in repr(outcomes)
+
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+
+
+class TestLogs:
+    @pytest.mark.anyio
+    async def test_the_urls_stay_out_of_the_http_clients_log(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """httpx logs the URL of every request at INFO; these URLs are secrets."""
+        caplog.set_level(logging.INFO)
+        recorder = Recorder(lambda request: httpx.Response(500))
+
+        await Notifier(_settings(), recorder.transport).notify(_facts())
+
+        requests = [r.getMessage() for r in caplog.records if r.name == "httpx"]
+        assert len(requests) == 2
+        assert all(HIDDEN_URL in message for message in requests)
+        assert "notarealslacktoken" not in caplog.text
+        assert "hooks.slack.com" not in caplog.text
+        assert WEBHOOK not in caplog.text
+
+    @pytest.mark.anyio
+    async def test_other_requests_are_logged_as_before(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.INFO)
+        Notifier(_settings())  # its URLs are hidden from now on
+        transport = httpx.MockTransport(lambda request: httpx.Response(200))
+
+        async with httpx.AsyncClient(transport=transport) as http:
+            await http.get("http://prometheus.test:9090/api/v1/query")
+
+        assert "http://prometheus.test:9090/api/v1/query" in caplog.text
 
 
 # ── Settings ──────────────────────────────────────────────────────────────────

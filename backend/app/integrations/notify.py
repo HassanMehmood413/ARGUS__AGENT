@@ -22,6 +22,10 @@ A notification can never stop or slow down an incident: ``notify`` never
 raises, all channels together get at most ``TIMEOUT_SECONDS``, and a failure
 is reported by its kind only (``HTTP 500``, ``ConnectError``), never with the
 URL, which is a secret.
+
+The URLs also stay out of the logs.  ``httpx`` logs the URL of every request
+at INFO; a filter on its logger replaces a notification URL with a
+placeholder, whatever the log level of the deployment is.
 """
 
 from __future__ import annotations
@@ -63,6 +67,35 @@ _STATUS_WORDS = {
 }
 
 Channel = Literal["slack", "webhook"]
+
+HIDDEN_URL = "[notification endpoint]"
+
+
+class _NotificationUrlFilter(logging.Filter):
+    """Replaces the URL of a notification in a log record with a placeholder.
+
+    A webhook URL is a secret: anyone who has it can post to the channel.
+    Requests to anything else (Prometheus, for example) are logged as before.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: set[str] = set()
+
+    def hide(self, *urls: str) -> None:
+        for url in urls:
+            if url:
+                # As configured, and as httpx writes it after normalising it.
+                self.urls.update({url, str(httpx.URL(url))})
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self.urls and isinstance(record.args, tuple):
+            record.args = tuple(HIDDEN_URL if str(arg) in self.urls else arg for arg in record.args)
+        return True
+
+
+_url_filter = _NotificationUrlFilter()
+logging.getLogger("httpx").addFilter(_url_filter)
 
 
 @dataclass(frozen=True)
@@ -112,6 +145,7 @@ class Notifier:
         self._webhook = settings.notify_webhook_url.get_secret_value()
         self._base_url = settings.public_base_url
         self._transport = transport
+        _url_filter.hide(self._slack, self._webhook)
 
     @property
     def channels(self) -> list[Channel]:
