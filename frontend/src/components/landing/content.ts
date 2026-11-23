@@ -131,31 +131,39 @@ export const CLUSTER_STORY = [
     text: "The ingress spreads customer requests over four apps.",
   },
   {
-    title: "A pod stops answering",
-    text: "Requests sent to it start failing, and the alert goes to Argus.",
+    title: "A pod fails, traffic waits",
+    text: "A payments pod stops answering, and the requests sent to it wait.",
   },
   {
-    title: "Argus restarts it",
+    title: "Argus fixes it",
     text: "A restart is low risk, so Argus acts at once. No one is paged.",
   },
   {
-    title: "Recovered and checked",
-    text: "Every request is served again, seconds later.",
+    title: "Fixed, traffic flows",
+    text: "The waiting requests go through, seconds later.",
   },
 ];
 
-/** The apps of the hero's cluster, as its status card lists them. */
+/**
+ * The live status card over the scene: its words animate in at each beat of the
+ * story (cluster/story.ts has the timing).
+ */
+export const CLUSTER_BEATS = {
+  flowing: { title: "Traffic flowing", text: "All four apps healthy" },
+  failure: { title: "Failure detected", text: "payments: a pod stopped answering" },
+  waiting: { title: "Traffic waiting", text: "Requests to payments are on hold" },
+  fixing: { title: "Argus fixing it", text: "Restarting the pod, low risk" },
+  fixed: { title: "Fixed", text: "Traffic flowing again. No one paged." },
+} as const;
+
+/** The apps of the hero's cluster, as its app list names them. */
 export const CLUSTER_APPS = ["checkout", "payments", "search", "cart"];
 /** The app whose pod stops answering. */
 export const FAILING_APP = "payments";
 
-/** The cards over the hero's scene. */
+/** The other cards over the hero's scene. */
 export const CLUSTER_CARDS = {
   traffic: { title: "Customer traffic", text: "through the ingress" },
-  failure: { title: "Failure detected", text: "payments: 1 pod not answering" },
-  recovery: { title: "Argus is on it", text: "Restarting the pod (low risk)" },
-  healthy: { title: "Traffic healthy", text: "Every request served" },
-  recovered: { title: "Recovered in seconds", text: "Checked healthy. No one paged." },
   status: "App status",
 };
 

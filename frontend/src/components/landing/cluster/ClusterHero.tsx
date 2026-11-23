@@ -8,20 +8,23 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CircleCheck, LoaderCircle, TriangleAlert, Waves } from "lucide-react";
+import { Activity, CircleCheck, Hourglass, LoaderCircle, TriangleAlert, Waves } from "lucide-react";
 import { AnimatePresence, motion, useInView } from "motion/react";
 
+import { TextAnimate } from "@/components/magicui/text-animate";
 import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-import { CLUSTER_APPS, CLUSTER_CARDS, CLUSTER_STORY, FAILING_APP, HEALTH_WORDS } from "../content";
-import type { AppHealth } from "./story";
+import { CLUSTER_APPS, CLUSTER_BEATS, CLUSTER_CARDS, CLUSTER_STORY, FAILING_APP, HEALTH_WORDS } from "../content";
+import { stepOf, type AppHealth, type Beat } from "./story";
 
 /** Its own chunk: three.js loads only where the scene is drawn. */
 const ClusterScene = lazy(() => import("./ClusterScene"));
 
 const POSTER = "/hero-cluster.webp";
 const WIDE = "(min-width: 768px)";
+const BEAT_ORDER: readonly Beat[] = ["flowing", "failure", "waiting", "fixing", "fixed"];
+const HOT_BEATS: ReadonlySet<Beat> = new Set(["failure", "waiting", "fixing"]);
 
 function useWideScreen(): boolean {
   const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
@@ -60,57 +63,109 @@ class StillOnError extends Component<{ onError: () => void; children: ReactNode 
   }
 }
 
-/** A card over the scene, in the scene's colours: ink, white, and orange when it matters. */
-function SceneCard({
-  icon,
-  title,
-  text,
-  hot = false,
-  className,
-}: {
-  icon: ReactNode;
-  title: string;
-  text: string;
-  hot?: boolean;
-  className?: string;
-}) {
+function BeatIcon({ beat }: { beat: Beat }) {
+  switch (beat) {
+    case "flowing":
+      return <Activity className="size-4" />;
+    case "failure":
+      return <TriangleAlert className="size-4" />;
+    case "waiting":
+      return <Hourglass className="size-4" />;
+    case "fixing":
+      return <LoaderCircle className="size-4 animate-spin" />;
+    case "fixed":
+      return <CircleCheck className="size-4" />;
+  }
+}
+
+/** The live status card: its words animate in at every beat of the story. */
+function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
+  const hot = HOT_BEATS.has(beat);
+  const words = CLUSTER_BEATS[beat];
+  const index = BEAT_ORDER.indexOf(beat);
   return (
     <div
       className={cn(
-        "flex items-center gap-2.5 rounded-xl border bg-[#1c1917]/85 px-3 py-2 backdrop-blur-sm",
+        "w-[15.5rem] rounded-2xl border bg-white/90 p-3.5 backdrop-blur-sm transition-[border-color,box-shadow] duration-500",
         hot
-          ? "border-orange-500/45 shadow-[0_0_28px_-8px_rgba(234,88,12,0.75)]"
-          : "border-white/12 shadow-[0_12px_30px_-18px_rgba(0,0,0,0.8)]",
-        className,
+          ? "border-orange-200 shadow-[0_14px_34px_-16px_rgba(234,88,12,0.55)]"
+          : "border-border shadow-[0_14px_34px_-20px_rgba(12,10,9,0.35)]",
       )}
     >
-      <span
-        className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-lg",
-          hot ? "bg-orange-500/15 text-orange-400" : "bg-white/8 text-white",
-        )}
-      >
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[12.5px] leading-tight font-semibold text-white">{title}</span>
-        <span className="block text-[11.5px] leading-tight text-stone-400">{text}</span>
-      </span>
+      <div className="flex items-start gap-3">
+        <span
+          className={cn(
+            "grid size-9 shrink-0 place-items-center rounded-xl transition-colors duration-500",
+            hot ? "bg-signal-soft text-signal-ink ring-1 ring-orange-200" : "bg-foreground text-white",
+          )}
+        >
+          <BeatIcon beat={beat} />
+        </span>
+        <div className="min-h-[2.6rem] min-w-0 flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={beat}
+              exit={{ opacity: 0, y: -6, filter: "blur(4px)", transition: { duration: 0.18 } }}
+            >
+              {animate ? (
+                <>
+                  <TextAnimate
+                    as="span"
+                    by="character"
+                    animation="blurInUp"
+                    duration={0.45}
+                    startOnView={false}
+                    accessible={false}
+                    className={cn("block text-[15px] font-semibold tracking-tight", hot ? "text-signal-ink" : "text-foreground")}
+                  >
+                    {words.title}
+                  </TextAnimate>
+                  <TextAnimate
+                    as="span"
+                    by="word"
+                    animation="fadeIn"
+                    delay={0.2}
+                    duration={0.35}
+                    startOnView={false}
+                    accessible={false}
+                    className="mt-0.5 block text-xs text-muted-foreground"
+                  >
+                    {words.text}
+                  </TextAnimate>
+                </>
+              ) : (
+                <>
+                  <span className="block text-[15px] font-semibold tracking-tight text-foreground">
+                    {words.title}
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">{words.text}</span>
+                </>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
+      {/* Where the story is: one dot per beat. */}
+      <div className="mt-3 flex gap-1.5">
+        {BEAT_ORDER.map((name, position) => (
+          <span
+            key={name}
+            className={cn(
+              "h-1 flex-1 rounded-full transition-colors duration-500",
+              position < index ? "bg-foreground/70" : position === index ? (hot ? "bg-signal" : "bg-foreground") : "bg-border",
+            )}
+          />
+        ))}
+      </div>
     </div>
   );
 }
 
-const appear = {
-  initial: { opacity: 0, y: -6, scale: 0.97 },
-  animate: { opacity: 1, y: 0, scale: 1 },
-  exit: { opacity: 0, y: -4, transition: { duration: 0.2 } },
-  transition: { type: "spring" as const, stiffness: 320, damping: 28 },
-};
-
 /**
- * The hero's picture (the owner's request, after a reference of glowing clusters
- * around a hub): customer traffic through the ingress to four apps, a pod of
- * payments that stops answering, and Argus restarting it before anyone is paged.
+ * The hero's picture (the owner's request, after a reference of clusters around a
+ * hub): customer traffic through the ingress to four apps, a pod of payments that
+ * stops answering while its requests wait, and Argus restarting it before anyone is
+ * paged. A light panel, its cards in the page's colours.
  *
  * The 3D scene (scene.ts) is drawn only on wide screens with WebGL and without
  * reduced motion (steering design.md, 3D rules), after the first paint, and paused
@@ -124,7 +179,7 @@ export function ClusterHero({ className }: { className?: string }) {
   const [painted, setPainted] = useState(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [step, setStep] = useState(0);
+  const [beat, setBeat] = useState<Beat>("flowing");
   const [health, setHealth] = useState<AppHealth>("healthy");
   const box = useRef<HTMLDivElement>(null);
   const onScreen = useInView(box, { amount: 0.15 });
@@ -141,18 +196,30 @@ export function ClusterHero({ className }: { className?: string }) {
   const onReady = useCallback(() => setReady(true), []);
   const onError = useCallback(() => setFailed(true), []);
   // The still picture shows a healthy cluster; the scene tells the story as it goes.
-  const shown: AppHealth = live ? health : "healthy";
+  const shownBeat: Beat = live ? beat : "flowing";
+  const shownHealth: AppHealth = live ? health : "healthy";
+  const step = stepOf(shownBeat);
+  const troubled = HOT_BEATS.has(shownBeat);
 
   return (
     <figure className={cn("relative w-full", className)}>
       <div
         aria-hidden="true"
-        className="absolute -inset-10 -z-10 bg-[radial-gradient(55%_55%_at_55%_45%,rgba(234,88,12,0.14),transparent_70%)]"
+        className="absolute -inset-10 -z-10 bg-[radial-gradient(55%_55%_at_55%_45%,rgba(234,88,12,0.10),transparent_70%)]"
       />
       <div
         ref={box}
-        className="relative aspect-[4/3] w-full overflow-clip rounded-3xl border border-stone-800 bg-[#0c0a09] shadow-[0_40px_80px_-40px_rgba(12,10,9,0.75)]"
+        className="relative aspect-[4/3] w-full overflow-clip rounded-3xl border border-border bg-[radial-gradient(120%_95%_at_50%_0%,#ffffff_0%,#fafaf9_58%,#f3f2f1_100%)] shadow-[0_30px_70px_-40px_rgba(12,10,9,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]"
       >
+        {/* The panel warms while payments is in trouble: the light of the failure. */}
+        <div
+          aria-hidden="true"
+          data-scene-layer="warmth"
+          className={cn(
+            "pointer-events-none absolute inset-0 bg-[radial-gradient(45%_45%_at_24%_32%,rgba(234,88,12,0.16),transparent_70%)] transition-opacity duration-700",
+            troubled ? "opacity-100" : "opacity-0",
+          )}
+        />
         <img
           src={POSTER}
           alt=""
@@ -176,7 +243,7 @@ export function ClusterHero({ className }: { className?: string }) {
               <Suspense fallback={null}>
                 <ClusterScene
                   running={onScreen}
-                  onStep={setStep}
+                  onBeat={setBeat}
                   onHealth={setHealth}
                   onReady={onReady}
                   onError={onError}
@@ -186,11 +253,11 @@ export function ClusterHero({ className }: { className?: string }) {
           </div>
         )}
 
-        {/* The edges fade into the ink, so the floor's grid has no hard border. */}
+        {/* The edges fade into the panel, so the dotted floor has no hard border. */}
         <div
           aria-hidden="true"
           data-scene-layer="vignette"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(75%_70%_at_50%_48%,transparent_55%,rgba(12,10,9,0.9)_100%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_75%_at_50%_45%,transparent_58%,rgba(250,250,249,0.95)_100%)]"
         />
 
         {/* The cards follow the story; on a phone the captions below tell it instead. */}
@@ -199,72 +266,51 @@ export function ClusterHero({ className }: { className?: string }) {
           data-scene-layer="cards"
           className="pointer-events-none absolute inset-0 hidden p-3 sm:block"
         >
-          <div className="absolute top-[44%] left-3 -translate-y-1/2">
-            <SceneCard
-              icon={<Waves className="size-4" />}
-              title={CLUSTER_CARDS.traffic.title}
-              text={CLUSTER_CARDS.traffic.text}
-            />
-          </div>
-
-          <div className="absolute top-3 left-3">
-            <AnimatePresence>
-              {(shown === "failing" || shown === "restarting") && (
-                <motion.div key="failure" {...appear}>
-                  <SceneCard
-                    hot
-                    icon={<TriangleAlert className="size-4" />}
-                    title={CLUSTER_CARDS.failure.title}
-                    text={CLUSTER_CARDS.failure.text}
-                  />
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-
+          {/* Top right, over the calm side: payments and Argus work on the left. */}
           <div className="absolute top-3 right-3">
-            <AnimatePresence mode="wait">
-              {shown === "restarting" ? (
-                <motion.div key="recovery" {...appear}>
-                  <SceneCard
-                    hot
-                    icon={<LoaderCircle className="size-4 animate-spin" />}
-                    title={CLUSTER_CARDS.recovery.title}
-                    text={CLUSTER_CARDS.recovery.text}
-                  />
-                </motion.div>
-              ) : shown === "healthy" || shown === "recovered" ? (
-                <motion.div key={shown} {...appear}>
-                  <SceneCard
-                    icon={<CircleCheck className="size-4" />}
-                    title={shown === "recovered" ? CLUSTER_CARDS.recovered.title : CLUSTER_CARDS.healthy.title}
-                    text={shown === "recovered" ? CLUSTER_CARDS.recovered.text : CLUSTER_CARDS.healthy.text}
-                  />
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
+            <StatusCard beat={shownBeat} animate={live} />
           </div>
 
-          <div className="absolute right-3 bottom-3 w-48 rounded-xl border border-white/12 bg-[#1c1917]/85 p-3 backdrop-blur-sm">
-            <p className="text-[11.5px] font-semibold text-white">{CLUSTER_CARDS.status}</p>
+          <div className="absolute top-[47%] left-3 -translate-y-1/2">
+            <div className="flex items-center gap-2.5 rounded-xl border border-border bg-white/90 px-3 py-2 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)] backdrop-blur-sm">
+              <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
+                <Waves className="size-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[12.5px] leading-tight font-semibold text-foreground">
+                  {CLUSTER_CARDS.traffic.title}
+                </span>
+                <span className="block text-[11.5px] leading-tight text-muted-foreground">
+                  {CLUSTER_CARDS.traffic.text}
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div className="absolute right-3 bottom-3 w-48 rounded-xl border border-border bg-white/90 p-3 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)] backdrop-blur-sm">
+            <p className="text-[11.5px] font-semibold text-foreground">{CLUSTER_CARDS.status}</p>
             <ul className="mt-2 space-y-1.5">
               {CLUSTER_APPS.map((app) => {
-                const state: AppHealth = app === FAILING_APP ? shown : "healthy";
+                const state: AppHealth = app === FAILING_APP ? shownHealth : "healthy";
                 const hot = state === "failing" || state === "restarting";
                 return (
                   <li key={app} className="flex items-center gap-2 text-[11.5px]">
                     <span
                       className={cn(
                         "size-1.5 shrink-0 rounded-full",
-                        hot ? "animate-pulse bg-orange-400" : "bg-white",
-                        state === "recovered" && "ring-2 ring-orange-400/50",
+                        hot ? "animate-pulse bg-signal" : "bg-foreground",
+                        state === "recovered" && "ring-2 ring-orange-300",
                       )}
                     />
-                    <span className="font-mono text-stone-300">{app}</span>
+                    <span className="font-mono text-foreground/80">{app}</span>
                     <span
                       className={cn(
                         "ml-auto whitespace-nowrap",
-                        hot ? "text-orange-400" : state === "recovered" ? "font-medium text-white" : "text-stone-400",
+                        hot
+                          ? "text-signal-ink"
+                          : state === "recovered"
+                            ? "font-medium text-foreground"
+                            : "text-muted-foreground",
                       )}
                     >
                       {HEALTH_WORDS[state]}

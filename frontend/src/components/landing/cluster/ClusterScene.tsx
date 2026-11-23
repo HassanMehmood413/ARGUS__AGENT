@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
 
 import { createClusterScene, type ClusterSceneHandle } from "./scene";
-import type { AppHealth } from "./story";
+import type { AppHealth, Beat } from "./story";
 
 export interface ClusterSceneProps {
   /** False pauses the scene (off-screen): no frames are drawn. */
   running: boolean;
-  /** A caption changes: the index into CLUSTER_STORY. */
-  onStep: (step: number) => void;
-  /** What the status card says about payments changes. */
+  /** The story reaches a new beat: the status card's words change. */
+  onBeat: (beat: Beat) => void;
+  /** What the app list says about payments changes. */
   onHealth: (health: AppHealth) => void;
   /** The first frame is on screen. */
   onReady: () => void;
@@ -20,18 +20,12 @@ export interface ClusterSceneProps {
  * The canvas of the hero's 3D story (scene.ts draws it). Loaded lazily by
  * ClusterHero, so three.js is fetched only where the scene is shown.
  */
-export default function ClusterScene({
-  running,
-  onStep,
-  onHealth,
-  onReady,
-  onError,
-}: ClusterSceneProps) {
+export default function ClusterScene({ running, onBeat, onHealth, onReady, onError }: ClusterSceneProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const handle = useRef<ClusterSceneHandle | null>(null);
   // The latest callbacks, without rebuilding the scene when they change.
-  const callbacks = useRef({ onStep, onHealth, onReady, onError });
-  callbacks.current = { onStep, onHealth, onReady, onError };
+  const callbacks = useRef({ onBeat, onHealth, onReady, onError });
+  callbacks.current = { onBeat, onHealth, onReady, onError };
 
   useEffect(() => {
     const element = canvas.current;
@@ -39,7 +33,7 @@ export default function ClusterScene({
     let scene: ClusterSceneHandle;
     try {
       scene = createClusterScene(element, {
-        onStep: (step) => callbacks.current.onStep(step),
+        onBeat: (beat) => callbacks.current.onBeat(beat),
         onHealth: (health) => callbacks.current.onHealth(health),
         onReady: () => callbacks.current.onReady(),
       });

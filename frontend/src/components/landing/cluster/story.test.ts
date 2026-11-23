@@ -1,32 +1,39 @@
 import { describe, expect, it } from "vitest";
 
-import { CLUSTER_STORY } from "../content";
-import { failingAppAt, LOOP_SECONDS, STEP_STARTS, T, stepAt } from "./story";
+import { CLUSTER_BEATS, CLUSTER_STORY } from "../content";
+import { beatAt, failingAppAt, LOOP_SECONDS, stepOf, T, type Beat } from "./story";
 
 describe("The hero's story timing", () => {
-  it("has one caption per step", () => {
-    expect(STEP_STARTS).toHaveLength(CLUSTER_STORY.length);
-  });
-
-  it("tells the steps in order, each from its own start", () => {
-    expect(stepAt(0)).toBe(0);
-    expect(stepAt(T.dies - 0.01)).toBe(0);
-    expect(stepAt(T.dies)).toBe(1);
-    expect(stepAt(T.argus)).toBe(2);
-    expect(stepAt(T.restart)).toBe(2);
-    expect(stepAt(T.verified)).toBe(3);
-    expect(stepAt(LOOP_SECONDS - 0.01)).toBe(3);
+  it("goes through its beats in order: failure, traffic waiting, Argus fixing, fixed", () => {
+    expect(beatAt(0)).toBe("flowing");
+    expect(beatAt(T.dies - 0.01)).toBe("flowing");
+    expect(beatAt(T.dies)).toBe("failure");
+    expect(beatAt(T.waiting)).toBe("waiting");
+    expect(beatAt(T.argus)).toBe("fixing");
+    expect(beatAt(T.restart)).toBe("fixing");
+    expect(beatAt(T.verified)).toBe("fixed");
+    expect(beatAt(LOOP_SECONDS - 0.01)).toBe("fixed");
   });
 
   it("starts again at the beginning of every loop", () => {
-    expect(stepAt(LOOP_SECONDS)).toBe(0);
-    expect(stepAt(LOOP_SECONDS * 3 + T.argus)).toBe(2);
+    expect(beatAt(LOOP_SECONDS)).toBe("flowing");
+    expect(beatAt(LOOP_SECONDS * 3 + T.argus)).toBe("fixing");
+  });
+
+  it("has words for every beat, and a caption for every step", () => {
+    const beats: Beat[] = ["flowing", "failure", "waiting", "fixing", "fixed"];
+    for (const beat of beats) {
+      expect(CLUSTER_BEATS[beat].title).not.toBe("");
+      expect(CLUSTER_STORY[stepOf(beat)]).toBeDefined();
+    }
+    expect(beats.map(stepOf)).toEqual([0, 1, 1, 2, 3]);
   });
 
   it("keeps the moments of the story in the order they happen", () => {
     const moments = [
       T.dies,
       T.alert,
+      T.waiting,
       T.argus,
       T.scan,
       T.restart,
@@ -39,7 +46,7 @@ describe("The hero's story timing", () => {
     expect(T.settled).toBeLessThan(LOOP_SECONDS);
   });
 
-  it("tells the status card what payments is going through", () => {
+  it("tells the app list what payments is going through", () => {
     expect(failingAppAt(0)).toBe("healthy");
     expect(failingAppAt(T.dies)).toBe("failing");
     expect(failingAppAt(T.argus)).toBe("restarting");

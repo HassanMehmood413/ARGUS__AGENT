@@ -96,6 +96,22 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.5, R4.7*
 
+- [x] 6. **P5-L06: A light model, and the story told step by step** *(owner: Claude)*
+
+  - The owner: "make it a light panel, think creativity" and "step by step animation
+    text: failure happens, traffic waiting, Argus fixed"; the customer traffic card
+    stays as it was.
+  - The scene in light porcelain: matte platforms and pods, soft shadows, a dotted
+    floor, ink traffic, orange only for the failure, Argus's eyes and its fix; a slow
+    camera drift.
+  - Traffic waiting instead of lost: payments' requests queue in front of its platform
+    while the pod is frozen, and drain into the new pod when it is checked.
+  - One live status card whose words animate in at each beat (Magic UI's Text Animate,
+    copied in, still with reduced motion), with a progress dot per beat; the panel
+    warms on the failing side while payments is in trouble.
+
+  *Covers: R2.5*
+
 ## Exit criteria
 
 1. `/` shows the landing page; `/dashboard` the dashboard; a notification's link opens

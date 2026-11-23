@@ -63,25 +63,29 @@ on ink.
 
 **The hero's 3D story** (the owner's request: "think like Kubernetes and clusters ...
 traffic coming, four clusters, one suddenly down, no need to wait for an engineer,
-Argus fixing", then a reference picture of glowing clusters around a hub). On an ink
-panel, in the page's three colours: four apps of a cluster (checkout, payments,
-search, cart), each a platform of four pods with a thin white neon rim, around the
-ingress in the middle. Customer traffic streams in from the left; the ingress spreads
-it along glowing lines to the apps. A pod of payments stops answering: it turns orange
-with an X, the platform and its line glow orange, and the requests sent to it fall
-away, lost. The alert runs along the line to Argus, a light owl with orange eyes over
-the ingress; Argus flies over, scans the pod and restarts it (a restart is low risk,
-so it does not wait for anyone); the pod sinks, a new one rises in an orange ring, and
-the platform glows white again. HTML cards over the scene follow the story: customer
-traffic, "Failure detected", "Argus is on it", "Traffic healthy" or "Recovered in
-seconds", and the status of the four apps. The captions under the panel name the four
-steps. It loops every 13 seconds (`cluster/story.ts` holds the timing the scene, the
-cards and the captions share).
+Argus fixing", then a reference picture of clusters around a hub, then "make it a
+light panel, think creativity" and "step by step animation text: failure happens,
+traffic waiting, Argus fixed"). A light porcelain model in the page's three colours:
+four apps of a cluster (checkout, payments, search, cart), each a matte platform of
+four white pods, around the ingress, with soft shadows on a dotted floor and a camera
+that drifts a few degrees so the depth is felt. Customer traffic, ink dots, streams in
+from the left; the ingress spreads it along the lines to the apps. A pod of payments
+stops answering: it turns orange with an X, its platform and line turn orange, the
+panel warms on that side, and the requests sent to it wait, queued in orange in front
+of the platform (a frozen pod makes requests hang: none is lost in the scene). The
+alert runs along the line to Argus, an ink owl with orange eyes over the ingress;
+Argus flies over, scans the pod and restarts it (a restart is low risk, so it does
+not wait for anyone); a new pod rises in an orange ring and the queue drains into it.
+A live status card animates its words in at each beat (Magic UI's Text Animate):
+"Traffic flowing", "Failure detected", "Traffic waiting", "Argus fixing it", "Fixed",
+with one progress dot per beat. The customer traffic card and the app list follow the
+same story; the captions under the panel name its four steps. It loops every 13
+seconds (`cluster/story.ts` holds the timing all of them share).
 
 - The ingress, not Argus, carries the traffic: Argus watches and fixes, so the scene
   does not show it routing anything.
-- The glow is additive light on soft halos made from one small gradient texture, so no
-  post-processing library is needed.
+- The glows are soft tints from one small gradient texture, so no post-processing
+  library is needed.
 - Plain three.js with named imports (`cluster/scene.ts`), no React renderer for it:
   the scene's chunk is loaded only after the first paint and only where it is drawn.
 - Steering `design.md`, 3D rules: geometry made in code (about 25k triangles), device
@@ -145,6 +149,7 @@ frontend/src/
 | `animated-beam.tsx` | the light runs along the beam itself with an ease-in-out (the original sweeps it across the whole container, so a short beam only flashes); `active` starts it when the page says so; no moving light with reduced motion |
 | `marquee.tsx` | the repeated copies are hidden from screen readers |
 | `grid-pattern.tsx` | imports the SVG props type (the original uses the React namespace without importing it) |
+| `text-animate.tsx` | still text with reduced motion |
 | `animated-shiny-text.tsx`, `magic-card.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
 
 The first version also used Particles, AuroraText, WordRotate, BorderBeam and Iphone;
