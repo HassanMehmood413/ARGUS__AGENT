@@ -212,7 +212,7 @@ export function IncidentDetail() {
     return (
       <div className="flex flex-col gap-3">
         <p role="alert">This incident does not exist.</p>
-        <Link to="/" className="underline">
+        <Link to="/dashboard" className="underline">
           Back to all incidents
         </Link>
       </div>
@@ -229,7 +229,7 @@ export function IncidentDetail() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Link to="/" className="underline">
+      <Link to="/dashboard" className="underline">
         ← Back to all incidents
       </Link>
 

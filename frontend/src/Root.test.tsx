@@ -1,0 +1,70 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import * as client from "./api/client";
+import { Root } from "./Root";
+import { setReducedMotion } from "./test/browser";
+import { makeIncident } from "./test/fixtures";
+
+vi.mock("./api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./api/client")>();
+  return {
+    ...actual,
+    listIncidents: vi.fn(),
+    getIncident: vi.fn(),
+    getIncidentEvents: vi.fn(),
+    getHealth: vi.fn(),
+    openEventStream: vi.fn(),
+  };
+});
+
+const listIncidents = vi.mocked(client.listIncidents);
+const getIncident = vi.mocked(client.getIncident);
+const getIncidentEvents = vi.mocked(client.getIncidentEvents);
+const getHealth = vi.mocked(client.getHealth);
+const openEventStream = vi.mocked(client.openEventStream);
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Root />
+    </MemoryRouter>,
+  );
+}
+
+describe("The routes (spec phase-5-landing R1)", () => {
+  beforeEach(() => {
+    setReducedMotion(true);
+    const incident = makeIncident();
+    listIncidents.mockResolvedValue([incident]);
+    getIncident.mockResolvedValue(incident);
+    getIncidentEvents.mockResolvedValue([]);
+    getHealth.mockRejectedValue(new Error("not needed"));
+    openEventStream.mockReturnValue(() => {});
+  });
+
+  it("opens the landing page at /, without calling the backend", async () => {
+    renderAt("/");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "Your cluster breaks at 3 AM.",
+    );
+    expect(openEventStream).not.toHaveBeenCalled();
+    expect(listIncidents).not.toHaveBeenCalled();
+  });
+
+  it("opens the dashboard at /dashboard, which links back to the landing page", async () => {
+    renderAt("/dashboard");
+    await waitFor(() => expect(openEventStream).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: /argus agent/i })).toHaveAttribute("href", "/");
+  });
+
+  it("keeps /incidents/:id, which every notification links to", async () => {
+    renderAt("/incidents/inc-1");
+    await waitFor(() => expect(getIncident).toHaveBeenCalledWith("inc-1"));
+    expect(await screen.findByRole("link", { name: /back to all incidents/i })).toHaveAttribute(
+      "href",
+      "/dashboard",
+    );
+  });
+});

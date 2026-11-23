@@ -17,7 +17,7 @@ export function App() {
     <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 p-4">
       <header className="flex flex-col gap-2 border-b border-tomb-stone pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Link to="/" className="text-2xl font-bold">
+          <Link to="/" className="text-2xl font-bold" title="About Argus Agent">
             Argus Agent <span aria-hidden="true">🤖</span>
           </Link>
           <p role="status" className="text-sm text-fog">
@@ -44,14 +44,14 @@ export function App() {
 
       <main className="flex-1">
         <Routes>
-          <Route path="/" element={<GraveyardDashboard />} />
+          <Route path="/dashboard" element={<GraveyardDashboard />} />
           <Route path="/incidents/:id" element={<IncidentDetail />} />
           <Route
             path="*"
             element={
               <p>
                 Page not found.{" "}
-                <Link to="/" className="underline">
+                <Link to="/dashboard" className="underline">
                   Back to all incidents
                 </Link>
               </p>

@@ -8,15 +8,25 @@ One long page that tells one story, in the order a visitor asks the questions
 | # | Section | Question it answers | Magic UI |
 |---|---|---|---|
 | 1 | Navigation | Where am I, where can I go? | — |
-| 2 | Hero | What is this? (the pitch line) | Particles, AnimatedShinyText, AuroraText, WordRotate, ShimmerButton (link) |
-| 3 | Numbers | Is it real? | NumberTicker |
-| 4 | How it works | How does it work? | AnimatedBeam |
-| 5 | In your pocket | What does it feel like? (Telegram, in a phone) | Iphone, AnimatedList, BorderBeam |
-| 6 | One incident | What exactly happens? (the log) | Terminal, AnimatedSpan, TypingAnimation |
-| 7 | Safety | Why can I let it touch my cluster? | MagicCard, BorderBeam |
-| 8 | Built with | What is it made of? | Marquee |
-| 9 | Call to action | What now? | ShimmerButton (link) |
-| 10 | Footer | Who, licence, source | — |
+| 2 | Hero | What is this? (the pitch line, and the Telegram conversation in a phone) | Particles, AnimatedShinyText, AuroraText, WordRotate, ShimmerButton (link), Iphone, AnimatedList |
+| 3 | The 3 AM problem | Which pain does it take away? | BorderBeam, and a race of two timelines (motion) |
+| 4 | Numbers | Is it real? | NumberTicker |
+| 5 | How it works | How does it work? | AnimatedBeam |
+| 6 | In your pocket | What does it feel like? (Telegram) | MagicCard |
+| 7 | One incident | What exactly happens? (the log) | Terminal, AnimatedSpan, TypingAnimation |
+| 8 | Safety | Why can I let it touch my cluster? | MagicCard, BorderBeam |
+| 9 | Built with | What is it made of? | Marquee |
+| 10 | Call to action | What now? | ShimmerButton (link), Particles |
+| 11 | Footer | Who, licence, source | — |
+
+**The 3 AM problem** (R2.4) is the page's answer to "which pain?". Two cards start
+together when they come into view: "Without Argus" walks through six steps at a human
+pace (phone, laptop, `kubectl get pods`, `logs`, `describe`, `edit`) while its clock
+runs from 03:07 to 03:46; "With Argus" is done at 03:07:34 (the exit check's
+durations: the request 5 s after the alert, a 3-second tap, healthy 25 s after the
+fix). Then the totals appear, 39 minutes against 34 seconds, and under them what Argus
+fixed by itself that night without waking anyone. A button replays the race. The
+steps keep their place while hidden, so nothing below them moves.
 
 **Visual system.** Dark only, as the app always was (`color-scheme: dark`): a
 near-black night, ghost-white text, Kiroween's spectral purple and pumpkin orange as
@@ -58,7 +68,11 @@ frontend/src/
 | `number-ticker.tsx` | shows the final value at once with reduced motion |
 | `animated-list.tsx` | option `newestFirst={false}` for a chat that reads downwards; all items at once with reduced motion |
 | `terminal.tsx` | all lines at once with reduced motion |
-| `aurora-text.tsx`, `animated-shiny-text.tsx`, `marquee.tsx`, `border-beam.tsx`, `animated-beam.tsx`, `magic-card.tsx`, `iphone.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
+| `aurora-text.tsx` | its keyframes keep the flowing colours but not the rotation and scaling: a long pitch line must not swing |
+| `border-beam.tsx`, `animated-beam.tsx` | no moving light with reduced motion |
+| `marquee.tsx` | the repeated copies are hidden from screen readers |
+| `iphone.tsx` | can show children on its screen; the frame is hidden from screen readers; `className` merged with `cn()` |
+| `animated-shiny-text.tsx`, `magic-card.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
 
 Each file says at the top that it comes from Magic UI and what was changed.
 `components/magicui/LICENSE.md` keeps Magic UI's MIT License.

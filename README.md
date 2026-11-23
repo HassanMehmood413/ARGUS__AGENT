@@ -41,12 +41,13 @@ cd Argus-Agent
 make dev
 ```
 
-Then open the dashboard at **http://localhost:5173** and click
+Then open the dashboard at **http://localhost:5173/dashboard** and click
 **Summon test incident**.
 
 `make dev` starts:
 - FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
-- Vite frontend on **http://localhost:5173** (HMR)
+- Vite frontend on **http://localhost:5173** (HMR): the landing page at `/`, the
+  dashboard at `/dashboard`
 
 Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default — no
 API key or cluster needed to see the dashboard in action.
@@ -87,7 +88,8 @@ make dev-cluster      # backend reading the cluster, frontend, Prometheus port-f
 logs, events and revisions from the `kind-argus` cluster and metrics from its
 Prometheus. Nothing else is needed. `make monitoring-up` has already told Alertmanager
 to send the alerts of namespace `crypt` to the backend on your machine, so within a few
-minutes the dashboard at **http://localhost:5173** shows one incident per broken app:
+minutes the dashboard at **http://localhost:5173/dashboard** shows one incident per
+broken app:
 
 | App | Alert | What Argus finds | What it does |
 |-----|-------|------------------|--------------|

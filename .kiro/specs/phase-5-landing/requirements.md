@@ -48,11 +48,18 @@ that I learn what Argus is before I see its dashboard.
 #### Acceptance Criteria
 
 1. The hero SHALL carry the pitch line as the page's only `h1`: "Your cluster breaks
-   at 3 AM. Argus fixes it before you wake up."
+   at 3 AM. Argus fixes it — and only wakes you when it matters." (A first draft said
+   "fixes it before you wake up"; Argus asks before a major fix, so that was not true.)
 2. Under it, one paragraph SHALL say what Argus does: finds the root cause, fixes
    what is safe by itself, asks in Telegram before anything major, checks every fix.
 3. The hero SHALL name the failures Argus handles (out of memory, a bad release, a
    crash loop, a hung process).
+4. The section right after the hero SHALL make the painful problem plain, in motion
+   (the owner's ask: "from the animation the user must understand exactly what
+   painful problem Argus solves"): the same incident at 3 AM by hand and with Argus,
+   side by side, each with a running clock, the hand still typing kubectl when Argus
+   is done. The manual side SHALL say it is a typical night; the Argus side SHALL use
+   durations measured in the exit check.
 
 ### R3 — The story
 

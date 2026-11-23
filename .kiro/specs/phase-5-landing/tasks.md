@@ -7,7 +7,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
 ## Tasks
 
-- [ ] 1. **P5-L01 — Foundations** *(owner: Claude)*
+- [x] 1. **P5-L01 — Foundations** *(owner: Claude)*
 
   - `motion`, `clsx`, `tailwind-merge`, `lucide-react`; the lockfile written on Linux.
   - `@/` alias; `lib/utils.ts`; theme tokens, keyframes and the reduced-motion rule
@@ -16,10 +16,14 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R4.4, R5*
 
-- [ ] 2. **P5-L02 — The page** *(owner: Claude)*
+- [x] 2. **P5-L02 — The page** *(owner: Claude)*
 
   - `content.ts`; the sections; `LandingPage`; routes (`/`, `/dashboard`).
-  - Tests: `LandingPage.test.tsx`, `App.test.tsx`. Properties 1 and 2.
+  - Tests: `LandingPage.test.tsx`, `Root.test.tsx` (the routes), `App.test.tsx`.
+    Properties 1 and 2.
+  - Checked in Chrome at 1440 and 375 px, with and without reduced motion: no
+    horizontal scrolling (a light beam on a card that did not clip it had made the
+    phone page 49 px too wide), the race starts on a phone too.
 
   *Covers: R1, R2, R3, R4*
 

@@ -32,7 +32,9 @@
 │   │                       # telegram_check.py (run by make telegram-check)
 │   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
 │                           # tests; fixtures/llm/ holds recorded LLM answers
-├── frontend/
+├── frontend/             # src/pages/LandingPage.tsx (/), src/App.tsx (the dashboard),
+│                         # src/components/landing/ (the page's sections, content.ts),
+│                         # src/components/magicui/ (Magic UI, MIT, adapted)
 ├── cluster/
 │   ├── kind-config.yaml    # local kind cluster "argus"
 │   ├── monitoring/         # Helm values, alert rules, Alertmanager routing

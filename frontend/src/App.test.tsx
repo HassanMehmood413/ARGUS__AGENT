@@ -41,7 +41,7 @@ function serverHas(...incidents: Incident[]) {
   });
 }
 
-async function renderApp(path = "/") {
+async function renderApp(path = "/dashboard") {
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <IncidentsProvider>
@@ -634,9 +634,10 @@ describe("incident case file", () => {
     await renderApp("/incidents/missing");
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This incident does not exist.");
+    // The incident list is at /dashboard since the landing page took / (phase-5-landing R1).
     expect(screen.getByRole("link", { name: /back to all incidents/i })).toHaveAttribute(
       "href",
-      "/",
+      "/dashboard",
     );
   });
 });
