@@ -18,7 +18,7 @@ HELM         := helm --kube-context $(KUBE_CONTEXT)
 .PHONY: dev dev-cluster test lint backend-check frontend-check frontend-lock \
         frontend-lock-check secret-scan db-reset \
         cluster-up cluster-down monitoring-up prometheus-forward \
-        victims-up victims-status victims-down \
+        victims-up victims-status victims-down rbac-check \
         backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -187,3 +187,15 @@ victims-status:
 # A developer command.  The agent itself never deletes Kubernetes resources.
 victims-down:
 	$(KUBECTL) delete namespace crypt --ignore-not-found
+
+# ── Permissions ───────────────────────────────────────────────────────────────
+
+# Applies Argus's permissions (deploy/argus-rbac.yaml) and binds them in
+# namespace crypt only (cluster/rbac/), then asks the cluster, as Argus's
+# service account, about everything Argus needs and everything it must not do
+# (delete, Secrets, other namespaces, the cluster).  Changes nothing else.
+rbac-check:
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/00-namespace.yaml
+	$(KUBECTL) apply -f deploy/argus-rbac.yaml
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/rbac/
+	cd $(BACKEND_DIR) && uv run python scripts/rbac_check.py --context $(KUBE_CONTEXT)

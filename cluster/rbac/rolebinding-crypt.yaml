@@ -1,0 +1,17 @@
+# Gives Argus its permissions (deploy/argus-rbac.yaml) in namespace crypt,
+# where the demo apps run, and nowhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argus-agent
+  namespace: crypt
+  labels:
+    app.kubernetes.io/name: argus-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: argus-agent
+subjects:
+  - kind: ServiceAccount
+    name: argus-agent
+    namespace: argus

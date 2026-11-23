@@ -20,18 +20,22 @@
 │   │   ├── prompts/        # prompt templates, one file per version (never edited)
 │   │   ├── integrations/   # kubernetes.py (interface), kubernetes_fake.py,
 │   │   │                   # kubernetes_real.py, prometheus.py, redaction.py,
-│   │   │                   # clients.py (chooses fake or real), llm.py
-│   │   ├── actions/        # allowlisted fix actions + registry
+│   │   │                   # clients.py (chooses fake or real), llm.py, notify.py
+│   │   ├── actions/        # registry (allowlist, execute_action), bounds (against
+│   │   │                   # the live Deployment), records, intents (at most once)
 │   │   └── db/             # models, session
-│   ├── scripts/            # record_llm_fixtures.py (run by hand, with a key)
+│   ├── scripts/            # record_llm_fixtures.py (run by hand, with a key),
+│   │                       # rbac_check.py (run by make rbac-check)
 │   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
 │                           # tests; fixtures/llm/ holds recorded LLM answers
 ├── frontend/
 ├── cluster/
 │   ├── kind-config.yaml    # local kind cluster "argus"
 │   ├── monitoring/         # Helm values, alert rules, Alertmanager routing
+│   ├── rbac/               # binds Argus's permissions in namespace "crypt"
 │   └── victims/            # demo apps that break on purpose (namespace "crypt")
-├── deploy/                 # manifests for running Argus in a cluster (Phase 6)
+├── deploy/                 # manifests for running Argus in a cluster: argus-rbac.yaml
+│                           # (Phase 4); the rest in Phase 6
 ├── docs/                   # KIRO-notes.md (running log), later KIRO.md
 ├── scripts/
 ├── .github/workflows/      # CI

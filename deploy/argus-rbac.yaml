@@ -1,0 +1,47 @@
+# Permissions of Argus Agent in a cluster.
+#
+# Argus reads pods, their logs, events, ReplicaSets and Deployments, and it
+# patches Deployments: that is how the four allowlisted fixes are made
+# (restart, rollback, scale, memory limit). Nothing else: no Secrets, no
+# create, no update, no delete, no exec.
+#
+# This file grants nothing by itself. The ClusterRole is a set of
+# permissions; a RoleBinding gives it to Argus in one namespace. Bind it only
+# in the namespaces Argus watches (WATCHED_NAMESPACES), as
+# cluster/rbac/rolebinding-crypt.yaml does for the local cluster. There is no
+# ClusterRoleBinding on purpose: in any namespace without a RoleBinding,
+# Argus can do nothing at all.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argus-agent
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argus-agent
+  labels:
+    app.kubernetes.io/name: argus-agent
+rules:
+  # Evidence: the pods, their logs and the events about them.
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events"]
+    verbs: ["get", "list", "watch"]
+  # Revision history, for rollbacks and for the verification after a fix.
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  # The Deployment a fix is aimed at. patch is the only write Argus makes.
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch"]

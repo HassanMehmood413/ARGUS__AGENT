@@ -141,6 +141,7 @@ five apps (`KUBERNETES_MODE=fake`, the default).
 | `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
 | `make victims-status` | Show the demo apps and their pods |
 | `make victims-down` | Remove the demo apps |
+| `make rbac-check` | Apply Argus's permissions (`deploy/argus-rbac.yaml`), bind them in namespace `crypt`, and check them as Argus's service account |
 
 ---
 
@@ -292,6 +293,10 @@ like a key.
   runs. This cannot be configured away: settings fail to load if
   `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.
 - Kubernetes resources are never deleted.
+- In a cluster, Argus runs with the permissions in `deploy/argus-rbac.yaml`: read pods,
+  logs, events, ReplicaSets and Deployments, and patch Deployments. No Secrets, no
+  create, no delete, and no ClusterRoleBinding: a RoleBinding gives the permissions in
+  each watched namespace, and nowhere else. `make rbac-check` asks the cluster.
 - When the LLM gives no usable answer, the built-in rules stand in (marked
   "fallback"), and whatever they propose waits for a human, whatever
   `CONFIDENCE_THRESHOLD` says. An incident never fails because the LLM did.

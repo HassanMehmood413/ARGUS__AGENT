@@ -159,7 +159,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R8*
 
-- [ ] 7. **P4-T07 — RBAC** *(owner: Claude, manifest review by Kiro)*
+- [x] 7. **P4-T07 — RBAC** *(owner: Claude, manifest review by Kiro)*
 
   - `deploy/argus-rbac.yaml` (no ClusterRoleBinding), `cluster/rbac/rolebinding-crypt.yaml`,
     `make rbac-check`.
