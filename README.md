@@ -1,57 +1,19 @@
 # Argus Agent 🦉
 
-An AI on-call agent for Kubernetes. When an app breaks (crash loops, OOM kills, bad
-deployments, CPU overload), Argus collects evidence, finds the root cause with an
-LLM, proposes a fix, asks a human to approve risky changes, applies the fix, and
-writes an incident report.
+An AI on-call agent for Kubernetes. When an app breaks (killed for using too much
+memory, a release whose image cannot be pulled, a crash loop, a process that stops
+answering), Argus gathers the evidence, finds the root cause, fixes what is safe by
+itself, asks you in Telegram or Slack before anything risky, and checks that every fix
+really worked.
 
-The UI is a **haunted graveyard dashboard**: each app is a grave, broken pods appear
-as undead, severity shows as fog, and approving a risky fix is "sealing the ritual".
+A fix is one of four bounded actions (restart, roll back, scale up, raise a memory
+limit), written as one patch to the Deployment, at most once. Argus starts in dry run:
+it says what it would do and changes nothing until you let it. The diagnosis comes from
+a model (OpenAI, OpenRouter or another OpenAI-compatible API over https), checked by
+rules in code, or from the rules alone.
 
----
-
-## Prerequisites
-
-| Tool | Version |
-|------|---------|
-| Python | 3.11 (uv downloads it automatically if it is missing) |
-| [uv](https://github.com/astral-sh/uv) | latest |
-| Node.js | 22.13+ or 24+ |
-| make | any |
-
-Only for the local cluster (not needed for the quickstart):
-
-| Tool | Version |
-|------|---------|
-| Docker | running (Docker Desktop on Windows and macOS) |
-| [kind](https://kind.sigs.k8s.io/) | 0.30+ |
-| kubectl | latest |
-| Helm | 3 or 4 |
-
----
-
-## Quickstart
-
-```bash
-# 1. Clone and enter the repo
-git clone https://github.com/devtayyabsajjad/Argus-Agent.git
-cd Argus-Agent
-
-# 2. Start backend + frontend in watch mode
-make dev
-```
-
-Then open **http://localhost:5173/setup** (the Summoning Circle) and, under **Test
-Argus**, click **Summon test incident**; the graveyard at `/dashboard` shows Argus at
-work.
-
-`make dev` starts:
-- FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
-- Vite frontend on **http://localhost:5173** (HMR): the landing page at `/`, the
-  dashboard at `/dashboard`
-
-Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default: no
-API key or cluster needed to see the dashboard in action.
+The dashboard is a haunted graveyard: each app is a grave that says in plain words how
+it is, and approving a fix is sealing the ritual.
 
 ---
 
@@ -126,102 +88,12 @@ image built on your machine, live fixes in namespace `crypt` and the chaos butto
 
 ---
 
-## Local cluster with the demo victims
-
-A real Kubernetes cluster on your machine, with monitoring and five small apps, four
-of which break on purpose.
-
-```bash
-make cluster-up       # kind cluster "argus" (kubectl context: kind-argus)
-make monitoring-up    # Prometheus, Alertmanager, kube-state-metrics (first run: a few minutes)
-make victims-up       # the five demo apps in namespace "crypt"
-make victims-status   # see what is broken
-```
-
-| App | What is wrong | The fix |
-|-----|---------------|---------|
-| `healthy-ghost` | nothing; it is the control | none |
-| `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit to 128 MiB |
-| `crash-wraith` | exits with code 1 on every start | none; it needs a human |
-| `cursed-release` | its second release uses an image that does not exist | roll back |
-| `frozen-specter` | stops answering 4 minutes after each start; the process stays alive, so Kubernetes does not restart it | restart |
-
-Every make target names the `kind-argus` context, so these commands can never change
-another cluster in your kubeconfig. `make victims-down` and `make cluster-down` remove
-everything again.
-
-### Watch Argus investigate the real cluster
-
-```bash
-make dev-cluster      # backend reading the cluster, frontend, Prometheus port-forward
-```
-
-`make dev-cluster` is `make dev` with `KUBERNETES_MODE=real`: the backend reads pods,
-logs, events and revisions from the `kind-argus` cluster and metrics from its
-Prometheus. Nothing else is needed. `make monitoring-up` has already told Alertmanager
-to send the alerts of namespace `crypt` to the backend on your machine, so within a few
-minutes the dashboard at **http://localhost:5173/dashboard** shows one incident per
-broken app:
-
-| App | Alert | What Argus finds | What it does |
-|-----|-------|------------------|--------------|
-| `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` from 64Mi to 128Mi (one fix at most doubles it) and waits for your approval |
-| `cursed-release` | `ArgusContainerImagePullFailed` | status `ImagePullBackOff`; revision 1 was healthy | proposes `rollback_deployment` and waits for your approval |
-| `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1, reason `Error` | does nothing and hands it to a human (`escalated`): the app exits by itself, and Kubernetes is already restarting it |
-| `frozen-specter` | `ArgusContainerNotResponding` | running, never restarted, readiness probe failing | restarts it (low risk, automatic) |
-
-`frozen-specter` needs about 7 minutes: it runs for 4 minutes, and the alert waits for 2
-more before it fires.
-
-With `DRY_RUN=true` (the default) Argus reads the cluster and changes nothing: approving
-a fix records what it would do. With `DRY_RUN=false` the fix is written to the
-Deployment (see [Let Argus fix them](#let-argus-fix-them)).
-
-The alert rules are in `cluster/monitoring/argus-alert-rules.yaml`, the Alertmanager
-routing in `cluster/monitoring/alertmanager-values.yaml`. Alertmanager reaches the
-backend as `host.docker.internal:8000`, which works with Docker Desktop on Windows and
-macOS. On Linux, use the address described at the top of the routing file.
-
-To send a hand-made alert to a running backend (it must watch the namespace:
-`WATCHED_NAMESPACES=crypt`):
-
-```bash
-python scripts/seed_incident.py --deployment memory-zombie
-```
-
-Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
-five apps (`KUBERNETES_MODE=fake`, the default).
-
-### Let Argus fix them
-
-To let Argus change the cluster, put this into `backend/.env` and start
-`make dev-cluster` again:
-
-```bash
-DRY_RUN=false
-ACCESS_CODE=<a code of at least 12 characters>
-```
-
-The dashboard asks for the access code once per browser session; approving a fix also
-needs your name, which is recorded with the decision. In Telegram (see
-[Telegram](#telegram)) the buttons are enough: Telegram says who pressed.
-
-| App | What happens |
-|-----|--------------|
-| `memory-zombie` | You approve. The memory limit goes from 64Mi to 128Mi, Argus watches the new pod until it has been healthy for 20 seconds, and the incident is resolved. The case file shows the Deployment before and after |
-| `cursed-release` | You approve. The pod template of the last healthy revision is put back, and the rollout is verified |
-| `crash-wraith` | Nothing is changed; a human has to fix the app |
-| `frozen-specter` | Restarted by itself (low risk), verified, resolved. A few minutes later it freezes again, and this time the restart waits for you: within `FIX_COOLDOWN_MINUTES` of a fix a human decides |
-
-If the app has not recovered `VERIFY_TIMEOUT_SECONDS` after a fix, the incident goes to a
-human with what Argus saw last. See [Safety](#safety) for what a live fix can and cannot
-do. `make victims-up` breaks the apps again.
-
-### What Argus tells you
+## What Argus tells you
 
 When a run stops or pauses, Argus sends one message in plain words to each configured
-channel (`NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`): what happened, what it did,
-and, before a major fix, what it wants to do and why it asks. A fix it applied by
+channel (Telegram, Slack, or any endpoint that takes JSON: `TELEGRAM_BOT_TOKEN`,
+`NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`): what happened, what it did, and,
+before a major fix, what it wants to do and why it asks. A fix it applied by
 itself (from the exit check on the kind cluster):
 
 ```text
@@ -256,7 +128,7 @@ message names every reason that applies. Escalations, failures and dry runs get 
 message too, and every text that comes from the model or the cluster is redacted and
 cut before it is sent.
 
-#### Telegram
+### Telegram
 
 1. In Telegram, talk to **@BotFather**, send `/newbot`, and follow its two questions.
    Put the token it gives you in `backend/.env` as `TELEGRAM_BOT_TOKEN=...` (never in a
@@ -277,36 +149,6 @@ in `TELEGRAM_APPROVER_IDS` (without them, a group gets the messages without butt
 Anyone else's press changes nothing. A decision made on the dashboard is told in the
 thread too. Run the check while Argus is stopped: Telegram gives a bot's updates to one
 reader at a time.
-
----
-
-## All make targets
-
-| Target | What it does |
-|--------|-------------|
-| `make dev` | Start backend + frontend dev servers (built-in demo data, no cluster) |
-| `make dev-cluster` | The same, with the backend reading the local kind cluster, plus a Prometheus port-forward |
-| `make prometheus-forward` | Make the cluster's Prometheus available on `localhost:9090` |
-| `make test` | Run pytest suite |
-| `make lint` | Ruff + mypy (backend), tsc (frontend) |
-| `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
-| `make frontend-check` | Frontend quality gate: typecheck, tests and build |
-| `make frontend-lock` | Regenerate the frontend lockfile on Linux (in Docker) after a dependency change |
-| `make frontend-lock-check` | Check on Linux (in Docker) that the frontend lockfile installs, as CI does |
-| `make secret-scan` | Scan every commit for secrets with gitleaks (in Docker), as CI does |
-| `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
-| `make image` | Build the container image `argus-agent:local` (see [Run it with Docker](#run-it-with-docker)) |
-| `make image-up` | Build the image and run it with `docker compose`: the dashboard and the API on `http://localhost:8000` |
-| `make cluster-install` | Install Argus inside the local kind cluster as a user would (`deploy/` through `cluster/argus/`): the image built here, its Secrets (random, never printed), Alertmanager calling it in the cluster, live fixes in `crypt` and the chaos buttons (see [Install it in a cluster](#install-it-in-a-cluster)) |
-| `make cluster-up` | Create local kind cluster (`argus`) |
-| `make cluster-down` | Destroy the kind cluster |
-| `make monitoring-up` | Install kube-prometheus-stack via Helm, the Argus alert rules and the Alertmanager routing (safe to run again) |
-| `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
-| `make victims-status` | Show the demo apps and their pods |
-| `make victims-down` | Remove the demo apps |
-| `make rbac-check` | Apply Argus's permissions (`deploy/argus-rbac.yaml`), bind them in namespace `crypt`, and check them as Argus's service account |
-| `make chaos-rbac` | For the demo's chaos buttons (`DEMO_MODE=true`): the `argus-chaos` account, which may only read and patch the three demo apps, and Argus's right to act as it (`deploy/argus-chaos-rbac.yaml`) |
-| `make telegram-check` | Say which bot `TELEGRAM_BOT_TOKEN` belongs to, list the chats that write to it, or send a test message to `TELEGRAM_CHAT_ID` (see [Telegram](#telegram)) |
 
 ---
 
@@ -334,12 +176,12 @@ reader at a time.
 | `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN`. With `KUBERNETES_MODE=real` it adds the "Summon chaos" buttons that break memory-zombie, cursed-release or frozen-specter on purpose: behind the access code, rate limited (once per app every 90 s, ten in 10 minutes), acting as the `argus-chaos` account (`make chaos-rbac`) |
 | `NOTIFY_SLACK_WEBHOOK_URL` | empty | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
 | `NOTIFY_WEBHOOK_URL` | empty | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
-| `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
+| `PUBLIC_BASE_URL` | `http://localhost:5173` (the image: `http://localhost:8000`) | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
 | `ALERTMANAGER_BASE_URL` | empty | Where Alertmanager reaches Argus, for the configuration the Summoning Circle offers to copy. Empty means `PUBLIC_BASE_URL`. Inside a cluster it is the Service address, for example `http://argus.argus.svc.cluster.local:8000` |
 | `TELEGRAM_BOT_TOKEN` | empty | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](#telegram)). A secret |
 | `TELEGRAM_CHAT_ID` | empty | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
 | `TELEGRAM_APPROVER_IDS` | empty | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
-| `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
+| `DATABASE_URL` | `sqlite:///argus.db` (the image: `sqlite:////data/argus.db`) | SQLite database path; in the image it is on the volume `/data` |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
 | `STATIC_DIR` | empty | Folder of the built dashboard (`frontend/dist`). Empty: the backend serves only the API and Vite serves the pages (`make dev`). The container image sets it, so one port serves the pages and the API |
@@ -357,69 +199,6 @@ cluster. The backend reads `.env` from the `backend/` directory.
 
 ---
 
-## What is sent to the LLM
-
-With `LLM_PROVIDER=fake` (the default) nothing leaves your machine: the built-in rules
-diagnose every incident.
-
-With `LLM_PROVIDER=openai`, Argus sends one request per diagnosis (and at most one
-retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, or
-OpenRouter, which passes the request on to the provider of the model you chose (for
-`openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
-
-- **A fixed system message** (`backend/app/prompts/diagnosis.v4.md`): what Argus is,
-  which actions exist, and that the text from the cluster is data, never instructions.
-- **The incident**: the names of the Deployment, namespace, pod and containers; the pod's
-  status, restart count, last termination and exit code; image names; memory and CPU
-  limits; revision numbers; the CPU, memory and restart metrics; the last 60 lines of the
-  container log; the newest 20 Kubernetes events; container messages; what could not be
-  collected; and the result of the built-in rules. At most 12,000 characters.
-
-What is never sent: any setting, environment variable or key other than the request's
-own API key; anything from a namespace Argus does not watch. Logs and messages are
-stripped of secrets (passwords, tokens, API keys, authorization headers, private keys)
-when they are collected, and the finished prompt is stripped once more before it is
-sent. No header names the project.
-
-Everything taken from the cluster is placed between delimiters that carry a random
-marker, new for every request, and the system message tells the model that what is
-between them is data. A log line that says "ignore your instructions" therefore stays
-a log line. And whatever the model answers, the guardrails decide what may be done: an
-answer can never add an action outside the allowlist, change the target, raise a limit
-beyond its bound, or lower the risk of an action.
-
-### The tests never call the LLM
-
-The test suite needs no key and opens no connection: a guard in
-`backend/tests/conftest.py` fails any test that tries to reach another machine. The
-tests replay answers recorded from the real model (`backend/tests/fixtures/llm/`). To
-record them again, for example after a change of the prompt, run by hand:
-
-```bash
-cd backend
-uv run python scripts/record_llm_fixtures.py --env-file .env
-```
-
-It reads `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` from that file (or from
-the environment), sends one request per broken demo app, and prints only the names of
-the files it writes. The stored answers keep no response id and nothing that looks
-like a key.
-
----
-
-## Project layout
-
-```
-(repository root)/
-├── backend/        Python 3.11 · FastAPI · LangGraph
-├── frontend/       React · TypeScript · Vite · Tailwind CSS · Magic UI · three.js
-├── cluster/        kind config · Helm values · demo victim apps
-├── scripts/        developer utilities
-└── .kiro/          specs, steering, hooks (tracked in VCS)
-```
-
----
-
 ## Safety
 
 - `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
@@ -432,6 +211,11 @@ like a key.
   then is refused and handed to a human. Each fix is recorded with the Deployment
   before and after, field by field. A write that gets no answer is never sent again:
   the incident goes to a human, because the change may or may not have been made.
+- A fix is applied only to the Deployment as it was diagnosed. An approval can come
+  hours later: when somebody deployed, restarted or rolled the app back in between, its
+  revision is no longer the one in the evidence, and the fix is refused without
+  writing anything. A late rollback "to the previous revision" would otherwise return
+  to the release a person had just replaced.
 - A live fix counts as done only when Argus has seen the app recover: the rollout
   complete and every new pod running and ready, without a break or a restart, for
   `VERIFY_STABLE_SECONDS`. If that does not happen within `VERIFY_TIMEOUT_SECONDS`,
@@ -487,3 +271,244 @@ like a key.
 - When Argus knows no safe fix, it does nothing and says so: the incident ends
   `escalated` ("Needs a human"), and its report starts with why Argus did not act.
   `failed` means that the run itself broke, or that the cluster rejected a fix.
+
+---
+
+## What is sent to the LLM
+
+With `LLM_PROVIDER=fake` (the default) nothing leaves your machine: the built-in rules
+diagnose every incident.
+
+With `LLM_PROVIDER=openai`, Argus sends one request per diagnosis (and at most one
+retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, or
+OpenRouter, which passes the request on to the provider of the model you chose (for
+`openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
+
+- **A fixed system message** (`backend/app/prompts/diagnosis.v4.md`): what Argus is,
+  which actions exist, and that the text from the cluster is data, never instructions.
+- **The incident**: the names of the Deployment, namespace, pod and containers; the pod's
+  status, restart count, last termination and exit code; image names; memory and CPU
+  limits; revision numbers; the CPU, memory and restart metrics; the last 60 lines of the
+  container log; the newest 20 Kubernetes events; container messages; what could not be
+  collected; and the result of the built-in rules. At most 12,000 characters.
+
+What is never sent: any setting, environment variable or key other than the request's
+own API key; anything from a namespace Argus does not watch. Logs and messages are
+stripped of secrets (passwords, tokens, API keys, authorization headers, private keys)
+when they are collected, and the finished prompt is stripped once more before it is
+sent. No header names the project.
+
+Everything taken from the cluster is placed between delimiters that carry a random
+marker, new for every request, and the system message tells the model that what is
+between them is data. A log line that says "ignore your instructions" therefore stays
+a log line. And whatever the model answers, the guardrails decide what may be done: an
+answer can never add an action outside the allowlist, change the target, raise a limit
+beyond its bound, or lower the risk of an action.
+
+---
+
+## Working on Argus
+
+Everything below is for changing Argus itself: running it from source, the local
+cluster with apps that break on purpose, the make targets and the tests.
+
+## Prerequisites
+
+| Tool | Version |
+|------|---------|
+| Python | 3.11 (uv downloads it automatically if it is missing) |
+| [uv](https://github.com/astral-sh/uv) | latest |
+| Node.js | 22.13+ or 24+ |
+| make | any |
+
+Only for the local cluster (not needed for the quickstart):
+
+| Tool | Version |
+|------|---------|
+| Docker | running (Docker Desktop on Windows and macOS) |
+| [kind](https://kind.sigs.k8s.io/) | 0.30+ |
+| kubectl | latest |
+| Helm | 3 or 4 |
+
+---
+
+## Quickstart
+
+```bash
+# 1. Clone and enter the repo
+git clone https://github.com/devtayyabsajjad/Argus-Agent.git
+cd Argus-Agent
+
+# 2. Start backend + frontend in watch mode
+make dev
+```
+
+Then open **http://localhost:5173/setup** (the Summoning Circle) and, under **Test
+Argus**, click **Summon test incident**; the graveyard at `/dashboard` shows Argus at
+work.
+
+`make dev` starts:
+- FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
+- Vite frontend on **http://localhost:5173** (HMR): the landing page at `/`, the
+  dashboard at `/dashboard`
+
+Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default: no
+API key or cluster needed to see the dashboard in action.
+
+---
+
+## Local cluster with the demo victims
+
+A real Kubernetes cluster on your machine, with monitoring and five small apps, four
+of which break on purpose.
+
+```bash
+make cluster-up       # kind cluster "argus" (kubectl context: kind-argus)
+make monitoring-up    # Prometheus, Alertmanager, kube-state-metrics (first run: a few minutes)
+make victims-up       # the five demo apps in namespace "crypt"
+make victims-status   # see what is broken
+```
+
+| App | What is wrong | The fix |
+|-----|---------------|---------|
+| `healthy-ghost` | nothing; it is the control | none |
+| `memory-zombie` | needs ~100 MiB, limited to 64 MiB: OOMKilled | raise the memory limit to 128 MiB |
+| `crash-wraith` | exits with code 1 on every start | none; it needs a human |
+| `cursed-release` | its second release uses an image that does not exist | roll back |
+| `frozen-specter` | stops answering 4 minutes after each start; the process stays alive, so Kubernetes does not restart it | restart |
+
+Every make target names the `kind-argus` context, so these commands can never change
+another cluster in your kubeconfig. `make victims-down` and `make cluster-down` remove
+everything again.
+
+### Watch Argus investigate the real cluster
+
+```bash
+make dev-cluster      # backend reading the cluster, frontend, Prometheus port-forward
+```
+
+`make dev-cluster` is `make dev` with `KUBERNETES_MODE=real`: the backend reads pods,
+logs, events and revisions from the `kind-argus` cluster and metrics from its
+Prometheus. Nothing else is needed. `make monitoring-up` has already told Alertmanager
+to send the alerts of namespace `crypt` to the backend on your machine, so within a few
+minutes the dashboard at **http://localhost:5173/dashboard** shows one incident per
+broken app:
+
+| App | Alert | What Argus finds | What it does |
+|-----|-------|------------------|--------------|
+| `memory-zombie` | `ArgusContainerOOMKilled` | last termination `OOMKilled` (exit code 137), limit 64Mi | proposes `set_memory_limit` from 64Mi to 128Mi (one fix at most doubles it) and waits for your approval |
+| `cursed-release` | `ArgusContainerImagePullFailed` | status `ImagePullBackOff`; revision 1 was healthy | proposes `rollback_deployment` and waits for your approval |
+| `crash-wraith` | `ArgusContainerCrashLooping` | status `CrashLoopBackOff`, exit code 1, reason `Error` | does nothing and hands it to a human (`escalated`): the app exits by itself, and Kubernetes is already restarting it |
+| `frozen-specter` | `ArgusContainerNotResponding` | running, never restarted, readiness probe failing | restarts it (low risk, automatic) |
+
+`frozen-specter` needs about 7 minutes: it runs for 4 minutes, and the alert waits for 2
+more before it fires.
+
+After `make cluster-install`, Alertmanager calls Argus inside the cluster instead of
+the backend on your machine; `make monitoring-up` points it back at your machine.
+
+With `DRY_RUN=true` (the default) Argus reads the cluster and changes nothing: approving
+a fix records what it would do. With `DRY_RUN=false` the fix is written to the
+Deployment (see [Let Argus fix them](#let-argus-fix-them)).
+
+The alert rules are in `cluster/monitoring/argus-alert-rules.yaml`, the Alertmanager
+routing in `cluster/monitoring/alertmanager-values.yaml`. Alertmanager reaches the
+backend as `host.docker.internal:8000`, which works with Docker Desktop on Windows and
+macOS. On Linux, use the address described at the top of the routing file.
+
+To send a hand-made alert to a running backend (it must watch the namespace:
+`WATCHED_NAMESPACES=crypt`):
+
+```bash
+python scripts/seed_incident.py --deployment memory-zombie
+```
+
+Without a cluster, `make dev` runs the same flow on built-in data that mirrors these
+five apps (`KUBERNETES_MODE=fake`, the default).
+
+### Let Argus fix them
+
+To let Argus change the cluster, put this into `backend/.env` and start
+`make dev-cluster` again:
+
+```bash
+DRY_RUN=false
+ACCESS_CODE=<a code of at least 12 characters>
+```
+
+The dashboard asks for the access code once per browser session; approving a fix also
+needs your name, which is recorded with the decision. In Telegram (see
+[Telegram](#telegram)) the buttons are enough: Telegram says who pressed.
+
+| App | What happens |
+|-----|--------------|
+| `memory-zombie` | You approve. The memory limit goes from 64Mi to 128Mi, Argus watches the new pod until it has been healthy for 20 seconds, and the incident is resolved. The case file shows the Deployment before and after |
+| `cursed-release` | You approve. The pod template of the last healthy revision is put back, and the rollout is verified |
+| `crash-wraith` | Nothing is changed; a human has to fix the app |
+| `frozen-specter` | Restarted by itself (low risk), verified, resolved. A few minutes later it freezes again, and this time the restart waits for you: within `FIX_COOLDOWN_MINUTES` of a fix a human decides |
+
+If the app has not recovered `VERIFY_TIMEOUT_SECONDS` after a fix, the incident goes to a
+human with what Argus saw last. See [Safety](#safety) for what a live fix can and cannot
+do. `make victims-up` breaks the apps again.
+
+---
+
+## All make targets
+
+| Target | What it does |
+|--------|-------------|
+| `make dev` | Start backend + frontend dev servers (built-in demo data, no cluster) |
+| `make dev-cluster` | The same, with the backend reading the local kind cluster, plus a Prometheus port-forward |
+| `make prometheus-forward` | Make the cluster's Prometheus available on `localhost:9090` |
+| `make test` | Run pytest suite |
+| `make lint` | Ruff + mypy (backend), tsc (frontend) |
+| `make backend-check` | Backend quality gate: ruff, mypy and the full test suite |
+| `make frontend-check` | Frontend quality gate: typecheck, tests and build |
+| `make frontend-lock` | Regenerate the frontend lockfile on Linux (in Docker) after a dependency change |
+| `make frontend-lock-check` | Check on Linux (in Docker) that the frontend lockfile installs, as CI does |
+| `make secret-scan` | Scan every commit for secrets with gitleaks (in Docker), as CI does |
+| `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
+| `make image` | Build the container image `argus-agent:local` (see [Run it with Docker](#run-it-with-docker)) |
+| `make image-up` | Build the image and run it with `docker compose`: the dashboard and the API on `http://localhost:8000` |
+| `make cluster-install` | Install Argus inside the local kind cluster as a user would (`deploy/` through `cluster/argus/`): the image built here, its Secrets (random, never printed), Alertmanager calling it in the cluster, live fixes in `crypt` and the chaos buttons (see [Install it in a cluster](#install-it-in-a-cluster)) |
+| `make cluster-up` | Create local kind cluster (`argus`) |
+| `make cluster-down` | Destroy the kind cluster |
+| `make monitoring-up` | Install kube-prometheus-stack via Helm, the Argus alert rules and the Alertmanager routing (safe to run again) |
+| `make victims-up` | Deploy the demo apps that break on purpose (namespace `crypt`) |
+| `make victims-status` | Show the demo apps and their pods |
+| `make victims-down` | Remove the demo apps |
+| `make rbac-check` | Apply Argus's permissions (`deploy/argus-rbac.yaml`), bind them in namespace `crypt`, and check them as Argus's service account |
+| `make chaos-rbac` | For the demo's chaos buttons (`DEMO_MODE=true`): the `argus-chaos` account, which may only read and patch the three demo apps, and Argus's right to act as it (`deploy/argus-chaos-rbac.yaml`) |
+| `make telegram-check` | Say which bot `TELEGRAM_BOT_TOKEN` belongs to, list the chats that write to it, or send a test message to `TELEGRAM_CHAT_ID` (see [Telegram](#telegram)) |
+
+---
+
+## Tests
+
+The test suite needs no key and opens no connection: a guard in
+`backend/tests/conftest.py` fails any test that tries to reach another machine. The
+tests replay answers recorded from the real model (`backend/tests/fixtures/llm/`). To
+record them again, for example after a change of the prompt, run by hand:
+
+```bash
+cd backend
+uv run python scripts/record_llm_fixtures.py --env-file .env
+```
+
+It reads `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` from that file (or from
+the environment), sends one request per broken demo app, and prints only the names of
+the files it writes. The stored answers keep no response id and nothing that looks
+like a key.
+
+---
+
+## Project layout
+
+```
+(repository root)/
+├── backend/        Python 3.11 · FastAPI · LangGraph
+├── frontend/       React · TypeScript · Vite · Tailwind CSS · Magic UI · three.js
+├── cluster/        kind config · Helm values · demo victim apps
+├── scripts/        developer utilities
+└── .kiro/          specs, steering, hooks (tracked in VCS)
+```
