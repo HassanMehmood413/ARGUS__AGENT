@@ -21,6 +21,7 @@ import {
   formatTime,
   isOpen,
   SEVERITY_LABEL,
+  SOURCE_LABEL,
   targetName,
   withoutDashes,
 } from "../../lib/format";
@@ -326,7 +327,7 @@ export function CaseFile() {
             Namespace <span className="font-mono text-foreground">{incident.namespace}</span>
           </li>
           <li>Severity: {SEVERITY_LABEL[incident.severity]}</li>
-          <li>{incident.source === "manual" ? "Started by hand" : "From an alert"}</li>
+          <li>{SOURCE_LABEL[incident.source]}</li>
           <li>Opened {formatTime(incident.createdAt)}</li>
           {!isOpen(incident.status) && (
             <li>Handled in {formatDuration(incident.createdAt, incident.updatedAt)}</li>

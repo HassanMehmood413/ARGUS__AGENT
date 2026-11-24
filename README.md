@@ -15,6 +15,22 @@ rules in code, or from the rules alone.
 The dashboard is a haunted graveyard: each app is a grave that says in plain words how
 it is, and approving a fix is sealing the ritual.
 
+The loop is **Detect, Investigate, Approve, Fix, Verify**. The owl watches an
+investigation, a seal asks for approval, and a relit candle marks a verified fix.
+Each state also has a plain label and icon.
+
+![Argus running against the real verification cluster](docs/images/dashboard.png)
+
+```mermaid
+flowchart LR
+  K[Kubernetes watcher] --> I[Evidence and diagnosis]
+  A[Optional Alertmanager] --> I
+  I --> G[Approval and safety guards]
+  G --> F[Bounded patch, applied once]
+  F --> V[Verify recovery]
+  V --> D[Case file and notifications]
+```
+
 ---
 
 ## Run it with Docker
@@ -40,6 +56,35 @@ inside a container.
 ---
 
 ## Install it in a cluster
+
+The dashboard's **Connect a cluster** link opens `/connect`. Choose namespaces,
+diagnosis and optional notifications, then download `argus-install.yaml`. The page
+creates the file on your device; it makes no API requests and stores no credentials
+in browser storage. It includes a generated access code, webhook token and one
+RoleBinding per watched namespace. Keep the file private; it is ignored by Git.
+
+Use an image your cluster can pull, or build this repository and choose your image
+under **Advanced**. The default release image is usable only after it has been
+published with public pull access. Each app namespace must already exist and the
+cluster needs a default storage class for the SQLite volume. Replace `<your-context>`
+with the intended context from `kubectl config get-contexts`:
+
+```bash
+kubectl --context <your-context> apply -f argus-install.yaml
+kubectl --context <your-context> -n argus rollout status deployment/argus
+kubectl --context <your-context> -n argus port-forward svc/argus 8000:8000
+```
+
+Open **http://localhost:8000/dashboard**. Start in dry run. To enable real fixes,
+change `DRY_RUN` to `"false"` in the file, apply it again and run
+`kubectl --context <your-context> -n argus rollout restart deployment/argus`.
+Persistent problems that were only simulated are investigated afresh; their previous
+approvals never carry over. Copy the downloaded access code into **Unlock** to decide
+on live fixes. For links from a phone, use a dashboard address the phone can reach.
+
+[Preview the Connect page](docs/images/connect.png).
+
+### Manual installation
 
 Argus runs inside the cluster it watches, with its own service account and only the
 rights it needs (`deploy/argus-rbac.yaml`: read pods, logs, events, ReplicaSets and
@@ -72,11 +117,20 @@ It starts in dry run: it reads, diagnoses and says what it would do, and changes
 nothing until you set `DRY_RUN` to `"false"` in `deploy/argus.yaml`. Its settings are
 in the ConfigMap there; add `OPENAI_API_KEY` (with `LLM_PROVIDER: "openai"`),
 `TELEGRAM_BOT_TOKEN` or `NOTIFY_SLACK_WEBHOOK_URL` to the Secret for diagnoses by a
-model and for messages. Then open the Summoning Circle (`/setup`): it gives you the
+model and for messages.
+
+Argus looks at the pods of the watched namespaces by itself every 15 seconds
+(`WATCH_INTERVAL_SECONDS`) and opens an incident for a container that was killed for
+using too much memory, is crash-looping, cannot pull its image, or runs without being
+ready, once the problem has lasted (30 seconds to 2 minutes), so it needs no Prometheus
+or Alertmanager. If you run them already, the Summoning Circle (`/setup`) gives you the
 alert rules for your namespaces (`kubectl apply -f argus-alert-rules.yaml`) and the
 Alertmanager configuration to add (put its route first, with your webhook token), which
-sends exactly those alerts to `http://argus.argus.svc.cluster.local:8000`.
+sends exactly those alerts to `http://argus.argus.svc.cluster.local:8000`; a problem both
+report is still one incident.
 SQLite is kept on a 1 GiB volume, so Argus runs as one replica.
+Run one application process; multiple Uvicorn workers are not supported with this
+SQLite deployment.
 
 Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`: it builds the
 image, checks that it starts and serves, and publishes it as
@@ -184,6 +238,7 @@ reader at a time.
 | `TELEGRAM_APPROVER_IDS` | empty | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
 | `DATABASE_URL` | `sqlite:///argus.db` (the image: `sqlite:////data/argus.db`) | SQLite database path; in the image it is on the volume `/data` |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
+| `WATCH_INTERVAL_SECONDS` | `15` | How often Argus looks at the watched pods itself (real cluster only); `0` leaves it to Alertmanager |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
 | `STATIC_DIR` | empty | Folder of the built dashboard (`frontend/dist`). Empty: the backend serves only the API and Vite serves the pages (`make dev`). The container image sets it, so one port serves the pages and the API |
 | `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
@@ -513,3 +568,15 @@ like a key.
 ├── scripts/        developer utilities
 └── .kiro/          specs, steering, hooks (tracked in VCS)
 ```
+
+## How we used Kiro
+
+Kiro generated the foundation and monitoring specs and implemented foundation tasks
+T01 to T10. Steering records safety and design rules; hooks define the quality gates;
+Hypothesis tests exercise the invariants. Later phases follow reviewed specifications, including the standalone watcher
+and client-only installer. Read the
+[Kiro write-up](docs/KIRO.md) for concrete examples and attribution, and the
+[running notes](docs/KIRO-notes.md) for the build record.
+
+[Local verification results](docs/VERIFICATION.md) record the fresh-cluster install,
+real fixes, browser checks and the publication requirements that remain.

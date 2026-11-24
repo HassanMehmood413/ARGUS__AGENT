@@ -341,6 +341,7 @@ def demo(
             "watched_namespaces": WATCHED,
             "access_code": SecretStr(CODE),
             "webhook_token": SecretStr("webhook-token-for-the-tests"),
+            "watch_interval_seconds": 0,
         }
         values.update(overrides)
         settings = tmp_settings.model_copy(update=values)

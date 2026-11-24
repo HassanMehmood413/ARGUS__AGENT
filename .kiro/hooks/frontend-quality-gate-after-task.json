@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Frontend quality gate after each spec task",
+      "description": "Type-check, test and build the frontend after a spec task so UI and install-generator work meets the completion rule.",
+      "trigger": "PostTaskExec",
+      "action": {
+        "type": "command",
+        "command": "make frontend-check"
+      },
+      "timeout": 300,
+      "enabled": true
+    }
+  ]
+}

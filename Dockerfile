@@ -38,6 +38,8 @@ WORKDIR /app
 COPY --from=dependencies /app/.venv /app/.venv
 COPY backend/app ./app
 COPY backend/logging.json ./logging.json
+COPY LICENSE ./LICENSE
+COPY frontend/src/components/magicui/LICENSE.md ./licenses/magicui.txt
 COPY --from=dashboard /build/dist ./static
 # Compiled now, because the running user cannot write next to the code.
 RUN /app/.venv/bin/python -m compileall -q app

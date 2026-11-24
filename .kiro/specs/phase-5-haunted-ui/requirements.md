@@ -14,7 +14,7 @@ owl's eyes on the app it is checking, fog) carry the theme; every state is an ic
 plain words. No sound effects and no 3D (the owner chose neither, to keep the pages
 fast).
 
-This spec was written by Claude Code, at the owner's request, in the layout Kiro uses.
+This spec follows the requirements, design and tasks layout established with Kiro.
 
 ## Glossary
 

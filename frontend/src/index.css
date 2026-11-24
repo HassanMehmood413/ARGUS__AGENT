@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/* Keep generated styles independent of build location and neighboring files. */
+@import "tailwindcss" source("./");
+@source "../index.html";
 
 /*
  * `dark:` styles follow a `dark` class, never the visitor's system theme: the

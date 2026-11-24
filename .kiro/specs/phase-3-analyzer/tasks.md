@@ -46,7 +46,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
 ## Tasks
 
-- [x] 1. **P3-T01 — Pattern pre-analysis** *(owner: Claude)*
+- [x] 1. **P3-T01 — Pattern pre-analysis** *(owner: implementation)*
 
   Extend `app/agents/patterns.py`:
   - `is_app_caused_crash_loop(evidence)`: crash loop, termination reason `Error`, exit
@@ -67,7 +67,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R1, R9.4, R9.5*
 
-- [x] 2. **P3-T02 — OpenAI provider with structured output** *(owner: Claude)*
+- [x] 2. **P3-T02 — OpenAI provider with structured output** *(owner: implementation)*
 
   - `LLMDiagnosis` and `LLMAction` in `app/agents/diagnosis.py`: explicit parameters, no
     risk and no target field, extra fields forbidden. `Diagnosis` gains `escalate`,
@@ -90,7 +90,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R2, R9.6*
 
-- [x] 3. **P3-T03 — Guardrails** *(owner: Claude)*
+- [x] 3. **P3-T03 — Guardrails** *(owner: implementation)*
 
   Create `app/agents/guardrails.py` with `apply_guardrails(diagnosis, context, settings)`:
   allowlist; memory step limit and `MAX_MEMORY_LIMIT`; no memory fix without a current
@@ -107,7 +107,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R3*
 
-- [x] 4. **P3-T04 — Prompt safety** *(owner: Claude)*
+- [x] 4. **P3-T04 — Prompt safety** *(owner: implementation)*
 
   - `app/prompts/diagnosis.v1.md`: system message and layout.
   - `app/agents/prompt.py`: `render_prompt(context, hint, marker)` and `fence(text,
@@ -121,7 +121,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R4*
 
-- [x] 5. **P3-T05 — Reliability and cost** *(owner: Claude)*
+- [x] 5. **P3-T05 — Reliability and cost** *(owner: implementation)*
 
   - Timeout and output limit on every call; SDK retries off; one retry by the provider
     for timeout, connection error, 429 and 5xx; none for 401, 403, 400, 404, 422.
@@ -137,7 +137,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R5, R9.1, R9.2, R9.3, R10.1*
 
-- [x] 6. **P3-T06 — Escalation** *(owner: Claude; haunted UI state: Kiro in Phase 5)*
+- [x] 6. **P3-T06 — Escalation** *(owner: implementation; haunted UI state: Kiro in Phase 5)*
 
   - `IncidentStatus.escalated`. `summarize` ends `escalated` when no action is left and
     the workload is not healthy, with the reason; `failed` is left for a broken run.
@@ -153,7 +153,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R6, R10.2, R10.3, R10.4*
 
-- [x] 7. **P3-T07 — Recorded fixtures, no network, exit check** *(owner: Claude)*
+- [x] 7. **P3-T07 — Recorded fixtures, no network, exit check** *(owner: implementation)*
 
   - `scripts/record_llm_fixtures.py`: records the response bodies for the four broken
     victims into `tests/fixtures/llm/`. Prints only the names of the files it wrote.
@@ -169,7 +169,7 @@ task 2 is built the key must not be used at all: the code before it has no
 
   *Covers: R7*
 
-- [x] 8. **P3-T08 — Fifth victim: frozen-specter** *(owner: Claude, cluster files included as in Phase 2)*
+- [x] 8. **P3-T08 — Fifth victim: frozen-specter** *(owner: implementation, cluster files included as in Phase 2)*
 
   - `cluster/victims/frozen-specter.yaml`: serves, stops responding 240 seconds after
     each start (since Phase 5: only after its first deployment; a restart heals it for

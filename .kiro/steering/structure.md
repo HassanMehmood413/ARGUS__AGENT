@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Project structure
 
 > **Never create a nested `argus-agent/` folder. The workspace root IS the project
@@ -14,6 +18,9 @@
 │   ├── app/
 │   │   ├── main.py         # FastAPI app factory
 │   │   ├── config.py       # settings
+│   │   ├── watcher.py      # Argus looks at the watched pods itself, so no
+│   │   │                   # Alertmanager is needed (WATCH_INTERVAL_SECONDS)
+│   │   ├── alerting/       # the alert rule template the Summoning Circle fills in
 │   │   ├── api/            # HTTP routes, SSE stream, agent runner; decisions.py (the
 │   │   │                   # claim every decision goes through), telegram.py (presses)
 │   │   ├── agents/         # graph.py, state.py, evidence.py, diagnosis.py,
@@ -32,7 +39,9 @@
 │   │                       # telegram_check.py (run by make telegram-check)
 │   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
 │                           # tests; fixtures/llm/ holds recorded LLM answers
-├── frontend/             # src/pages/LandingPage.tsx (/), src/App.tsx (the dashboard),
+├── frontend/             # src/pages/LandingPage.tsx (/), ConnectPage.tsx (/connect),
+│                         # src/lib/install.ts (client-only install file),
+│                         # src/App.tsx (the dashboard),
 │                         # src/components/landing/ (the page's sections, content.ts),
 │                         # src/components/magicui/ (Magic UI, MIT, adapted)
 ├── cluster/
@@ -40,9 +49,10 @@
 │   ├── monitoring/         # Helm values, alert rules, Alertmanager routing
 │   ├── rbac/               # binds Argus's permissions in namespace "crypt"
 │   └── victims/            # demo apps that break on purpose (namespace "crypt")
-├── deploy/                 # manifests for running Argus in a cluster: argus-rbac.yaml
-│                           # (Phase 4); the rest in Phase 6
-├── docs/                   # KIRO-notes.md (running log), later KIRO.md
+├── deploy/                 # RBAC, ConfigMap, Deployment, volume, Service and
+│                           # Kustomize install; demo-only chaos RBAC stays separate
+├── docs/                   # KIRO.md, KIRO-notes.md, VERIFICATION.md,
+│                           # SUBMISSION.md, DEMO.md and screenshots in images/
 ├── scripts/
 ├── .github/workflows/      # CI
 ├── Makefile

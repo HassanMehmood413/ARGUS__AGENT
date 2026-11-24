@@ -13,6 +13,7 @@ import {
   formatRestartRate,
   isOpen,
   podStatus,
+  SOURCE_LABEL,
   targetName,
   timeAgo,
   withoutDashes,
@@ -102,6 +103,12 @@ describe("labels and formatting", () => {
   it("prefers the deployment name over the alert target", () => {
     expect(targetName(makeIncident({ deploymentName: "web", podName: "web-abc" }))).toBe("web");
     expect(targetName(makeIncident({ deploymentName: null, podName: "web-abc" }))).toBe("web-abc");
+  });
+
+  it("says who reported the problem", () => {
+    expect(SOURCE_LABEL.alertmanager).toBe("From an alert");
+    expect(SOURCE_LABEL.manual).toBe("Started by hand");
+    expect(SOURCE_LABEL.watcher).toBe("Seen by Argus");
   });
 
   it("turns an action name into words", () => {

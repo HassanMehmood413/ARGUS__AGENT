@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Tech stack
 
 - Backend: Python 3.11, FastAPI, LangGraph, Pydantic v2, pydantic-settings,
@@ -114,6 +118,10 @@ tests for every module.
 
 - The incident table and the LangGraph checkpoints share one SQLite file. Inside an
   agent run, write incidents with `asyncio.to_thread`, never directly on the event loop.
+
+- Run one Argus process and one replica with that SQLite volume. Watcher and webhook
+  detections share a process lock around checking coverage and creating incidents.
+  Multiple workers require a different persistence and coordination design.
 
 - Resume a paused graph with `aupdate_state(...)` then a run whose input is `None`.
   Passing a state dict restarts the investigation instead of resuming it.

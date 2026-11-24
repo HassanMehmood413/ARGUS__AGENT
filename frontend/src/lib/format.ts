@@ -10,6 +10,7 @@ import type {
   ActionStatus,
   Diagnosis,
   Incident,
+  IncidentSource,
   IncidentStatus,
   Risk,
   Scenario,
@@ -41,6 +42,12 @@ export const SEVERITY_LABEL: Record<Severity, string> = {
   medium: "Medium",
   high: "High",
   critical: "Critical",
+};
+
+export const SOURCE_LABEL: Record<IncidentSource, string> = {
+  alertmanager: "From an alert",
+  manual: "Started by hand",
+  watcher: "Seen by Argus",
 };
 
 export const RISK_LABEL: Record<Risk, string> = {

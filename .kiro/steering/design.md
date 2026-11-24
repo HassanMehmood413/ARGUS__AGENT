@@ -1,35 +1,47 @@
+---
+inclusion: fileMatch
+fileMatchPattern: ["frontend/**/*.tsx", "frontend/**/*.ts", "frontend/**/*.css"]
+---
+
 # Design system: "Haunted cluster"
 
 Feel: a polished, startup-grade product with a haunted twist. Spooky, never cheesy.
 Clarity first: every spooky element must explain system state.
 
-## Colors (CSS variables)
-- --bg-night: #0B0F14 (page background)
-- --bg-crypt: #121821 (cards, panels)
-- --text: #E8EEF5 (primary text)
-- --fog: #8FA3B8 (secondary text, fog effects)
-- --spirit-green: #4ADE80 (healthy)
-- --ember: #F97316 (investigating, warning)
-- --blood: #EF4444 (broken, critical)
-- --seal-gold: #FACC15 (awaiting approval)
-- --argus-violet: #A78BFA (Argus and AI actions)
-- --frost-blue: #60A5FA (not responding)
-All text must meet WCAG AA contrast on --bg-night and --bg-crypt.
+## Colors (CSS variables in frontend/src/index.css)
+
+Use three color families throughout: white, warm ink and signal orange. The landing
+and Connect pages are light; `[data-theme="night"]` reverses the dashboard's tokens.
+
+| Token | Light | Night |
+| --- | --- | --- |
+| --color-background | #FFFFFF | #0C0A09 |
+| --color-card | #FFFFFF | #1C1917 |
+| --color-paper | #FAFAF9 | #151211 |
+| --color-foreground | #0C0A09 | #FAFAF9 |
+| --color-muted-foreground | #57534E | #A8A29E |
+| --color-faint | #78716C | #8F8984 |
+| --color-border | #E7E5E4 | #292524 |
+| --color-signal | #EA580C | #FB923C |
+| --color-signal-ink | #C2410C | #FDBA74 |
+
+All text must meet WCAG AA contrast on its actual background. Use signal-ink for
+small accent text; do not reintroduce a separate color for every status.
 
 ## Typography (Google Fonts)
-- Headings: Cinzel (carved-stone feel)
-- Body: Inter
-- Code and terminal: JetBrains Mono
+- Headings and body: Geist, with system sans-serif fallback.
+- One accent phrase or dashboard title: Instrument Serif italic.
+- Code and terminal: Geist Mono, with system monospace fallback.
 
 ## State language (dashboard and landing page)
 | State | Visual | Plain label |
 |---|---|---|
-| healthy | calm grave, candle lit, green glow | Healthy |
-| investigating | Argus's eye open, violet beam | Investigating |
-| awaiting approval | glowing golden seal | Needs your approval |
-| fixing | violet ritual circle | Applying fix |
+| healthy | calm grave, candle lit | Healthy |
+| investigating | Argus's eye open, orange ring | Investigating |
+| awaiting approval | glowing orange seal | Needs your approval |
+| fixing | turning ritual ring | Applying fix |
 | resolved | candle relit, peaceful | Fixed |
-| failed / escalated | restless red spirit | Needs a human |
+| failed / escalated | restless spirit, alert icon | Needs a human |
 | crash loop | undead rising | Crash loop |
 | out of memory | zombie hand | Out of memory |
 | not responding | grave covered in frost, candle flame frozen mid-flicker | Not responding |
@@ -59,11 +71,11 @@ running but its readiness check fails (frozen-specter).
 - Never put text inside the 3D scene. All text is HTML.
 
 ## Landing page
-The landing page at `/` has its own light theme, the owner's choice (spec
+The landing page at `/` and Connect at `/connect` use the light theme (spec
 `phase-5-landing`, R4.6): white, near-black ink #0C0A09 with its warm greys, and one
 accent, signal orange #EA580C (#C2410C for small text). Geist, Geist Mono, and
-Instrument Serif italic for one accent phrase. No other colours there. The haunted
-palette and fonts above are the dashboard's.
+Instrument Serif italic for one accent phrase. The dashboard uses the night token
+values above, with the same typography and three color families.
 
 ## Brand
 - Argus is the hundred-eyed watcher; the eye is the main motif. Its mark is an owl

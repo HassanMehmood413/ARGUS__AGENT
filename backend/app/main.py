@@ -32,6 +32,7 @@ from app.db.session import init_db
 from app.demo.chaos import build_chaos
 from app.integrations.clients import build_clients
 from app.integrations.llm import validate_llm_settings
+from app.watcher import start_watcher
 from app.web import serve_dashboard
 
 logger = logging.getLogger(__name__)
@@ -92,8 +93,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         approvals = start_telegram_approvals(
             resolved, app.state.clients, app.state.run_slots
         )
+        # Argus looks at the watched namespaces itself, so it needs no
+        # Prometheus or Alertmanager (WATCH_INTERVAL_SECONDS; real cluster only).
+        watcher = start_watcher(resolved, app.state.clients, app.state.run_slots)
         yield
         logger.info("Argus Agent shutting down")
+        if watcher is not None:
+            await watcher.stop()
         if approvals is not None:
             await approvals.stop()
 

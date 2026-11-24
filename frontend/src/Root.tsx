@@ -6,9 +6,10 @@ import { IncidentsProvider } from "./state/IncidentsProvider";
 
 // Its own chunk: the dashboard does not load the landing page (spec R4.5).
 const LandingPage = lazy(() => import("./pages/LandingPage"));
+const ConnectPage = lazy(() => import("./pages/ConnectPage"));
 
 /**
- * The landing page at / needs no backend; everything else is the dashboard, with
+ * The landing and Connect pages need no backend; the dashboard has
  * its live connection (spec phase-5-landing R1).
  */
 export function Root() {
@@ -19,6 +20,14 @@ export function Root() {
         element={
           <Suspense fallback={<div className="min-h-dvh bg-background" />}>
             <LandingPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/connect"
+        element={
+          <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+            <ConnectPage />
           </Suspense>
         }
       />

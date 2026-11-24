@@ -2,6 +2,8 @@
 # build: no .env, no database, no kubeconfig, no tests, no Git history.
 *
 
+!LICENSE
+
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/index.html

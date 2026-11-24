@@ -8,7 +8,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
 ## Tasks
 
-- [x] 1. **P5-T01: The graveyard's data** *(owner: Claude)*
+- [x] 1. **P5-T01: The graveyard's data** *(owner: implementation)*
 
   - `KubernetesClient.list_deployments` (real: one list call; fake: the demo apps;
     base: from ReplicaSets, so test doubles keep working); `PodInfo.started_at` and
@@ -20,7 +20,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R1.1, R1.3, R1.7, R5.4*
 
-- [x] 2. **P5-T02: The haunted shell and the graveyard** *(owner: Claude)*
+- [x] 2. **P5-T02: The haunted shell and the graveyard** *(owner: implementation)*
 
   - Night tokens under `data-theme="night"`; `AppShell` (pages, live dot, mode in
     words, "Unlock" for the access code).
@@ -31,7 +31,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R1, R5*
 
-- [x] 3. **P5-T03: The case file and the ritual** *(owner: Claude)*
+- [x] 3. **P5-T03: The case file and the ritual** *(owner: implementation)*
 
   - Root cause, confidence meter, who diagnosed, actions with risk, the fix as it ran
     (before and after), the check, the timeline, the evidence, the report.
@@ -39,7 +39,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R2, R5*
 
-- [x] 4. **P5-T04: The Summoning Circle** *(owner: Claude)*
+- [x] 4. **P5-T04: The Summoning Circle** *(owner: implementation)*
 
   - `GET /api/v1/health/components`: Kubernetes per namespace, Prometheus, the model
     (no call), notifications, the Alertmanager snippet; cached 10 s; Property 3.
@@ -47,7 +47,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R3, R5*
 
-- [x] 5. **P5-T05: Summon chaos** *(owner: Claude)*
+- [x] 5. **P5-T05: Summon chaos** *(owner: implementation)*
 
   - `app/demo/chaos.py` (its own client, field manager `argus-chaos`), the recipes,
     the guards and rate limits; `GET/POST /api/v1/chaos`; Property 2.
@@ -55,7 +55,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R4, R5*
 
-- [x] 6. **P5-T06: The demo through the UI** *(owner: Claude, with the owner)*
+- [x] 6. **P5-T06: The demo through the UI** *(owner: implementation, with the owner)*
 
   - On the kind cluster with `DEMO_MODE=true`: each chaos button, from the grave
     breaking to "Fixed", through the UI only; approvals from the dashboard and from

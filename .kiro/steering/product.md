@@ -1,3 +1,7 @@
+---
+inclusion: always
+---
+
 # Product: Argus Agent
 
 Argus Agent is an AI on-call agent for Kubernetes. When an app in the cluster breaks

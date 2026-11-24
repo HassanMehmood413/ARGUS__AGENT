@@ -1,4 +1,5 @@
 import { ArrowRight, Check } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
@@ -8,7 +9,11 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { ClusterHero } from "./cluster/ClusterHero";
 import { FAILURES, PITCH } from "./content";
 
-const PROMISES = ["Open source (MIT)", "Dry run by default", "Every fix verified"];
+const PROMISES = [
+  "Open source (MIT)",
+  "Dry run by default",
+  "Every fix verified",
+];
 
 /**
  * The grid fades out from the top centre over an ellipse this big (fractions of the
@@ -27,7 +32,11 @@ export function Hero() {
   // A narrow screen has fewer boxes beside the words, so fewer of them light up.
   const roomy = useMediaQuery("(min-width: 1024px)");
   return (
-    <section id="top" aria-labelledby="pitch" className="relative overflow-clip">
+    <section
+      id="top"
+      aria-labelledby="pitch"
+      className="relative overflow-clip"
+    >
       {/* The grid's boxes keep lighting up here and there (the owner's choice):
           quickly, each at its own moment, so the background is always moving,
           faint enough never to compete with the words. */}
@@ -51,7 +60,10 @@ export function Hero() {
         <div>
           <p className="inline-flex rounded-full border border-border bg-white px-3.5 py-1 text-sm shadow-[0_1px_2px_rgba(12,10,9,0.05)]">
             <AnimatedShinyText className="inline-flex items-center gap-2 text-muted-foreground">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-signal" />
+              <span
+                aria-hidden="true"
+                className="size-1.5 rounded-full bg-signal"
+              />
               {PITCH.badge}
               <span aria-hidden="true" className="hidden sm:inline">
                 ·
@@ -101,12 +113,12 @@ export function Hero() {
               Open the dashboard
               <ArrowRight aria-hidden="true" className="size-4" />
             </ShimmerLink>
-            <a
-              href="#problem"
+            <Link
+              to="/connect"
               className="inline-flex min-h-12 items-center rounded-xl border border-border bg-white px-6 text-[15px] font-medium text-foreground transition-colors duration-200 hover:bg-muted"
             >
-              See the difference
-            </a>
+              Connect your cluster
+            </Link>
           </div>
 
           <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-faint">

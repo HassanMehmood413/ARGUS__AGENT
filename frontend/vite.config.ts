@@ -32,6 +32,9 @@ export default defineConfig(({ mode }) => {
         "/api": { target: backend, changeOrigin: true },
         "/healthz": { target: backend, changeOrigin: true },
       },
+      // Only the tests read outside frontend/: install.test.ts holds the Connect
+      // page's install file to deploy/.
+      ...(mode === "test" ? { fs: { allow: [".."] } } : {}),
     },
     test: {
       environment: "jsdom",

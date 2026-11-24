@@ -97,6 +97,9 @@ def real_settings(tmp_settings: Settings) -> Settings:
             "kubernetes_mode": "real",
             "watched_namespaces": [kf.NAMESPACE],
             "prometheus_url": "http://prometheus.test:9090",
+            # These tests follow the alerts Alertmanager sends; the watcher's own
+            # reads are tested in test_watcher.py.
+            "watch_interval_seconds": 0,
         }
     )
 

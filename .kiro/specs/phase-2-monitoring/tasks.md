@@ -6,8 +6,7 @@ A task is done only when `make backend-check` passes (ruff, mypy strict, full py
 suite) for backend tasks, or `make frontend-check` passes for frontend tasks.
 
 Task IDs and owners follow `.kiro/steering/roadmap.md`. Kiro generated this spec from
-the roadmap; Claude reviewed it against the code and the safety rules and built the
-tasks.
+the roadmap. Review checked it against the code and safety rules before implementation.
 
 `KUBERNETES_MODE=fake` stays the default, so the test suite and CI need no cluster.
 DRY_RUN stays true throughout Phase 2; no write method is implemented or exercised.
@@ -38,7 +37,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
 ## Tasks
 
-- [x] 1. **P2-T01 — KubernetesClient interface, fake and real implementation** *(owner: Claude)*
+- [x] 1. **P2-T01 — KubernetesClient interface, fake and real implementation** *(owner: implementation)*
 
   Turn `KubernetesClient` into an abstract base class. The public read methods are
   final: each applies the namespace guard and then calls the `_`-prefixed method an
@@ -70,7 +69,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R1, R2, R9.1, R9.2, R9.5*
 
-- [x] 2. **P2-T02 — Deployment resolver** *(owner: Claude)*
+- [x] 2. **P2-T02 — Deployment resolver** *(owner: implementation)*
 
   `resolve_deployment(target, pods, replicasets)`: pod → ReplicaSet → Deployment through
   owner references, falling back to the `app` label and then to the pod naming scheme.
@@ -86,7 +85,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R3*
 
-- [x] 3. **P2-T03 — Prometheus client** *(owner: Claude)*
+- [x] 3. **P2-T03 — Prometheus client** *(owner: implementation)*
 
   Create `app/integrations/prometheus.py`: the `MetricsClient` interface with the
   namespace guard, `PrometheusClient` (four concurrent instant queries through
@@ -105,7 +104,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R4, R9.3, R9.6*
 
-- [x] 4. **P2-T04 — Evidence builder: redaction, truncation, Deployment and metrics** *(owner: Claude)*
+- [x] 4. **P2-T04 — Evidence builder: redaction, truncation, Deployment and metrics** *(owner: implementation)*
 
   Create `app/integrations/redaction.py` with `redact_secrets`: authorization headers,
   bearer tokens, credentials in URLs, values of keys that name a secret, command-line
@@ -125,7 +124,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R5*
 
-- [x] 5. **P2-T05 — Alert rules** *(owner: Claude; assigned to Kiro in the first roadmap)*
+- [x] 5. **P2-T05 — Alert rules** *(owner: implementation; assigned to Kiro in the first roadmap)*
 
   Create `cluster/monitoring/argus-alert-rules.yaml`: a `PrometheusRule` in namespace
   `monitoring` with `ArgusContainerOOMKilled`, `ArgusContainerCrashLooping`,
@@ -137,7 +136,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R6, R10.1*
 
-- [x] 6. **P2-T06 — Alertmanager routing and the webhook** *(owner: Claude; manifests assigned to Kiro in the first roadmap)*
+- [x] 6. **P2-T06 — Alertmanager routing and the webhook** *(owner: implementation; manifests assigned to Kiro in the first roadmap)*
 
   Manifests: `cluster/monitoring/alertmanager-values.yaml` with the `argus` receiver
   (`http://host.docker.internal:8000/api/v1/webhooks/alertmanager`), the route for the
@@ -155,7 +154,7 @@ DRY_RUN stays true throughout Phase 2; no write method is implemented or exercis
 
   *Covers: R7, R9.4*
 
-- [x] 7. **P2-T07 — collect_evidence with the real clients** *(owner: Claude; UI part assigned to Kiro in the first roadmap)*
+- [x] 7. **P2-T07 — collect_evidence with the real clients** *(owner: implementation; UI part assigned to Kiro in the first roadmap)*
 
   `collect_evidence` reads through the clients it is given: pod list (required), then
   ReplicaSets, Deployment, log, events (optional: a failure becomes a warning) and

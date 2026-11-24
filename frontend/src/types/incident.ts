@@ -24,6 +24,9 @@ export type IncidentStatus =
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
+/** Who reported the problem: Alertmanager, someone by hand, or Argus watching the cluster itself. */
+export type IncidentSource = "alertmanager" | "manual" | "watcher";
+
 export type Risk = "low" | "medium" | "high";
 
 export type Scenario = "crash_loop" | "oom" | "bad_release" | "not_responding";
@@ -212,7 +215,7 @@ export interface Incident {
   podName: string;
   namespace: string;
   deploymentName: string | null;
-  source: "alertmanager" | "manual";
+  source: IncidentSource;
   status: IncidentStatus;
   severity: Severity;
   proposedAction: string | null;

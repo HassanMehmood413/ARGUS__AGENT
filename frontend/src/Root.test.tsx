@@ -41,6 +41,7 @@ describe("The routes (spec phase-5-landing R1)", () => {
   // files run in parallel (it took more than findBy's second at times).
   beforeAll(async () => {
     await import("./pages/LandingPage");
+    await import("./pages/ConnectPage");
   }, 30_000);
 
   beforeEach(() => {
@@ -66,15 +67,26 @@ describe("The routes (spec phase-5-landing R1)", () => {
   it("opens the dashboard at /dashboard, which links back to the landing page", async () => {
     renderAt("/dashboard");
     await waitFor(() => expect(openEventStream).toHaveBeenCalled());
-    expect(screen.getByRole("link", { name: /argus agent/i })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: /argus agent/i })).toHaveAttribute(
+      "href",
+      "/",
+    );
+  });
+
+  it("opens /connect without the incident API or event stream", async () => {
+    renderAt("/connect");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+      "Give your cluster",
+    );
+    expect(openEventStream).not.toHaveBeenCalled();
+    expect(listIncidents).not.toHaveBeenCalled();
   });
 
   it("keeps /incidents/:id, which every notification links to", async () => {
     renderAt("/incidents/inc-1");
     await waitFor(() => expect(getIncident).toHaveBeenCalledWith("inc-1"));
-    expect(await screen.findByRole("link", { name: /back to the graveyard/i })).toHaveAttribute(
-      "href",
-      "/dashboard",
-    );
+    expect(
+      await screen.findByRole("link", { name: /back to the graveyard/i }),
+    ).toHaveAttribute("href", "/dashboard");
   });
 });

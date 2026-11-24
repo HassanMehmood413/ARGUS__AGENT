@@ -254,6 +254,12 @@ class Settings(BaseSettings):
     """How many agent runs may execute at once.  Further incidents stay pending
     until a slot is free, so an alert storm cannot start hundreds of runs."""
 
+    watch_interval_seconds: int = Field(default=15, ge=0, le=300)
+    """How often Argus looks at the pods of the watched namespaces by itself
+    (``app.watcher``), with KUBERNETES_MODE=real: no Prometheus, alert rules or
+    Alertmanager are needed. 0 turns it off, so only Alertmanager's alerts start
+    investigations."""
+
     cors_origins: Annotated[list[str], NoDecode] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",

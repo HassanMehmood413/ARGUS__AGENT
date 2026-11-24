@@ -43,6 +43,7 @@ import hashlib
 import json
 import logging
 import secrets
+import threading
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -55,6 +56,12 @@ from app.db.models import OPEN_STATUSES, Incident, IncidentSource, IncidentStatu
 from app.integrations.kubernetes import deployment_name_for, is_valid_object_name
 
 logger = logging.getLogger(__name__)
+_open_lock = threading.Lock()
+"""Serialize detection from the watcher and concurrent webhook requests.
+
+Argus runs as one process with its SQLite file. Checking coverage and inserting
+the incident must be one operation within that process.
+"""
 
 router = APIRouter(prefix="/api/v1/webhooks", tags=["webhooks"])
 
@@ -137,13 +144,51 @@ def alertmanager_webhook(
     One problem is investigated once and a human is asked once: see "One
     problem, one incident" in the module docstring.
     """
+    started, skipped, duplicates = open_incidents(
+        session, settings, payload.alerts, IncidentSource.alertmanager
+    )
+    for incident_id, target, namespace in started:
+        background_tasks.add_task(
+            run_agent, incident_id, target, namespace, settings, slots, clients
+        )
+
+    return WebhookResponse(
+        created=[incident_id for incident_id, _, _ in started],
+        skipped=skipped,
+        duplicates=duplicates,
+    )
+
+
+def open_incidents(
+    session: Session,
+    settings: Settings,
+    alerts: list[AlertmanagerAlert],
+    source: IncidentSource,
+) -> tuple[list[tuple[str, str, str]], int, int]:
+    """Create an incident for each firing alert that is not covered yet, and
+    commit them. Returns ``(started, skipped, duplicates)``, where *started*
+    lists ``(incident_id, target, namespace)`` for the investigations the
+    caller then runs: Alertmanager's alerts and the watcher's
+    (``app.watcher``) go through this one door, so one problem is one incident
+    whoever reports it.
+    """
+    with _open_lock:
+        return _open_incidents(session, settings, alerts, source)
+
+
+def _open_incidents(
+    session: Session,
+    settings: Settings,
+    alerts: list[AlertmanagerAlert],
+    source: IncidentSource,
+) -> tuple[list[tuple[str, str, str]], int, int]:
     started: list[tuple[str, str, str]] = []  # (incident_id, target, namespace)
     skipped = 0
     duplicates = 0
     alerts_in_this_request: set[str] = set()
     deployments_in_this_request: set[tuple[str, str]] = set()
 
-    for alert in payload.alerts:
+    for alert in alerts:
         if alert.status != "firing":
             skipped += 1
             continue
@@ -163,8 +208,8 @@ def alertmanager_webhook(
         ):
             duplicates += 1
             logger.info(
-                "alertmanager_webhook: alert for %s/%s is already covered by an incident "
-                "(fingerprint=%s)",
+                "%s: alert for %s/%s is already covered by an incident (fingerprint=%s)",
+                source.value,
                 namespace,
                 target,
                 fingerprint,
@@ -179,7 +224,7 @@ def alertmanager_webhook(
             # A first answer from the name alone; collect_evidence replaces it
             # with the owner the cluster reports.
             deployment_name=deployment,
-            source=IncidentSource.alertmanager,
+            source=source,
             fingerprint=fingerprint,
             status=IncidentStatus.pending,
             severity=_map_severity(alert.labels.get("severity", "medium")),
@@ -188,7 +233,8 @@ def alertmanager_webhook(
         started.append((inc.id, target, namespace))
 
         logger.info(
-            "alertmanager_webhook: created incident_id=%s target=%s namespace=%s",
+            "%s: created incident_id=%s target=%s namespace=%s",
+            source.value,
             inc.id,
             target,
             namespace,
@@ -196,16 +242,7 @@ def alertmanager_webhook(
 
     # Commit before any agent run is queued: the runner updates these rows.
     session.commit()
-    for incident_id, target, namespace in started:
-        background_tasks.add_task(
-            run_agent, incident_id, target, namespace, settings, slots, clients
-        )
-
-    return WebhookResponse(
-        created=[incident_id for incident_id, _, _ in started],
-        skipped=skipped,
-        duplicates=duplicates,
-    )
+    return started, skipped, duplicates
 
 
 # ── Duplicate detection ───────────────────────────────────────────────────────

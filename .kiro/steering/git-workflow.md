@@ -1,20 +1,20 @@
+---
+inclusion: always
+---
+
 # Git workflow
 
 `main` is always runnable. Every commit on it passes the quality gate.
 
-## Two builders, two working folders
+## Branches and ownership
 
-| Builder | Folder                 | Branch            | Area it may change                                  |
-|---------|------------------------|-------------------|-----------------------------------------------------|
-| Kiro    | main checkout          | `main`            | `frontend/`, `cluster/`, `deploy/`, `.kiro/specs/`  |
-| Claude  | separate git worktree  | `claude/<phase>`  | `backend/`, `.github/`, `.kiro/` reviews, `docs/`   |
+Use a focused `work/<task>` branch for implementation. An isolated worktree may be
+used when another checkout has unfinished work; preserve that work and never stage
+unrelated edits. Cross-cutting tasks may change the frontend, backend and deployment
+files together when needed to deliver one working feature.
 
-A builder never edits the other builder's area. If a task needs a change there, write
-down what is needed and let the owner make it. Exceptions, recorded per task in
-roadmap.md: Claude built the plain Phase 1 frontend (T11, T12), the cluster files of
-Phase 1 and Phase 2 (T13, P2-T05, P2-T06) and the plain UI part of P2-T07, so that each
-phase could be finished and checked on the real cluster. `frontend/`, `cluster/` and
-`deploy/` belong to Kiro from Phase 5 on.
+The project owner controls merges to `main`, release tags, publishing and accounts.
+Keep requirements, design, tests and implementation consistent in the same change.
 
 ## Finishing a task
 
@@ -29,11 +29,11 @@ phase could be finished and checked on the real cluster. `frontend/`, `cluster/`
      (gitleaks over every commit; CI runs the same scan on each push).
 2. Stage only the files of this task, by path. Never `git add -A` or `git add .`.
 3. One task, one commit.
-4. Kiro: `git pull --ff-only`, then push `main`.
-   Claude: commit on the branch and stop. The human merges and pushes:
+4. Push the task branch and verify its pull request's CI. The owner merges only a
+   passing, reviewed change:
 
    ```
-   git merge --ff-only claude/<phase>      # in the main checkout
+   git merge --ff-only work/<task>        # in the main checkout
    git push origin main
    ```
 

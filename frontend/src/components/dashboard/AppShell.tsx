@@ -13,6 +13,7 @@ const PAGES = [
   { to: "/dashboard", label: "Graveyard" },
   { to: "/incidents", label: "Case files" },
   { to: "/setup", label: "Summoning Circle" },
+  { to: "/connect", label: "Connect a cluster" },
 ];
 
 function Navigation({ className }: { className?: string }) {
@@ -72,9 +73,16 @@ function LiveDot({ connected }: { connected: boolean }) {
       setWasConnected(true);
     }
   }, [connected]);
-  const label = connected ? "Connected" : wasConnected ? "Reconnecting…" : "Connecting…";
+  const label = connected
+    ? "Connected"
+    : wasConnected
+      ? "Reconnecting…"
+      : "Connecting…";
   return (
-    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+    <p
+      role="status"
+      className="flex items-center gap-2 text-sm text-muted-foreground"
+    >
       <span
         aria-hidden="true"
         className={cn(
@@ -128,7 +136,10 @@ function Unlock() {
         onClick={() => setOpen((value) => !value)}
         className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-border px-3 text-sm font-medium transition-colors duration-150 hover:bg-foreground/5"
       >
-        <Icon aria-hidden="true" className={cn("size-4", !saved && "text-signal")} />
+        <Icon
+          aria-hidden="true"
+          className={cn("size-4", !saved && "text-signal")}
+        />
         <span className="sr-only sm:not-sr-only">{label}</span>
       </button>
       {open && (
@@ -188,12 +199,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             role="status"
             className="border-t border-border bg-signal-soft px-4 py-2 text-center text-sm text-signal-ink"
           >
-            Today's model budget is used up: until midnight UTC the built-in rules diagnose, and
-            every fix waits for a person.
+            Today's model budget is used up: until midnight UTC the built-in
+            rules diagnose, and every fix waits for a person.
           </p>
         )}
       </header>
-      <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">
+      <main
+        id="main"
+        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10"
+      >
         {children}
       </main>
     </div>

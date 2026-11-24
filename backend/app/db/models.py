@@ -71,6 +71,8 @@ class IncidentSource(enum.StrEnum):
 
     alertmanager = "alertmanager"
     manual = "manual"
+    watcher = "watcher"
+    """Seen by Argus itself, watching the cluster (``app.watcher``)."""
 
 
 class IntentStatus(enum.StrEnum):

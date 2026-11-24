@@ -48,9 +48,8 @@ kubeconfig
 Thumbs.db
 desktop.ini
 
-# IDE
-.vscode/
-.idea/
+# Local editor files
+*.code-workspace
 *.swp
 *.swo
 
@@ -58,5 +57,9 @@ desktop.ini
 .env.local
 .env.*.local
 secrets/
+argus-install.yaml
+
+# Local verification output
+tmp/
 
 # Intentionally not ignored: .kiro/ — specs, steering, and hooks belong in VCS

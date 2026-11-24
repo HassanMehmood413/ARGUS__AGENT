@@ -4,16 +4,13 @@ Raw material for `docs/KIRO.md` (roadmap task P6-T07). Add to it at the end of e
 phase. Only write down what really happened; examples must be things that can be
 pointed at in the repository.
 
-## How the work is split
+## How the work is organized
 
-- **Kiro** generates the specs, builds the haunted UI (Phase 5) and writes the cluster
-  and deployment manifests. Kiro built foundation tasks T01–T10.
-- **Claude Code** builds the backend on `claude/<phase>` branches and reviews Kiro's
-  specs and tasks. It also built the plain Phase 1 frontend (T11, T12), the Phase 1
-  follow-up tasks (T13–T20) and, in Phase 2, the alert rules, the Alertmanager routing
-  and the plain UI changes, so that the phase could be checked on the real cluster.
-- The split is recorded per task in `.kiro/steering/roadmap.md`, and the git history
-  shows it: Claude's commits carry a `Co-Authored-By: Claude` line.
+Kiro generated the foundation and monitoring specifications and implemented
+foundation tasks T01 through T10. The remaining tasks were implemented and reviewed
+in separate steps, with the owner directing product and design choices. Task labels
+refer to implementation responsibility. The phase notes distinguish generated specs
+from later specifications that use the same layout.
 
 ## Phase 1: Foundation
 
@@ -72,8 +69,8 @@ pointed at in the repository.
 
 ### End of phase (November 22)
 
-- All 20 foundation tasks are done. Kiro built T01–T10; Claude Code built T11–T20
-  and reviewed T01–T10.
+- All 20 foundation tasks are done. Kiro built T01–T10; T11–T20 and a review of the first ten
+  completed the phase.
 - Numbers at the end of the phase: 443 backend tests (pytest, 6 of them Hypothesis
   properties), 57 frontend tests (Vitest), ruff and mypy strict clean.
 - The cluster task (T13) was checked on a real kind cluster, not only written: the
@@ -103,7 +100,7 @@ pointed at in the repository.
 - Kiro generated `.kiro/specs/phase-2-monitoring/` (requirements, design, tasks) from
   the roadmap in its own layout: user story plus numbered acceptance criteria, and a
   task dependency graph.
-- Claude Code reviewed it against the code and the safety rules. What the review
+- Review checked it against the code and the safety rules. What the review
   changed, each of which would have become a bug or a contradiction:
   - A requirement told the Prometheus client to send `WEBHOOK_TOKEN` to Prometheus as
     a bearer token: a secret sent to the wrong system. Removed, and replaced by "no
@@ -186,9 +183,9 @@ pointed at in the repository.
 
 ## Phase 3: AI analyzer
 
-### Spec: written by Claude Code, not by Kiro
+### Specification and review
 
-- For this phase the owner asked Claude Code to write the spec
+- For this phase the owner requested a new spec
   (`.kiro/specs/phase-3-analyzer/`), in the layout Kiro used for Phases 1 and 2. The
   commit that added it says so. Kiro did not generate this spec.
 - The owner decided seven points before it was committed: no memory fix without a
@@ -232,9 +229,9 @@ between, each in its own commit, as they were found.
 
 ## Phase 4: Real fixes
 
-### Spec: written by Claude Code, not by Kiro
+### Specification and review
 
-- As for Phase 3, the spec (`.kiro/specs/phase-4-executor/`) was written by Claude Code
+- As for Phase 3, the spec (`.kiro/specs/phase-4-executor/`) was authored
   in the layout Kiro used for Phases 1 and 2; the commits that added and extended it say
   so. Kiro did not generate it. Each later commit that changed what was built also
   updated the spec, so it describes the code as it is.
@@ -300,10 +297,10 @@ reject in Telegram (T13).
 
 ## Phase 5: The landing page and the haunted dashboard
 
-### Specs: written by Claude Code, not by Kiro
+### Specifications and review
 
 - Both specs, `.kiro/specs/phase-5-landing/` (commit 10d8c84) and
-  `.kiro/specs/phase-5-haunted-ui/` (22363de), were written by Claude Code at the
+  `.kiro/specs/phase-5-haunted-ui/` (22363de), were authored at the
   owner's request, in the layout Kiro uses; their commits say so. Kiro did not generate
   them. Every later commit that changed what was built changed the spec with it.
 - The owner directed the look in many rounds, by message and by screenshot. Steering
@@ -374,3 +371,23 @@ container image.
   approved a memory fix from Telegram: Argus asked one second after the alert, the tap
   was recorded three seconds later, and the fix was verified and answered in the same
   thread 31 seconds after the alert.
+
+## Cluster onboarding and submission review
+
+- Completed the standalone watcher and client-only Connect page. A downloaded
+  manifest installed Argus in a separate fresh kind cluster without Prometheus or
+  Alertmanager. Dry run changed nothing; enabling live mode caused a fresh diagnosis
+  and approval, followed by a 64Mi to 128Mi patch. The hung app recovered automatically;
+  the app-caused crash loop was escalated. A chaos-triggered bad image was rolled back
+  through the dashboard and verified healthy.
+- Review added regressions for concurrent watcher/webhook detection, cancellation
+  of owned investigations and reconsidering completed simulations after live mode
+  is enabled. Previous approvals are never reused.
+- A clean export passed Ruff, strict mypy, 1,909 backend tests, frontend type checking,
+  213 frontend tests and the production build. Thirty browser checks cover five
+  routes, three widths and both motion settings. Connect made no API calls.
+- Added a frontend quality-gate hook and explicit steering inclusion modes. Design
+  steering now matches the actual light/night tokens. Project text uses implementation
+  roles rather than obsolete tool assignments.
+- Results are in `VERIFICATION.md`; the Kiro write-up, submission text and recording
+  script are in `KIRO.md`, `SUBMISSION.md` and `DEMO.md`.

@@ -65,7 +65,7 @@ first, so that no build of this phase can apply a real fix without it.
 
 ## Tasks
 
-- [x] 10. **P4-T10 — Access code and startup checks** *(owner: Claude)*
+- [x] 10. **P4-T10 — Access code and startup checks** *(owner: implementation)*
 
   - Settings `ACCESS_CODE`, `DEMO_MODE`; `validate_safety_settings` at startup:
     `DRY_RUN=false` needs `KUBERNETES_MODE=real`; `DRY_RUN=false` or `DEMO_MODE=true`
@@ -81,7 +81,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R9, R1.7*
 
-- [x] 1. **P4-T01 — Real writes** *(owner: Claude)*
+- [x] 1. **P4-T01 — Real writes** *(owner: implementation)*
 
   - `DeploymentSnapshot`, `read_snapshot`, `snapshot_changes`.
   - The four writes as final template methods; `RealKubernetesClient` patches with an
@@ -98,7 +98,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R1, R2.1, R2.4*
 
-- [x] 5. **P4-T05 — A fix runs at most once** *(owner: Claude)*
+- [x] 5. **P4-T05 — A fix runs at most once** *(owner: implementation)*
 
   - Table `action_intent`; `claim_intent`, `complete_intent`, `intents_of`.
   - `apply_fix` claims before each write and completes after it; reuses an applied
@@ -113,7 +113,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R5*
 
-- [x] 2. **P4-T02 — Snapshots in the incident** *(owner: Claude)*
+- [x] 2. **P4-T02 — Snapshots in the incident** *(owner: implementation)*
 
   - `Incident.actions` (JSON list of ActionRecord); the API returns them; the report
     lists the changes field by field.
@@ -123,7 +123,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R2.2, R2.3, R11.2*
 
-- [x] 3. **P4-T03 — Verification** *(owner: Claude)*
+- [x] 3. **P4-T03 — Verification** *(owner: implementation)*
 
   - Node `verify` after `apply_fix`; settings `VERIFY_TIMEOUT_SECONDS`,
     `VERIFY_STABLE_SECONDS`; `Incident.verification`.
@@ -140,7 +140,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R3, R11.1*
 
-- [x] 4. **P4-T04 — Cooldown** *(owner: Claude)*
+- [x] 4. **P4-T04 — Cooldown** *(owner: implementation)*
 
   - `last_applied_fix`; `propose_fix` sets `held_back`; `may_auto_apply(...,
     held_back)`; setting `FIX_COOLDOWN_MINUTES`; the report and the case file say why.
@@ -163,7 +163,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R4*
 
-- [x] 6. **P4-T06 — Audit trail** *(owner: Claude)*
+- [x] 6. **P4-T06 — Audit trail** *(owner: implementation)*
 
   - `DecisionRequest.approver`; `Incident.decided_by`, `decided_at`.
   - Events `decision_recorded` and `action_finished` (`fix_started`,
@@ -175,7 +175,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R6*
 
-- [x] 8. **P4-T08 — Notifications** *(owner: Claude)*
+- [x] 8. **P4-T08 — Notifications** *(owner: implementation)*
 
   - `app/integrations/notify.py`, `Clients.notifier`; settings
     `NOTIFY_SLACK_WEBHOOK_URL`, `NOTIFY_WEBHOOK_URL`, `PUBLIC_BASE_URL`.
@@ -186,7 +186,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R8*
 
-- [x] 7. **P4-T07 — RBAC** *(owner: Claude, manifest review by Kiro)*
+- [x] 7. **P4-T07 — RBAC** *(owner: implementation, manifest review by Kiro)*
 
   - `deploy/argus-rbac.yaml` (no ClusterRoleBinding), `cluster/rbac/rolebinding-crypt.yaml`,
     `make rbac-check`.
@@ -201,7 +201,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   Needs the hosting decision. Not part of the code of this phase.
 
-- [x] 11. **P4-T11 — Messages in plain words** *(owner: Claude)*
+- [x] 11. **P4-T11 — Messages in plain words** *(owner: implementation)*
 
   - `app/integrations/messages.py`: `compose(incident, settings)`; the message table of
     the design.
@@ -215,7 +215,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R8.1, R12.1–12.5*
 
-- [x] 12. **P4-T12 — Telegram** *(owner: Claude)*
+- [x] 12. **P4-T12 — Telegram** *(owner: implementation)*
 
   - Settings `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_APPROVER_IDS`.
   - `app/integrations/telegram.py`; Telegram in the notifier, with buttons and threads.
@@ -226,7 +226,7 @@ first, so that no build of this phase can apply a real fix without it.
 
   *Covers: R12.6, R12.9, R12.10, R10.7*
 
-- [x] 13. **P4-T13 — Approve in Telegram** *(owner: Claude)*
+- [x] 13. **P4-T13 — Approve in Telegram** *(owner: implementation)*
 
   - `claim_decision` shared with `POST /decision`.
   - `TelegramApprovals`, started with the application; answers, buttons removed,

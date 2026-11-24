@@ -7,7 +7,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
 ## Tasks
 
-- [x] 1. **P5-L01: Foundations** *(owner: Claude)*
+- [x] 1. **P5-L01: Foundations** *(owner: implementation)*
 
   - `motion`, `clsx`, `tailwind-merge`, `lucide-react`; the lockfile written on Linux.
   - `@/` alias; `lib/utils.ts`; theme tokens, keyframes and the reduced-motion rule
@@ -16,7 +16,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R4.4, R5*
 
-- [x] 2. **P5-L02: The page** *(owner: Claude)*
+- [x] 2. **P5-L02: The page** *(owner: implementation)*
 
   - `content.ts`; the sections; `LandingPage`; routes (`/`, `/dashboard`).
   - Tests: `LandingPage.test.tsx`, `Root.test.tsx` (the routes), `App.test.tsx`.
@@ -27,7 +27,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R1, R2, R3, R4*
 
-- [x] 3. **P5-L03: Light, three colours** *(owner: Claude)*
+- [x] 3. **P5-L03: Light, three colours** *(owner: implementation)*
 
   - The owner's review of the first version: too many colours, it looked generated;
     "a proper theme with two to three colours, white must be there"; a library
@@ -57,7 +57,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.4, R3.1, R3.2, R4.1, R4.6*
 
-- [x] 4. **P5-L04: The hero in 3D, and motion that keeps going** *(owner: Claude)*
+- [x] 4. **P5-L04: The hero in 3D, and motion that keeps going** *(owner: implementation)*
 
   - The owner's review: a 3D hero "like Kubernetes and clusters": traffic coming in,
     one pod suddenly down, no need to wait for an engineer, Argus fixing it; the
@@ -80,7 +80,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.4, R2.5, R4.1, R4.7, R5.3*
 
-- [x] 5. **P5-L05: The cluster around a hub, on ink** *(owner: Claude)*
+- [x] 5. **P5-L05: The cluster around a hub, on ink** *(owner: implementation)*
 
   - The owner's reference picture: glowing clusters around a hub, traffic streaming
     in, one failing, recovery, status cards. The owner chose an ink panel in the
@@ -97,7 +97,7 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
 
   *Covers: R2.5, R4.7*
 
-- [x] 6. **P5-L06: A light model, and the story told step by step** *(owner: Claude)*
+- [x] 6. **P5-L06: A light model, and the story told step by step** *(owner: implementation)*
 
   - The owner: "make it a light panel, think creativity" and "step by step animation
     text: failure happens, traffic waiting, Argus fixed"; the customer traffic card

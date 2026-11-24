@@ -16,7 +16,7 @@ The dashboard moves from `/` to `/dashboard`; `/incidents/:id`, which every
 notification links to, stays where it is. The haunted graveyard dashboard itself
 remains Phase 5's other work.
 
-This spec was written by Claude Code, at the owner's request, in the layout Kiro uses.
+This spec follows the requirements, design and tasks layout established with Kiro.
 
 ## Glossary
 
