@@ -135,8 +135,10 @@ SQLite deployment.
 Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`: it builds the
 image, checks that it starts and serves, and publishes it as
 `ghcr.io/devtayyabsajjad/argus-agent:<version>`, the name `deploy/kustomization.yaml`
-already uses; step 0 is then not needed. The image follows the repository's
-visibility.
+already uses; step 0 is then not needed. For installs without registry credentials,
+configure public access for the container package and verify an anonymous pull.
+Check the package's own [access and visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
+before sharing the default installer.
 
 `make cluster-install` does all of this in the local kind cluster below, with the
 image built on your machine, live fixes in namespace `crypt` and the chaos buttons.

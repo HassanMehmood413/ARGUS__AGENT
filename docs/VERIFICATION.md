@@ -50,7 +50,8 @@ final narrated submission video.
 
 ## Remaining publication requirements
 
-The GitHub repository is private. A public demo host and public YouTube video do not
+The GitHub repository is private. The default versioned container image has not been
+released with public pull access. A public demo host and public YouTube video do not
 exist yet. Entrant eligibility, private judge credentials, optional-prize evidence
 and the final Devpost submission still need the owner's account actions. The Kiro
 hook commands pass; automatic hook execution should be demonstrated with an actual

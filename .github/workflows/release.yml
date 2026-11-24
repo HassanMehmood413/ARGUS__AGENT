@@ -2,8 +2,8 @@ name: Release image
 
 # Publishes the container image to GitHub's container registry when a version tag
 # is pushed (v0.1.0, v1.2.3): ghcr.io/<owner>/argus-agent:<version> and :latest.
-# Nothing is published on an ordinary push. The image follows the repository's
-# visibility: private while the repository is private.
+# Nothing is published on an ordinary push. Configure the package's visibility
+# in GitHub Packages and verify anonymous pulls before sharing the installer.
 
 on:
   push:

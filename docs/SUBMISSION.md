@@ -81,6 +81,10 @@ private and must become public for submission. The working demo URL and public
 YouTube URL have not been created. Put the demo access code and testing instructions
 only in Devpost's private judge fields, then test them in a signed-out browser.
 
+The installer names a versioned container image that still needs to be released.
+Publish it with the version-tag workflow, configure public package access and verify
+that a cluster without registry credentials can pull it.
+
 The entry also needs the owner's eligibility confirmation and team details. Claim
 student, startup, previous-participant or Crew bonuses only with the required proof.
 Social and blog bonuses need their own qualifying public posts and URLs.
