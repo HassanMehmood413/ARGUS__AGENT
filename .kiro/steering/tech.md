@@ -114,6 +114,12 @@ tests for every module.
 
 - Update the database before publishing the event that announces the change.
 
+- A request's database session closes when its route function returns (`SessionDep`
+  has scope "function"). Work that outlives the request, such as the investigation
+  a webhook starts, opens its own short sessions. With FastAPI's default scope the
+  session stayed open until the background task ended, and twenty alerts at once
+  used up the connection pool.
+
 - Cluster access goes through `app.integrations.clients`. The clients are built once at
   startup and passed in next to `Settings` (`run_agent(..., clients)`,
   `build_graph(settings, checkpointer, clients)`); a node or a route never builds one.

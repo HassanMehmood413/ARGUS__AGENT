@@ -62,6 +62,13 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
     Telegram.
   - Performance: no long task while events arrive in bursts; the dashboard stays
     smooth with 500 incidents in the database.
+    Done (2026-11-24, measured in Chrome against a built dashboard): with 500
+    incidents every page holds 60 fps and loads without a long task once the
+    secondary pages load lazily (the first bundle went from 374 kB to 262 kB; a
+    55 ms long task while loading before). Twenty investigations started at once:
+    60 fps and no long task while their events stream in. That check found a
+    real bug, fixed with it: the request's database session stayed open through
+    its background investigation, and the sixteenth concurrent request failed.
   - README and `docs/KIRO-notes.md` (Phase 5).
 
   *Covers: R4.4, R5.4*

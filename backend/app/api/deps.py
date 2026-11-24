@@ -39,7 +39,14 @@ def get_clients(request: Request) -> Clients | None:
     return clients if isinstance(clients, Clients) else None
 
 
-SessionDep = Annotated[Session, Depends(get_session)]
+# scope="function": the session closes when the route function returns, before the
+# response is sent and before any background task starts. With the default scope
+# FastAPI closed it only after the background tasks, so a request that started an
+# investigation kept its database connection for the whole investigation, and 20
+# alerts at once exhausted the pool (5 + 10 connections): the 16th request waited
+# 30 s and failed. Every route builds its response inside the function, so nothing
+# reads the session after it closes.
+SessionDep = Annotated[Session, Depends(get_session, scope="function")]
 SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 
 ACCESS_CODE_HEADER = "X-Access-Code"

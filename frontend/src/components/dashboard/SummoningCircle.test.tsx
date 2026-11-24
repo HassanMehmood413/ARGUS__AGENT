@@ -99,6 +99,8 @@ describe("the Summoning Circle (spec phase-5-haunted-ui R3)", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "The Summoning Circle" }),
     ).toBeVisible();
+    // The page's heading shows before the checks arrive (the page itself loads lazily).
+    await screen.findByRole("heading", { level: 3, name: "Kubernetes" });
     const kubernetes = card("Kubernetes");
     expect(within(kubernetes).getAllByText("Connected")[0]).toBeVisible();
     expect(kubernetes).toHaveTextContent("crypt5 apps");
