@@ -80,6 +80,16 @@ async function renderGraveyard() {
   await waitFor(() => expect(client.openEventStream).toHaveBeenCalled());
 }
 
+/**
+ * The chaos panel once its buttons are there: the panel shows before the list of
+ * apps arrives, so asking for a button right away is a race (it failed in CI).
+ */
+async function chaosPanel(): Promise<HTMLElement> {
+  const panel = await screen.findByRole("region", { name: "Summon chaos" });
+  await within(panel).findAllByRole("button");
+  return panel;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(client.listIncidents).mockResolvedValue([]);
@@ -93,7 +103,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
   it("offers a button for each demo app, and says what Argus will do", async () => {
     await renderGraveyard();
 
-    const panel = await screen.findByRole("region", { name: "Summon chaos" });
+    const panel = await chaosPanel();
     expect(panel).toHaveTextContent("Try it: break a demo app");
     for (const app of ["memory-zombie", "cursed-release", "frozen-specter"]) {
       expect(within(panel).getByRole("button", { name: `Break ${app}` })).toBeEnabled();
@@ -111,7 +121,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
       then: "Argus finds the kill and asks you to raise the limit (medium risk).",
     });
     await renderGraveyard();
-    const panel = await screen.findByRole("region", { name: "Summon chaos" });
+    const panel = await chaosPanel();
 
     fireEvent.click(within(panel).getByRole("button", { name: "Break memory-zombie" }));
 
@@ -133,7 +143,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
         then: "Argus finds the kill and asks you to raise the limit (medium risk).",
       });
       await renderGraveyard();
-      const panel = await screen.findByRole("region", { name: "Summon chaos" });
+      const panel = await chaosPanel();
       fireEvent.click(within(panel).getByRole("button", { name: "Break memory-zombie" }));
       expect(await within(panel).findByRole("status")).toHaveTextContent("Watch its grave.");
 
@@ -153,7 +163,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
   it("asks to unlock first when the access code is missing", async () => {
     summonChaos.mockRejectedValue(new client.ApiError(401, "Missing or invalid access code."));
     await renderGraveyard();
-    const panel = await screen.findByRole("region", { name: "Summon chaos" });
+    const panel = await chaosPanel();
 
     fireEvent.click(within(panel).getByRole("button", { name: "Break cursed-release" }));
 
@@ -167,7 +177,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
       new client.ApiError(409, "cursed-release is already broken this way."),
     );
     await renderGraveyard();
-    const panel = await screen.findByRole("region", { name: "Summon chaos" });
+    const panel = await chaosPanel();
 
     fireEvent.click(within(panel).getByRole("button", { name: "Break cursed-release" }));
 
@@ -179,7 +189,7 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
   it("waits out the rate limit, counting down", async () => {
     listChaos.mockResolvedValue(buttons({ "frozen-specter": 42 }));
     await renderGraveyard();
-    const panel = await screen.findByRole("region", { name: "Summon chaos" });
+    const panel = await chaosPanel();
 
     const waiting = within(panel).getByRole("button", { name: /Ready again in 4\d s/ });
     expect(waiting).toBeDisabled();
