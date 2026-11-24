@@ -164,8 +164,18 @@ and the whole answer is kept for 10 seconds.
 
 The Alertmanager snippet routes a copy of the watched namespaces' alerts to Argus
 (`continue: true`, so they still go where they went before), to
-`PUBLIC_BASE_URL/api/v1/webhooks/alertmanager`, with `<WEBHOOK_TOKEN>` where the
-token goes when one is set.
+`ALERTMANAGER_BASE_URL` (or `PUBLIC_BASE_URL`) `/api/v1/webhooks/alertmanager`, with
+`<WEBHOOK_TOKEN>` where the token goes when one is set. It sends only Argus's own
+alerts (`alertname =~ "Argus.+"`): the stack's general alerts about the same pods
+would open a second incident for one problem. Its two inhibit rules hold back the
+general Argus alerts of a container a specific one already describes.
+
+`alertRules` is the PrometheusRule with Argus's five alert rules for the watched
+namespaces (`app/alerting/`: one template, `__NAMESPACES__` filled in). It carries
+`release: kube-prometheus-stack`, the label a default install of the chart selects.
+The demo cluster's rules (`cluster/monitoring/argus-alert-rules.yaml`) are the same
+rules for namespace crypt; `tests/test_alerting.py` keeps them equal. Namespace names
+are checked at startup (RFC 1123 labels), so nothing else can reach either file.
 
 ### `GET /api/v1/chaos` and `POST /api/v1/chaos/{app}`
 

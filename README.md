@@ -72,9 +72,10 @@ It starts in dry run: it reads, diagnoses and says what it would do, and changes
 nothing until you set `DRY_RUN` to `"false"` in `deploy/argus.yaml`. Its settings are
 in the ConfigMap there; add `OPENAI_API_KEY` (with `LLM_PROVIDER: "openai"`),
 `TELEGRAM_BOT_TOKEN` or `NOTIFY_SLACK_WEBHOOK_URL` to the Secret for diagnoses by a
-model and for messages. Point Alertmanager at
-`http://argus.argus.svc.cluster.local:8000/api/v1/webhooks/alertmanager` with the
-webhook token; the Summoning Circle (`/setup`) shows the exact configuration to copy.
+model and for messages. Then open the Summoning Circle (`/setup`): it gives you the
+alert rules for your namespaces (`kubectl apply -f argus-alert-rules.yaml`) and the
+Alertmanager configuration to add (put its route first, with your webhook token), which
+sends exactly those alerts to `http://argus.argus.svc.cluster.local:8000`.
 SQLite is kept on a 1 GiB volume, so Argus runs as one replica.
 
 Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`: it builds the

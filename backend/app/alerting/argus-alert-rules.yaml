@@ -1,0 +1,138 @@
+# Argus's alert rules: each one describes a way a container can be broken, for the
+# namespaces Argus watches. The Summoning Circle (/setup) shows this file with your
+# namespaces filled in; save it and apply it:
+#   kubectl apply -f argus-alert-rules.yaml
+#
+# It is a PrometheusRule, so it needs the Prometheus Operator (kube-prometheus-stack).
+# By default that Prometheus picks up only rules that carry the label of its Helm
+# release: if your release is not called kube-prometheus-stack, change `release`
+# below. Put it in the namespace of your monitoring stack.
+#
+# Every alert carries the labels namespace, pod, container and severity, and its
+# name starts with Argus; the Alertmanager configuration on the same page sends
+# exactly these to Argus, which finds the owning Deployment from the pod.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: argus-alerts
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: argus
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: argus
+      rules:
+        # The kernel killed the container for using more memory than its limit,
+        # and it is still being restarted (so this is not an old kill of a
+        # container that has been fine since).
+        - alert: ArgusContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_last_terminated_reason{namespace=~"__NAMESPACES__", reason="OOMKilled"}
+            ) == 1
+            and on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              increase(kube_pod_container_status_restarts_total{namespace=~"__NAMESPACES__"}[10m])
+            ) > 0
+          for: 30s
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} was OOM-killed"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} was killed for exceeding its memory limit and has
+              restarted in the last 10 minutes.
+
+        # The container keeps exiting and Kubernetes is backing off its restarts.
+        # max_over_time: between two restarts the container is briefly not
+        # "waiting", which must not reset the alert.
+        - alert: ArgusContainerCrashLooping
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(
+                kube_pod_container_status_waiting_reason{namespace=~"__NAMESPACES__", reason="CrashLoopBackOff"}[5m]
+              )
+            ) == 1
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is crash-looping"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been in CrashLoopBackOff for more than 2 minutes.
+
+        # The image cannot be pulled, so the container never starts. Typical for
+        # a release that names an image or tag that does not exist.
+        - alert: ArgusContainerImagePullFailed
+          expr: |
+            max by (namespace, pod, container) (
+              max_over_time(
+                kube_pod_container_status_waiting_reason{
+                  namespace=~"__NAMESPACES__", reason=~"ImagePullBackOff|ErrImagePull|InvalidImageName"
+                }[2m]
+              )
+            ) == 1
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }}: image of container {{ $labels.container }} cannot be pulled"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been waiting on an image pull for more than
+              1 minute.
+
+        # Not killed yet, but using more than 90% of the memory limit.
+        - alert: ArgusContainerMemoryNearLimit
+          expr: |
+            max by (namespace, pod, container) (
+              container_memory_working_set_bytes{namespace=~"__NAMESPACES__", container!="", container!="POD"}
+            )
+            / on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_resource_limits{namespace=~"__NAMESPACES__", resource="memory"}
+            )
+            > 0.9
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is close to its memory limit"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has used more than 90% of its memory limit for
+              2 minutes ({{ $value | humanizePercentage }}).
+
+        # The container is running but not ready: the process is alive and
+        # answers nothing (a hang, a deadlock). Kubernetes does not restart
+        # it unless it has a liveness probe, so the pod stays "Running" with
+        # zero restarts and serves nobody.
+        #
+        # A container that crash-loops or cannot pull its image is waiting,
+        # not running, so this expression does not match it; an inhibit rule
+        # in the Alertmanager configuration is a second safeguard.
+        #
+        # Critical, because the app serves nothing. The severity changes how
+        # the incident is shown and never how a fix is approved.
+        #
+        - alert: ArgusContainerNotResponding
+          expr: |
+            max by (namespace, pod, container) (
+              kube_pod_container_status_running{namespace=~"__NAMESPACES__"}
+            ) == 1
+            and on (namespace, pod, container)
+            max by (namespace, pod, container) (
+              kube_pod_container_status_ready{namespace=~"__NAMESPACES__"}
+            ) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }}: container {{ $labels.container }} is running but not responding"
+            description: >-
+              Container {{ $labels.container }} of pod {{ $labels.pod }} in namespace
+              {{ $labels.namespace }} has been running without passing its readiness
+              probe for more than 2 minutes.

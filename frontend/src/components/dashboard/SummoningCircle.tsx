@@ -126,7 +126,18 @@ function Mode({ health }: { health: Health | null }) {
   );
 }
 
-function Snippet({ text }: { text: string }) {
+/** A file or configuration to copy, with its heading and what to do with it. */
+function Snippet({
+  id,
+  title,
+  intro,
+  text,
+}: {
+  id: string;
+  title: string;
+  intro: ReactNode;
+  text: string;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -143,17 +154,13 @@ function Snippet({ text }: { text: string }) {
   }
 
   return (
-    <section aria-labelledby="snippet-heading" className="flex flex-col gap-3">
+    <section aria-labelledby={id} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="snippet-heading" className="text-lg font-semibold">
-            Send the alerts to Argus
+          <h2 id={id} className="text-lg font-semibold">
+            {title}
           </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Add this to your Alertmanager configuration. Alertmanager must be able to reach the
-            address; from a local kind cluster use{" "}
-            <span className="font-mono text-foreground">http://host.docker.internal:8000</span>.
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{intro}</p>
         </div>
         <button type="button" onClick={() => void copy()} className={BUTTON_QUIET}>
           {copied ? (
@@ -162,13 +169,14 @@ function Snippet({ text }: { text: string }) {
             <Copy aria-hidden="true" className="size-4" />
           )}
           {copied ? "Copied" : "Copy"}
+          <span className="sr-only">: {title}</span>
         </button>
       </div>
       <pre className="overflow-x-auto rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed text-muted-foreground">
         {text}
       </pre>
       <p role="status" className="sr-only">
-        {copied ? "The configuration is copied." : ""}
+        {copied ? `Copied: ${title}.` : ""}
       </p>
     </section>
   );
@@ -317,7 +325,35 @@ export function SummoningCircle() {
 
       <Mode health={health} />
 
-      {data && <Snippet text={data.alertmanagerSnippet} />}
+      {data && (
+        <>
+          <Snippet
+            id="rules-heading"
+            title="1. Tell Prometheus when to call Argus"
+            intro={
+              <>
+                The alert rules for the namespaces Argus watches. Save them as{" "}
+                <span className="font-mono text-foreground">argus-alert-rules.yaml</span> and
+                run <span className="font-mono text-foreground">kubectl apply -f argus-alert-rules.yaml</span>.
+              </>
+            }
+            text={data.alertRules}
+          />
+          <Snippet
+            id="snippet-heading"
+            title="2. Send the alerts to Argus"
+            intro={
+              <>
+                Add this to your Alertmanager configuration, its route first. Alertmanager must
+                reach the address in it: inside the cluster that is Argus&apos;s Service
+                (ALERTMANAGER_BASE_URL); from a local kind cluster to this machine,{" "}
+                <span className="font-mono text-foreground">http://host.docker.internal:8000</span>.
+              </>
+            }
+            text={data.alertmanagerSnippet}
+          />
+        </>
+      )}
 
       <section aria-labelledby="test-heading" className="flex flex-col gap-3">
         <h2 id="test-heading" className="flex items-center gap-2 text-lg font-semibold">

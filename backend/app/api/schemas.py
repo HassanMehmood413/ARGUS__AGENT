@@ -294,6 +294,9 @@ class ComponentsResponse(CamelModel):
     prometheus: PrometheusCheck
     llm: LlmCheck
     notifications: NotificationsCheck
+    alert_rules: str
+    """The Prometheus alert rules that call Argus, for the watched namespaces,
+    to copy and apply (``app.alerting``)."""
     alertmanager_snippet: str
     """Alertmanager configuration to copy.  A placeholder stands where the
     webhook token goes, never the token (Property 3)."""

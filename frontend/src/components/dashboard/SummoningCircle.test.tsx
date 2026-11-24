@@ -22,6 +22,7 @@ vi.mock("../../api/client", async (importOriginal) => {
 const getComponents = vi.mocked(client.getComponents);
 
 const SNIPPET = "receivers:\n  - name: argus\n    webhook_configs:\n      - url: x\n";
+const RULES = "apiVersion: monitoring.coreos.com/v1\nkind: PrometheusRule\n";
 
 function components(overrides: Partial<Components> = {}): Components {
   return {
@@ -46,6 +47,7 @@ function components(overrides: Partial<Components> = {}): Components {
       message: "The last diagnosis came from the model.",
     },
     notifications: { slack: false, webhook: false, telegram: true, telegramApprovals: true },
+    alertRules: RULES,
     alertmanagerSnippet: SNIPPET,
     ...overrides,
   };
@@ -146,17 +148,26 @@ describe("the Summoning Circle (spec phase-5-haunted-ui R3)", () => {
     expect(mode).toHaveTextContent("only a low-risk fix, and only above 80% confidence");
   });
 
-  it("offers the Alertmanager configuration to copy", async () => {
+  it("offers the alert rules to copy first, then the Alertmanager configuration", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     await renderSetup();
 
-    const snippet = await screen.findByRole("region", { name: "Send the alerts to Argus" });
-    expect(within(snippet).getByText(/name: argus/)).toBeVisible();
-    fireEvent.click(within(snippet).getByRole("button", { name: "Copy" }));
+    const rules = await screen.findByRole("region", { name: "1. Tell Prometheus when to call Argus" });
+    const snippet = screen.getByRole("region", { name: "2. Send the alerts to Argus" });
+    // The rules come first on the page: Prometheus fires, then Alertmanager sends.
+    expect(rules.compareDocumentPosition(snippet) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(rules).getByText(/kind: PrometheusRule/)).toBeVisible();
+    expect(rules).toHaveTextContent("kubectl apply -f argus-alert-rules.yaml");
 
+    fireEvent.click(within(rules).getByRole("button", { name: /^Copy/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(RULES));
+    expect(await within(rules).findByRole("button", { name: /^Copied/ })).toBeVisible();
+
+    expect(within(snippet).getByText(/name: argus/)).toBeVisible();
+    fireEvent.click(within(snippet).getByRole("button", { name: /^Copy/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(SNIPPET));
-    expect(await within(snippet).findByRole("button", { name: "Copied" })).toBeVisible();
+    expect(await within(snippet).findByRole("button", { name: /^Copied/ })).toBeVisible();
   });
 
   it("checks again when asked, and offers Test Argus", async () => {

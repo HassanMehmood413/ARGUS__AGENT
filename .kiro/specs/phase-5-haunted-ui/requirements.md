@@ -86,6 +86,9 @@ everything is connected, so that I can fix the setup without reading logs.
    watched namespaces and their apps.
 3. It SHALL offer the Alertmanager webhook snippet with a copy button. Where a token is
    needed the snippet shows a placeholder, never the value of `WEBHOOK_TOKEN`.
+   Before it, it SHALL offer the alert rules for the watched namespaces (a
+   PrometheusRule), also with a copy button; the snippet sends exactly those alerts
+   to Argus and holds back the general ones of a container a specific one describes.
 4. The checks SHALL be cheap: no call to the model (it costs money), and the results
    are cached for a few seconds so many open pages do not load the cluster.
 

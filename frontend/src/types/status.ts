@@ -37,6 +37,8 @@ export interface Components {
     telegram: boolean;
     telegramApprovals: boolean;
   };
+  /** The Prometheus alert rules that call Argus, for its namespaces, to apply. */
+  alertRules: string;
   /** Alertmanager configuration to copy; a placeholder where the token goes. */
   alertmanagerSnippet: string;
 }

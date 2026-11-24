@@ -41,6 +41,9 @@ DEFAULT_MAX_REPLICAS = 5
 # two in step).
 _MEMORY_QUANTITY_RE = re.compile(r"(?P<number>\d+(?:\.\d+)?)(?P<unit>|k|M|G|T|Ki|Mi|Gi|Ti)")
 
+# A Kubernetes namespace name: a DNS label (RFC 1123), at most 63 characters.
+NAMESPACE_NAME = re.compile(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?")
+
 
 class Settings(BaseSettings):
     """Central configuration for Argus Agent.
@@ -281,6 +284,21 @@ class Settings(BaseSettings):
                 return json.loads(text)
             return [item.strip() for item in text.split(",") if item.strip()]
         return v
+
+    @field_validator("watched_namespaces")
+    @classmethod
+    def _namespaces_valid(cls, v: list[str]) -> list[str]:
+        """Each one a Kubernetes namespace name (lowercase letters, digits and
+        dashes, at most 63): the names go into the alert rules and the
+        Alertmanager configuration that Argus offers to copy."""
+        names = [name.strip() for name in v]
+        wrong = [name for name in names if not NAMESPACE_NAME.fullmatch(name)]
+        if wrong:
+            raise ValueError(
+                f"watched_namespaces must hold Kubernetes namespace names (lowercase "
+                f"letters, digits and '-', at most 63 characters); not valid: {wrong}"
+            )
+        return list(dict.fromkeys(names))
 
     @field_validator("auto_approve_risk_levels")
     @classmethod

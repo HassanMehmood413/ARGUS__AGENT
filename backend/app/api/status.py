@@ -27,6 +27,7 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlmodel import Session, col, select
 
+from app.alerting import ALERT_PREFIX, alert_rules, namespaces_pattern
 from app.api.apps import ClusterReads, ClusterReadsDep, problem_message
 from app.api.deps import ClientsDep, SessionDep, SettingsDep
 from app.api.schemas import (
@@ -67,20 +68,26 @@ def alertmanager_snippet(settings: Settings) -> str:
     Where the webhook token is needed it says ``<WEBHOOK_TOKEN>``: the value
     never leaves the server (Property 3).
     """
-    namespaces = "|".join(settings.watched_namespaces) or "<namespace>"
+    namespaces = namespaces_pattern(settings)
     # Where Alertmanager reaches Argus: in a cluster the Service, not the public address.
     base = settings.alertmanager_base_url or settings.public_base_url
     url = f"{without_credentials(base)}{WEBHOOK_PATH}"
     lines = [
         "route:",
         "  routes:",
-        "    # Argus gets a copy of the alerts of the namespaces it watches.",
+        "    # Argus gets a copy of its own alerts (the rules above) for the namespaces",
+        "    # it watches. Put this first: a route above it without `continue` would",
+        "    # keep the alerts from reaching it. The stack's other alerts about the same",
+        "    # pods are left out: each would open a second incident for one problem.",
         "    - receiver: argus",
         "      continue: true",
         "      matchers:",
         f'        - namespace =~ "{namespaces}"',
+        f'        - alertname =~ "{ALERT_PREFIX}.+"',
         '      group_by: ["namespace", "pod"]',
         "      group_wait: 10s",
+        "      group_interval: 1m",
+        "      repeat_interval: 1h",
         "receivers:",
         "  - name: argus",
         "    webhook_configs:",
@@ -95,6 +102,24 @@ def alertmanager_snippet(settings: Settings) -> str:
             "            type: Bearer",
             f"            credentials: {TOKEN_PLACEHOLDER}",
         ]
+    lines += [
+        "inhibit_rules:",
+        "  # One broken container, one incident: an OOM-killed container is also",
+        "  # crash-looping and was close to its limit, so only the kill is sent.",
+        "  - source_matchers:",
+        '      - alertname = "ArgusContainerOOMKilled"',
+        "    target_matchers:",
+        '      - alertname =~ "ArgusContainerCrashLooping|ArgusContainerMemoryNearLimit"',
+        '    equal: ["namespace", "pod", "container"]',
+        "  # \"Running but not responding\" is the least specific: a specific alert for",
+        "  # the same container holds it back.",
+        "  - source_matchers:",
+        "      - alertname =~ "
+        '"ArgusContainerOOMKilled|ArgusContainerCrashLooping|ArgusContainerImagePullFailed"',
+        "    target_matchers:",
+        '      - alertname = "ArgusContainerNotResponding"',
+        '    equal: ["namespace", "pod", "container"]',
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -212,6 +237,7 @@ async def check_components(
         ),
         llm=llm_check(settings, last_diagnosis_source(session), tokens_today),
         notifications=notifications_check(settings, clients),
+        alert_rules=alert_rules(settings),
         alertmanager_snippet=alertmanager_snippet(settings),
     )
 
