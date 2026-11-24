@@ -74,7 +74,8 @@ on ink.
 traffic coming, four clusters, one suddenly down, no need to wait for an engineer,
 Argus fixing", then a reference picture of clusters around a hub, then "make it a
 light panel, think creativity" and "step by step animation text: failure happens,
-traffic waiting, Argus fixed"). A light porcelain model in the page's three colours:
+traffic waiting, Argus fixed"). The panel has the orange border of the page's other
+boxes (the owner's choice). A light porcelain model in the page's three colours:
 four apps of a cluster (checkout, payments, search, cart), each a matte platform of
 four white pods, around the ingress, with soft shadows on a dotted floor and a camera
 that drifts a few degrees so the depth is felt. Customer traffic, ink dots, streams in

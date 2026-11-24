@@ -199,7 +199,7 @@ export function ClusterHero({ className }: { className?: string }) {
       />
       <div
         ref={box}
-        className="relative aspect-[4/3] w-full overflow-clip rounded-3xl border border-border bg-[radial-gradient(120%_95%_at_50%_0%,#ffffff_0%,#fafaf9_58%,#f3f2f1_100%)] shadow-[0_30px_70px_-40px_rgba(12,10,9,0.45),inset_0_1px_0_rgba(255,255,255,0.9)]"
+        className="relative aspect-[4/3] w-full overflow-clip rounded-3xl border-2 border-signal bg-[radial-gradient(120%_95%_at_50%_0%,#ffffff_0%,#fafaf9_58%,#f3f2f1_100%)] shadow-[0_30px_70px_-40px_rgba(234,88,12,0.5),inset_0_1px_0_rgba(255,255,255,0.9)]"
       >
         {/* The panel warms while payments is in trouble: the light of the failure. */}
         <div
