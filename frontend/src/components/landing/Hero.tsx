@@ -10,22 +10,37 @@ import { FAILURES, PITCH } from "./content";
 
 const PROMISES = ["Open source (MIT)", "Dry run by default", "Every fix verified"];
 
+/**
+ * The grid fades out from the top centre over an ellipse this big (fractions of the
+ * hero's width and height): its mask, and where its squares light up.
+ */
+const FADE = { width: 0.85, height: 0.7 };
+const FADE_MASK = `radial-gradient(${FADE.width * 100}% ${FADE.height * 100}% at 50% 0%, black, transparent)`;
+
+/** How clearly the grid shows at a point of the hero (0 to 1): squares light up only where they can be seen. */
+function seenThroughFade(x: number, y: number): number {
+  return 1 - Math.hypot((x - 0.5) / FADE.width, y / FADE.height);
+}
+
 /** The first screen: the pitch line, what Argus does, and a cluster it keeps serving. */
 export function Hero() {
   // A narrow screen has fewer boxes beside the words, so fewer of them light up.
   const roomy = useMediaQuery("(min-width: 1024px)");
   return (
     <section id="top" aria-labelledby="pitch" className="relative overflow-clip">
-      {/* The grid's boxes light up softly here and there (the owner's choice): a few
-          squares at a time, faint and slow, so they never compete with the words. */}
+      {/* The grid's boxes keep lighting up softly here and there (the owner's
+          choice): a few squares at a time, each at its own moment, faint enough
+          never to compete with the words. */}
       <AnimatedGridPattern
         width={48}
         height={48}
-        numSquares={roomy ? 28 : 12}
-        maxOpacity={0.12}
-        duration={4}
-        repeatDelay={1}
-        className="fill-stone-200/40 stroke-stone-200/70 text-signal [mask-image:radial-gradient(85%_70%_at_50%_0%,black,transparent)]"
+        numSquares={roomy ? 20 : 9}
+        maxOpacity={0.15}
+        duration={2.5}
+        repeatDelay={1.2}
+        weight={seenThroughFade}
+        style={{ maskImage: FADE_MASK }}
+        className="fill-stone-200/40 stroke-stone-200/70 text-signal"
       />
       <div
         aria-hidden="true"

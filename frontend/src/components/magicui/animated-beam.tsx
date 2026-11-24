@@ -3,10 +3,12 @@
  * MIT License, see LICENSE.md in this folder.
  *
  * Changed here: the light travels along the beam itself, from one end to the other,
- * with an ease-in-out (the original sweeps it across the whole container, so a short
- * beam only flashes); with reduced motion it does not travel (the path stays);
+ * with an ease-in-out unless `ease` says otherwise (the original sweeps it across the
+ * whole container, so a short beam only flashes); with reduced motion it does not
+ * travel (the path stays);
  * `active={false}` holds the light back until the page says go, so a diagram can
- * start when it is seen; "use client" is removed.
+ * start when it is seen; `lightWidth` lets the light be wider than its path, so it
+ * reads at a glance; "use client" is removed.
  */
 import { useEffect, useId, useState, type FC, type RefObject } from "react";
 import { motion } from "motion/react";
@@ -23,6 +25,10 @@ export interface AnimatedBeamProps {
   reverse?: boolean;
   pathColor?: string;
   pathWidth?: number;
+  /** The travelling light's width; the path's width when not given. */
+  lightWidth?: number;
+  /** How the light moves along the beam: "linear" is an even flow. */
+  ease?: "linear" | "easeIn" | "easeOut" | "easeInOut";
   pathOpacity?: number;
   gradientStartColor?: string;
   gradientStopColor?: string;
@@ -49,6 +55,8 @@ export const AnimatedBeam: FC<AnimatedBeamProps> = ({
   delay = 0,
   pathColor = "gray",
   pathWidth = 2,
+  lightWidth,
+  ease = "easeInOut",
   pathOpacity = 0.2,
   gradientStartColor = "#ffaa40",
   gradientStopColor = "#9c40ff",
@@ -146,7 +154,7 @@ export const AnimatedBeam: FC<AnimatedBeamProps> = ({
         <>
           <path
             d={pathD}
-            strokeWidth={pathWidth}
+            strokeWidth={lightWidth ?? pathWidth}
             stroke={`url(#${id})`}
             strokeOpacity="1"
             strokeLinecap="round"
@@ -171,7 +179,7 @@ export const AnimatedBeam: FC<AnimatedBeamProps> = ({
               transition={{
                 delay,
                 duration,
-                ease: "easeInOut",
+                ease,
                 repeat,
                 repeatDelay,
               }}

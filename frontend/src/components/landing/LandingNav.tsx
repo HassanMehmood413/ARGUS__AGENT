@@ -27,7 +27,7 @@ export function LandingNav() {
         <ul className="hidden items-center gap-7 text-sm whitespace-nowrap text-muted-foreground lg:flex">
           {SECTIONS.map((section) => (
             <li key={section.href}>
-              <a href={section.href} className="transition-colors duration-200 hover:text-foreground">
+              <a href={section.href} className="transition-colors duration-200 hover:text-signal-ink">
                 {section.label}
               </a>
             </li>

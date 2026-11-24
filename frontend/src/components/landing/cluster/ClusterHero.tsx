@@ -76,7 +76,7 @@ function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
   return (
     <div
       className={cn(
-        "w-[15.5rem] rounded-2xl border bg-white/90 p-3.5 backdrop-blur-sm transition-[border-color,box-shadow] duration-500",
+        "w-[15.5rem] rounded-2xl border bg-white/95 p-3.5 transition-[border-color,box-shadow] duration-500",
         hot
           ? "border-orange-200 shadow-[0_14px_34px_-16px_rgba(234,88,12,0.55)]"
           : "border-border shadow-[0_14px_34px_-20px_rgba(12,10,9,0.35)]",
@@ -263,7 +263,7 @@ export function ClusterHero({ className }: { className?: string }) {
           </div>
 
           <div className="absolute top-[47%] left-3 -translate-y-1/2">
-            <div className="flex items-center gap-2.5 rounded-xl border border-border bg-white/90 px-3 py-2 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)] backdrop-blur-sm">
+            <div className="flex items-center gap-2.5 rounded-xl border border-border bg-white/95 px-3 py-2 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)]">
               <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
                 <Waves className="size-4" />
               </span>
@@ -278,7 +278,7 @@ export function ClusterHero({ className }: { className?: string }) {
             </div>
           </div>
 
-          <div className="absolute right-3 bottom-3 w-48 rounded-xl border border-border bg-white/90 p-3 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)] backdrop-blur-sm">
+          <div className="absolute right-3 bottom-3 w-48 rounded-xl border border-border bg-white/95 p-3 shadow-[0_12px_30px_-20px_rgba(12,10,9,0.35)]">
             <p className="text-[11.5px] font-semibold text-foreground">{CLUSTER_CARDS.status}</p>
             <ul className="mt-2 space-y-1.5">
               {CLUSTER_APPS.map((app) => {

@@ -14,7 +14,7 @@ One long page that tells one story, in the order a visitor asks the questions
 | 5 | How it works | How does it work? | AnimatedBeam, GridPattern |
 | 6 | In your pocket | What does it feel like? (Telegram) | MagicCard |
 | 7 | One incident | What exactly happens? (the log) | Terminal, AnimatedSpan, TypingAnimation |
-| 8 | Safety | Why can I let it touch my cluster? | none |
+| 8 | Safety | Why can I let it touch my cluster? | none; six rules in a grid whose lines are signal orange, like the tiles of "How it works" (the owner's choice) |
 | 9 | Built with | What is it made of? | Marquee |
 | 10 | Call to action | What now? | ShimmerButton (link), GridPattern |
 | 11 | Footer | Who, licence, source | none |
@@ -37,9 +37,18 @@ Argus, and Argus talks to the model, to you and to Kubernetes, stacked evenly on
 right. Each party is a tile with its words beside it, facing away from Argus, so no
 beam crosses a word, and with the pipeline steps it takes part in (01 Detect, 02
 Investigate, 03 Approve, 04 Fix · 05 Verify). Up to a tablet only the titles show,
-under the tiles. When the diagram is seen, an orange light runs along each beam in the
-order of the story: the alert, the diagnosis, the question to you and your answer, the
-fix and its check. It tells the story four times and rests.
+under the tiles. While the diagram is on screen, an orange light keeps running along
+every beam in its direction (the owner asked for all of them at once, continuously):
+in from Alertmanager, out to the model, out to you and back, out to Kubernetes and
+back. Each beam starts a beat after the one before it, so the diagram still reads in
+the order of the story, and an answer runs back half a cycle after its question. The
+light moves at an even speed (it crosses a beam in 0.9 s) and is a little wider than
+its line, so the flow reads at a glance. Every tile of the diagram, Argus's too, has
+the orange border of a lit step, standing still (the owner chose it over a light
+running round Argus's tile). Under the diagram the five steps stand in order with an
+arrow between each two (pointing down where they stack, below lg), and light up one
+after another, 0.9 s each: the card's orange outline fades in, the card lifts, and
+the arrow after it turns orange.
 
 **Visual system.** Light, with three colours and no more (R4.6). The first version was
 dark with several accents; the owner found it looked generated and asked for "a proper
@@ -49,7 +58,7 @@ theme with two to three colours, white must be there", like a startup's site. So
 |---|---|---|
 | White | `background`, `card` (`paper` #fafaf9 for alternate sections) | the page |
 | Ink #0c0a09, with its warm greys | `foreground`, `muted-foreground` #57534e, `faint` #78716c, `border` #e7e5e4, `muted` #f5f5f4 | text, lines, buttons; the terminal, the call to action and the footer are ink sections |
-| Signal orange #ea580c | `signal`, `signal-ink` #c2410c (small text), `signal-soft` #fff7ed | one accent: what matters, what Argus asks, the beams |
+| Signal orange #ea580c | `signal`, `signal-ink` #c2410c (small text), `signal-soft` #fff7ed | one accent: what matters, what Argus asks, the beams, the borders of the diagram's tiles and the Safety grid, and every hover (the owner's choice: never black): `signal` on large text, `signal-ink` on small |
 
 No gradient runs from one hue to another; the only gradients are soft glows of the
 orange and fades to white. Geist for text, Geist Mono for code, and Instrument Serif
@@ -103,13 +112,18 @@ Telegram section. Each card carries the plain label of the state language (steer
 `design.md`): Fixed, Needs your approval, Applying fix, Needs a human.
 
 **Motion.** Each section moves at most one or two things, and only to say something:
-the cluster's story, the two ways race, the light runs along the beams in the order of
-the story, the log types itself, the "Built with" row drifts. Behind the hero, a few
-squares of the grid light up softly and fade (the owner asked for it; steering
-`design.md` records it as the one looping animation allowed near body text). The owner asked for the
-motion to keep going, so the cluster and the race loop while they are on the screen;
-the beams tell their story four times; no light runs round a card. With reduced
-motion, everything is shown in its final state at once.
+the cluster's story, the two ways race, the light runs along the beams, the log types
+itself, the "Built with" row drifts. Behind the hero, squares of the grid keep
+lighting up softly and fading, each at its own moment, so the background is always
+gently moving. The owner asked for the motion to keep going, so the cluster, the
+race, the grid, the beams and the steps keep moving while they are on the screen
+(steering `design.md` records the grid, the beams and the steps as the looping
+animations allowed near body text); no light runs round a card. Each of them
+animates only opacity or movement, which the browser does on the GPU without
+repainting: the grid's squares are HTML boxes with one keyframed fade each, and the
+hero's cards over the 3D scene have no backdrop blur (it would blur the moving scene
+again on every frame). With reduced motion, everything is shown in its final state at
+once.
 
 **One fix that mattered.** The marquee and the shimmer on the buttons never moved in
 the first versions: their animation tokens read variables the component sets on the
@@ -151,10 +165,10 @@ frontend/src/
 | `shimmer-button.tsx` | adds `ShimmerLink` (same look, a real link) for navigation |
 | `number-ticker.tsx` | shows the final value at once with reduced motion |
 | `terminal.tsx` | all lines at once with reduced motion; grey window dots (three colours) |
-| `animated-beam.tsx` | the light runs along the beam itself with an ease-in-out (the original sweeps it across the whole container, so a short beam only flashes); `active` starts it when the page says so; no moving light with reduced motion |
+| `animated-beam.tsx` | the light runs along the beam itself, with an ease-in-out unless `ease` says otherwise (the original sweeps it across the whole container, so a short beam only flashes); `lightWidth` makes the light wider than its line; `active` starts it when the page says so; no moving light with reduced motion |
 | `marquee.tsx` | the repeated copies are hidden from screen readers |
 | `grid-pattern.tsx` | imports the SVG props type (the original uses the React namespace without importing it) |
-| `animated-grid-pattern.tsx` | no squares with reduced motion (the grid stays, still) and none while it is off screen; the hero asks for 28 squares on a wide screen, 12 on a narrow one |
+| `animated-grid-pattern.tsx` | the squares are HTML boxes with one keyframed opacity fade each, which the browser runs on the GPU (the original animates SVG rects with a repeat delay, in script, repainting the whole pattern every frame: about 80 ms of main-thread work a second, measured); each square starts at a random point of its cycle and pauses a random moment between cycles, so the grid never pulses (the original lights all squares within a few seconds, so they come and go together, with empty moments between); `weight` keeps squares where the hero's fade lets them be seen; no squares with reduced motion (the grid stays, still), none while it is off screen or its tab is in the background, and new random moments when it comes back. The hero asks for 20 squares on a wide screen, 9 on a narrow one |
 | `text-animate.tsx` | still text with reduced motion |
 | `animated-shiny-text.tsx`, `magic-card.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
 
@@ -218,6 +232,8 @@ both, so the rest of the page never notices.
 |---|---|
 | `src/pages/LandingPage.test.tsx` | the pitch line as the only `h1`, the failures, the cluster's story and its still picture, the problem and no replay button, the diagram's parties and steps, the Telegram section, the links to `/dashboard`, the terminal lines, no em dashes, reduced motion (Property 1), the numbers (Property 2), heading order |
 | `src/components/landing/cluster/story.test.ts` | the captions follow the scene's timing, across the loop; every beat and caption stays up long enough to read |
+| `src/components/landing/HowItWorks.test.tsx` | an arrow between each two steps; the steps light up in turn, round and round; every tile has the orange border; nothing moves with reduced motion |
+| `src/components/magicui/animated-grid-pattern.test.tsx` | squares sit on cells, only where `weight` lets them, none off screen, in a background tab or with reduced motion |
 | `src/Root.test.tsx` | `/` is the landing page without a call to the backend, `/dashboard` the dashboard, `/incidents/:id` unchanged |
 | `src/App.test.tsx` | the dashboard, now rendered at `/dashboard`, behaves as before |
 

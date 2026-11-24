@@ -1,13 +1,38 @@
-import { useRef, type RefObject } from "react";
-import { BellRing, Boxes, Brain, Send, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { ArrowDown, ArrowRight, BellRing, Boxes, Brain, Send, type LucideIcon } from "lucide-react";
 import { useInView } from "motion/react";
 
 import { AnimatedBeam } from "@/components/magicui/animated-beam";
 import { GridPattern } from "@/components/magicui/grid-pattern";
 import { OwlMark } from "@/components/OwlMark";
+import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { PARTIES, PIPELINE, type Party } from "./content";
+
+/**
+ * The beams' light, in seconds: it crosses a beam in `travel`, rests, and crosses it
+ * again, for as long as the diagram is on screen. Each beam starts a `beat` after the
+ * one before it; an answer runs back `half` a cycle after its question went out.
+ */
+const BEAM = { travel: 0.9, rest: 0.35, beat: 0.15, half: 0.625 };
+
+/** Milliseconds each of the five steps stays lit, one after another, round and round. */
+export const STEP_MS = 900;
+
+/**
+ * Which step is lit: one after another while the steps are on screen, none with
+ * reduced motion (then all of them simply stand there, with their arrows).
+ */
+function useLitStep(running: boolean, count: number): number | null {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setStep((current) => (current + 1) % count), STEP_MS);
+    return () => clearInterval(timer);
+  }, [running, count]);
+  return running ? step : null;
+}
 
 /** "01 Detect", or "04 Fix · 05 Verify": the steps a party takes part in. */
 function stepsOf(party: Party): string {
@@ -34,7 +59,8 @@ function PartyNode({
     <div className={cn("relative z-10 flex items-center lg:gap-4", side === "left" && "lg:flex-row-reverse")}>
       <div
         ref={nodeRef}
-        className="grid size-12 shrink-0 place-items-center rounded-2xl border border-border bg-white text-foreground shadow-[0_1px_2px_rgba(12,10,9,0.05),0_10px_24px_-14px_rgba(12,10,9,0.3)] ring-4 ring-paper sm:size-14"
+        data-tile=""
+        className="grid size-12 shrink-0 place-items-center rounded-2xl border-2 border-signal bg-white text-foreground shadow-[0_14px_30px_-18px_rgba(234,88,12,0.6)] ring-4 ring-paper sm:size-14"
       >
         <Icon aria-hidden="true" className="size-5 sm:size-6" />
       </div>
@@ -65,21 +91,29 @@ export function HowItWorks() {
   const model = useRef<HTMLDivElement>(null);
   const you = useRef<HTMLDivElement>(null);
   const cluster = useRef<HTMLDivElement>(null);
-  // The light tells the story four times once the diagram is seen, then rests: each
-  // beam lights for 1.25 s in turn, and the round starts again every 5 s.
-  const seen = useInView(container, { once: true, amount: 0.5 });
+  // A light keeps running along every beam, in its direction, while the diagram is
+  // on screen (the owner's choice): in from Alertmanager, out to the model, out to
+  // you and back, out to Kubernetes and back. Each beam starts a beat after the one
+  // before it, so the diagram still reads in the order of the story.
+  const onScreen = useInView(container, { amount: 0.3 });
+  const reduced = useReducedMotion();
+  const steps = useRef<HTMLOListElement>(null);
+  const stepsOnScreen = useInView(steps, { amount: 0.4 });
+  const litStep = useLitStep(stepsOnScreen && !reduced, PIPELINE.length);
 
   const beam = {
     containerRef: container,
     pathColor: "#d6d3d1",
     pathOpacity: 1,
     pathWidth: 2,
+    lightWidth: 3,
+    ease: "linear" as const,
     gradientStartColor: "#ea580c",
     gradientStopColor: "#fdba74",
-    duration: 1.25,
-    repeatDelay: 3.75,
-    repeat: 3,
-    active: seen,
+    duration: BEAM.travel,
+    repeatDelay: BEAM.rest,
+    repeat: Infinity,
+    active: onScreen,
   };
 
   return (
@@ -117,7 +151,8 @@ export function HowItWorks() {
             <div className="relative z-10">
               <div
                 ref={argus}
-                className="grid size-16 place-items-center rounded-2xl bg-foreground shadow-[0_18px_40px_-18px_rgba(12,10,9,0.7)] ring-8 ring-paper sm:size-20 lg:size-24 lg:rounded-3xl"
+                data-tile=""
+                className="grid size-16 place-items-center rounded-2xl border-2 border-signal bg-foreground shadow-[0_18px_40px_-18px_rgba(234,88,12,0.55)] ring-8 ring-paper sm:size-20 lg:size-24 lg:rounded-3xl"
               >
                 <OwlMark eyes="#fb923c" strokeWidth={1.5} className="size-9 text-white sm:size-11 lg:size-12" />
               </div>
@@ -133,26 +168,66 @@ export function HowItWorks() {
             </div>
           </div>
 
-          {/* The story, in order: the alert, the diagnosis, the question and its answer, the fix and its check. */}
+          {/* The story, in order: the alert, the diagnosis, the question and its answer,
+              the fix and its check. An answer starts half a cycle after its question. */}
           <AnimatedBeam {...beam} fromRef={alerts} toRef={argus} />
-          <AnimatedBeam {...beam} fromRef={argus} toRef={model} delay={0.75} />
-          <AnimatedBeam {...beam} fromRef={argus} toRef={you} delay={1.5} />
-          <AnimatedBeam {...beam} fromRef={argus} toRef={you} reverse delay={2.25} />
-          <AnimatedBeam {...beam} fromRef={argus} toRef={cluster} delay={3} />
-          <AnimatedBeam {...beam} fromRef={argus} toRef={cluster} reverse delay={3.75} />
+          <AnimatedBeam {...beam} fromRef={argus} toRef={model} delay={BEAM.beat} />
+          <AnimatedBeam {...beam} fromRef={argus} toRef={you} delay={BEAM.beat * 2} />
+          <AnimatedBeam {...beam} fromRef={argus} toRef={you} reverse delay={BEAM.beat * 2 + BEAM.half} />
+          <AnimatedBeam {...beam} fromRef={argus} toRef={cluster} delay={BEAM.beat * 3} />
+          <AnimatedBeam {...beam} fromRef={argus} toRef={cluster} reverse delay={BEAM.beat * 3 + BEAM.half} />
         </div>
 
-        <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {PIPELINE.map((step, index) => (
-            <li
-              key={step.name}
-              className="rounded-2xl border border-border bg-card p-5 transition-colors duration-200 hover:border-stone-300"
-            >
-              <span className="font-mono text-xs text-signal-ink">0{index + 1}</span>
-              <h3 className="mt-2 font-semibold text-foreground">{step.name}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
-            </li>
-          ))}
+        {/* The five steps in order, an arrow between each two (the owner's choice).
+            While they are on screen they light up one after another, round and round:
+            the card's orange outline fades in, the card lifts, and the arrow after it
+            points on. Only opacity and movement change, which the browser does on the
+            GPU. */}
+        <ol ref={steps} className="mt-14 grid gap-8 lg:grid-cols-5">
+          {PIPELINE.map((step, index) => {
+            const lit = litStep === index;
+            return (
+              <li key={step.name} data-lit={lit ? "" : undefined} className="relative">
+                <div
+                  className={cn(
+                    "relative h-full rounded-2xl border border-border bg-card p-5 transition-[transform,border-color] duration-300 ease-out hover:border-stone-300",
+                    lit && "-translate-y-1",
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute -inset-px rounded-2xl border-2 border-signal shadow-[0_14px_30px_-18px_rgba(234,88,12,0.6)] transition-opacity duration-300",
+                      lit ? "opacity-100" : "opacity-0",
+                    )}
+                  />
+                  <span className="font-mono text-xs text-signal-ink">0{index + 1}</span>
+                  <h3 className="mt-2 font-semibold text-foreground">{step.name}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{step.text}</p>
+                </div>
+                {index < PIPELINE.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    data-arrow=""
+                    className="absolute top-full left-1/2 grid size-8 -translate-x-1/2 place-items-center lg:top-1/2 lg:left-full lg:-translate-x-0 lg:-translate-y-1/2"
+                  >
+                    <ArrowDown
+                      className={cn(
+                        "size-4 transition-[color,transform] duration-300 lg:hidden",
+                        lit ? "translate-y-0.5 text-signal" : "text-stone-300",
+                      )}
+                    />
+                    <ArrowRight
+                      className={cn(
+                        "hidden size-4 transition-[color,transform] duration-300 lg:block",
+                        lit ? "translate-x-0.5 text-signal" : "text-stone-300",
+                      )}
+                    />
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ol>
       </div>
     </section>

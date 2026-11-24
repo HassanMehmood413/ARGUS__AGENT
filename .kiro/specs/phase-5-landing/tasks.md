@@ -50,7 +50,8 @@ lockfile is written on Linux (`make frontend-lock`) whenever a dependency change
   - "How it works" redrawn at the owner's request: one left-to-right diagram, the
     parties stacked evenly, words beside the tiles and never under a beam, each with
     its pipeline steps; the light runs along each beam in the order of the story,
-    from when the diagram is seen, four times.
+    from when the diagram is seen, four times. (Later, at the owner's request, a
+    light runs along every beam continuously while the diagram is on screen.)
   - Checked in Chrome at 1440, 768 and 375 px, with and without reduced motion; the
     route test no longer races the lazy chunk's first load.
 

@@ -27,7 +27,9 @@ export function Safety() {
           than 1,700 tests, and proven on a real cluster.
         </p>
 
-        <ul className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-border bg-border shadow-[0_1px_2px_rgba(12,10,9,0.04)] sm:grid-cols-2 lg:grid-cols-3">
+        {/* The lines between the rules are the list's own colour showing through the
+            gaps: signal orange, like the tiles of "How it works" (the owner's choice). */}
+        <ul className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-signal bg-signal shadow-[0_18px_40px_-28px_rgba(234,88,12,0.45)] sm:grid-cols-2 lg:grid-cols-3">
           {SAFETY.map((rule, index) => {
             const Icon = ICONS[index] ?? ShieldCheck;
             const first = index === 0;

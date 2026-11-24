@@ -15,7 +15,7 @@ export function BuiltWith() {
             {BUILT_WITH.map((name) => (
               <li
                 key={name}
-                className="text-lg font-semibold tracking-[-0.02em] whitespace-nowrap text-faint transition-colors duration-200 hover:text-foreground"
+                className="text-lg font-semibold tracking-[-0.02em] whitespace-nowrap text-faint transition-colors duration-200 hover:text-signal"
               >
                 {name}
               </li>

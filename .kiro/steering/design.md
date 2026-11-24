@@ -39,9 +39,13 @@ running but its readiness check fails (frozen-specter).
 
 ## Motion
 - UI feedback 150-300 ms; storytelling 600-1200 ms; ease-out.
-- No endlessly looping animation next to body text. One exception, the owner's
-  choice: behind the landing hero, a few squares of the grid fade in and out, faint
-  (at most 12% signal orange) and slow (4 s each way), and none with reduced motion.
+- No endlessly looping animation next to body text. Exceptions, the owner's choice:
+  behind the landing hero, squares of the grid keep fading in and out, each at its
+  own moment, faint (at most 15% signal orange, 2.5 s each way); in "How it works" a
+  light keeps running along every beam, in its direction, and the five steps under
+  the diagram light up one after another. None of them moves with reduced motion or
+  while it is off screen, and each animates only opacity or movement (the GPU's
+  work, never a repaint per frame).
 - Story text has to be readable: a caption or status line stays up for at least
   2.5 seconds.
 - Respect prefers-reduced-motion: replace animation with static states.
