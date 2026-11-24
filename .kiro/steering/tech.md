@@ -15,6 +15,12 @@
 
 - Local cluster: kind. Monitoring: kube-prometheus-stack via Helm.
 
+- Deployment: one container image (`Dockerfile`). The backend serves the API and the
+  built dashboard (`STATIC_DIR`) on port 8000, as a non-root user (uid 10001), with
+  SQLite on the volume `/data`. The image holds no settings and no secrets: they come
+  from the environment when it starts, and `.dockerignore` lets only the listed
+  source files into the build.
+
 - Tests: pytest, Hypothesis (property-based tests). Async tests use `@pytest.mark.anyio`.
 
 # Safety rules (never break these)

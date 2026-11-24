@@ -19,7 +19,8 @@ HELM         := helm --kube-context $(KUBE_CONTEXT)
         frontend-lock-check secret-scan db-reset \
         cluster-up cluster-down monitoring-up prometheus-forward \
         victims-up victims-status victims-down rbac-check chaos-rbac telegram-check \
-        backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
+        backend-dev backend-dev-cluster frontend-dev backend-install frontend-install \
+        image image-up
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
 
@@ -28,8 +29,9 @@ dev: backend-install frontend-install
 	@echo Starting backend and frontend dev servers...
 	@$(MAKE) --no-print-directory -j2 backend-dev frontend-dev
 
+# logging.json shows Argus's own log lines (INFO and up), as the image does.
 backend-dev:
-	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000
+	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000 --log-config logging.json
 
 frontend-dev:
 	cd $(FRONTEND_DIR) && npm run dev
@@ -53,7 +55,7 @@ backend-dev-cluster: export KUBERNETES_CONTEXT := $(KUBE_CONTEXT)
 backend-dev-cluster: export WATCHED_NAMESPACES := crypt
 backend-dev-cluster: export PROMETHEUS_URL := http://localhost:9090
 backend-dev-cluster:
-	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000
+	cd $(BACKEND_DIR) && uv run uvicorn app.main:app --reload --port 8000 --log-config logging.json
 
 prometheus-forward:
 	$(KUBECTL) --namespace monitoring port-forward service/kube-prometheus-stack-prometheus 9090:9090
@@ -130,6 +132,20 @@ GITLEAKS_IMAGE := zricethezav/gitleaks:v8.30.1
 
 secret-scan:
 	docker run --rm -v "$(CURDIR):/repo" $(GITLEAKS_IMAGE) git /repo --no-banner --redact --verbose
+
+# ── Container image (needs Docker) ────────────────────────────────────────────
+
+# One image: the backend serves the API and the built dashboard on port 8000,
+# as a non-root user, with its database on the volume /data (Dockerfile).
+IMAGE := argus-agent:local
+
+image:
+	docker build -t $(IMAGE) .
+
+# Builds the image and runs it here (docker-compose.yml): http://localhost:8000.
+# It reads backend/.env when there is one; without it, the built-in demo data.
+image-up:
+	docker compose up --build
 
 # ── Database ──────────────────────────────────────────────────────────────────
 

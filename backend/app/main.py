@@ -32,6 +32,7 @@ from app.db.session import init_db
 from app.demo.chaos import build_chaos
 from app.integrations.clients import build_clients
 from app.integrations.llm import validate_llm_settings
+from app.web import serve_dashboard
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(incidents_router)
     app.include_router(webhooks_router)
     app.include_router(stream_router)
+
+    # The built dashboard, where there is one (the container image): one address
+    # serves the pages and the API.  Last, because the page answers whatever
+    # nothing above did.
+    if resolved.static_dir:
+        serve_dashboard(app, resolved.static_dir)
 
     return app
 

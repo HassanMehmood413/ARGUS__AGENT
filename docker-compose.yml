@@ -1,0 +1,35 @@
+# Argus Agent on one machine: http://localhost:8000 serves the dashboard and
+# the API.
+#
+#   docker compose up --build
+#
+# Without backend/.env it runs on the built-in demo data, read-only (DRY_RUN
+# is true unless you set it otherwise). Settings: backend/.env.example. To
+# watch a real cluster, install Argus inside it instead (deploy/), or mount a
+# kubeconfig whose API server this container can reach (below).
+
+services:
+  argus:
+    build: .
+    image: argus-agent:local
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: backend/.env
+        required: false
+    # backend/.env cannot move these two: they are paths inside the image. Set
+    # PUBLIC_BASE_URL there to the address people open (http://localhost:8000
+    # here), so the links in Telegram and Slack messages lead to it.
+    environment:
+      DATABASE_URL: sqlite:////data/argus.db
+      STATIC_DIR: /app/static
+    volumes:
+      - argus-data:/data
+      # A cluster outside this machine (not kind: its address is 127.0.0.1):
+      # - ~/.kube/config:/kube/config:ro
+    # environment for that cluster: KUBECONFIG=/kube/config KUBERNETES_MODE=real
+    # KUBERNETES_CONTEXT=<context> WATCHED_NAMESPACES=<namespaces>
+    restart: unless-stopped
+
+volumes:
+  argus-data:

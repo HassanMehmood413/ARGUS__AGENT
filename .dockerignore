@@ -1,0 +1,26 @@
+# The image is built from a short list of files, and nothing else reaches the
+# build: no .env, no database, no kubeconfig, no tests, no Git history.
+*
+
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
+!frontend/public/
+!frontend/src/
+
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/logging.json
+!backend/app/
+
+# Never, even inside the folders above.
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/__pycache__
+**/*.test.ts
+**/*.test.tsx
+frontend/src/test/

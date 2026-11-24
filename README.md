@@ -41,8 +41,9 @@ cd Argus-Agent
 make dev
 ```
 
-Then open the dashboard at **http://localhost:5173/dashboard** and click
-**Summon test incident**.
+Then open **http://localhost:5173/setup** (the Summoning Circle) and, under **Test
+Argus**, click **Summon test incident**; the graveyard at `/dashboard` shows Argus at
+work.
 
 `make dev` starts:
 - FastAPI backend on **http://localhost:8000** (hot-reload via uvicorn)
@@ -51,6 +52,28 @@ Then open the dashboard at **http://localhost:5173/dashboard** and click
 
 Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default: no
 API key or cluster needed to see the dashboard in action.
+
+---
+
+## Run it with Docker
+
+One image serves the dashboard and the API on one port. Only Docker is needed:
+
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:8000**. Without `backend/.env` it runs on the built-in
+demo data with `DRY_RUN=true`; with one, it uses your settings (see
+[Environment variables](#environment-variables); set `PUBLIC_BASE_URL` to
+`http://localhost:8000` there, so the links in messages lead to it). The database is
+kept on the volume `argus-data`. The image runs as a non-root user (uid 10001) and
+holds no settings and no secrets: they come from the environment when it starts.
+
+`make image` builds the image alone (`argus-agent:local`). To watch a real cluster,
+the container needs a kubeconfig whose API server it can reach (see the comments in
+`docker-compose.yml`); a kind cluster's address, `127.0.0.1`, is not reachable from
+inside a container.
 
 ---
 
@@ -223,6 +246,8 @@ reader at a time.
 | `make frontend-lock-check` | Check on Linux (in Docker) that the frontend lockfile installs, as CI does |
 | `make secret-scan` | Scan every commit for secrets with gitleaks (in Docker), as CI does |
 | `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
+| `make image` | Build the container image `argus-agent:local` (see [Run it with Docker](#run-it-with-docker)) |
+| `make image-up` | Build the image and run it with `docker compose`: the dashboard and the API on `http://localhost:8000` |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm, the Argus alert rules and the Alertmanager routing (safe to run again) |
@@ -260,12 +285,14 @@ reader at a time.
 | `NOTIFY_SLACK_WEBHOOK_URL` | empty | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
 | `NOTIFY_WEBHOOK_URL` | empty | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
+| `ALERTMANAGER_BASE_URL` | empty | Where Alertmanager reaches Argus, for the configuration the Summoning Circle offers to copy. Empty means `PUBLIC_BASE_URL`. Inside a cluster it is the Service address, for example `http://argus.argus.svc.cluster.local:8000` |
 | `TELEGRAM_BOT_TOKEN` | empty | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](#telegram)). A secret |
 | `TELEGRAM_CHAT_ID` | empty | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
 | `TELEGRAM_APPROVER_IDS` | empty | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
 | `DATABASE_URL` | `sqlite:///argus.db` | SQLite database path |
 | `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
+| `STATIC_DIR` | empty | Folder of the built dashboard (`frontend/dist`). Empty: the backend serves only the API and Vite serves the pages (`make dev`). The container image sets it, so one port serves the pages and the API |
 | `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
 | `AUTO_APPROVE_RISK_LEVELS` | `low` | Risk levels eligible for auto-approval. Only `low` or empty (approve everything by hand) is accepted; the backend refuses to start if `medium` or `high` is listed |
 | `MAX_MEMORY_LIMIT` | `1Gi` | Highest memory limit a fix may set (a Kubernetes quantity). One fix also never more than doubles the current limit, and without a known current limit there is no memory fix |

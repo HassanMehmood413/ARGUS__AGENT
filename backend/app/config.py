@@ -11,7 +11,7 @@ import re
 from typing import Annotated, Self
 from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 VALID_RISK_LEVELS: frozenset[str] = frozenset({"low", "medium", "high"})
@@ -222,6 +222,11 @@ class Settings(BaseSettings):
     """Where people open the dashboard; a notification links to
     PUBLIC_BASE_URL/incidents/<id>."""
 
+    alertmanager_base_url: str = ""
+    """Where Alertmanager reaches Argus, for the configuration the Summoning
+    Circle offers to copy.  Empty: PUBLIC_BASE_URL.  Inside a cluster it is the
+    Service address, for example http://argus.argus.svc.cluster.local:8000."""
+
     telegram_bot_token: SecretStr = SecretStr("")
     """The token @BotFather gives a bot.  Empty: no Telegram.  A secret: it is
     part of every Bot API address."""
@@ -252,6 +257,11 @@ class Settings(BaseSettings):
     ]
     """Browser origins allowed to call the API.  A wildcard is not accepted:
     this API can approve changes to a cluster."""
+
+    static_dir: str = ""
+    """Folder of the built dashboard (the output of ``npm run build``).  Empty:
+    the backend serves only the API, and in development Vite serves the pages.
+    The container image sets it, so one port serves the pages and the API."""
 
     # ── Validators ────────────────────────────────────────────────────────────
 
@@ -396,16 +406,18 @@ class Settings(BaseSettings):
             )
         return v
 
-    @field_validator("public_base_url")
+    @field_validator("public_base_url", "alertmanager_base_url")
     @classmethod
-    def _public_base_url_valid(cls, v: str) -> str:
+    def _base_url_valid(cls, v: str, info: ValidationInfo) -> str:
         url = v.strip().rstrip("/")
+        if not url and info.field_name == "alertmanager_base_url":
+            return ""  # the public address is used
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
-            raise ValueError(f"public_base_url must start with http:// or https://, got '{v}'")
+            raise ValueError(f"{info.field_name} must start with http:// or https://, got '{v}'")
         if parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError(
-                "public_base_url must be a plain address: no user, password, query or fragment"
+                f"{info.field_name} must be a plain address: no user, password, query or fragment"
             )
         return url
 

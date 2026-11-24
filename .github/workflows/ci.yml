@@ -1,8 +1,8 @@
 name: CI
 
 # The same gates a developer runs locally (`make backend-check`,
-# `make frontend-check`, `make secret-scan`), on every push to main and every
-# pull request.
+# `make frontend-check`, `make secret-scan`, `make image`), on every push to
+# main and every pull request.
 
 on:
   push:
@@ -64,6 +64,36 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  image:
+    name: Container image (build, start, serve)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # The image as a user builds it (Dockerfile, .dockerignore).
+      - name: Build
+        run: docker build --tag argus-agent:ci .
+
+      # It must start, run as its own user, and serve the dashboard and the API
+      # from one port.
+      - name: Start and check
+        run: |
+          test "$(docker inspect --format '{{.Config.User}}' argus-agent:ci)" = "10001:10001"
+          docker run --detach --name argus --publish 8000:8000 argus-agent:ci
+          for attempt in $(seq 1 30); do
+            curl --fail --silent --output /dev/null http://localhost:8000/healthz && break
+            sleep 1
+          done
+          curl --fail --silent http://localhost:8000/healthz
+          curl --fail --silent http://localhost:8000/dashboard | grep --quiet '<div id="root"></div>'
+          curl --fail --silent http://localhost:8000/api/v1/health | grep --quiet '"dryRun":true'
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://localhost:8000/api/v1/nope)" = "404"
+
+      - name: Logs of the container
+        if: always()
+        run: docker logs argus || true
 
   secrets:
     name: Secret scan (gitleaks, every commit)

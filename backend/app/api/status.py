@@ -68,7 +68,9 @@ def alertmanager_snippet(settings: Settings) -> str:
     never leaves the server (Property 3).
     """
     namespaces = "|".join(settings.watched_namespaces) or "<namespace>"
-    url = f"{without_credentials(settings.public_base_url)}{WEBHOOK_PATH}"
+    # Where Alertmanager reaches Argus: in a cluster the Service, not the public address.
+    base = settings.alertmanager_base_url or settings.public_base_url
+    url = f"{without_credentials(base)}{WEBHOOK_PATH}"
     lines = [
         "route:",
         "  routes:",
