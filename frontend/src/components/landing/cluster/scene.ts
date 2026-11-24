@@ -98,6 +98,9 @@ const CAMERA_TARGET = new Vector3(0.75, 0, 0.55);
 const CAMERA_FROM = new Vector3(0, 10.9, 13.3);
 /** The camera's slow drift round the scene: a few degrees each way. */
 const DRIFT = { radians: 0.07, speed: 0.22 };
+/** Argus faces the camera; told of a failure, it turns its head a little towards payments. */
+const OWL_FACING = Math.atan2(CAMERA_FROM.x, CAMERA_FROM.z);
+const OWL_LOOK = -0.45;
 
 const STREAM_START_X = -9;
 const LANES = [-0.16, 0, 0.16];
@@ -406,7 +409,7 @@ export function createClusterScene(
   // ── Argus: an ink owl with orange eyes, over the ingress ────────────────────
   const owl = new Group();
   owl.position.copy(OWL_HOME);
-  owl.rotation.y = Math.atan2(CAMERA_FROM.x, CAMERA_FROM.z);
+  owl.rotation.y = OWL_FACING;
   const feathers = porcelain(COLOR.ink, 0.45);
   owl.add(solid(new Mesh(geo(new RoundedBoxGeometry(0.82, 0.76, 0.64, 3, 0.25)), feathers), true, false));
   const earGeometry = geo(new ConeGeometry(0.11, 0.28, 4));
@@ -601,7 +604,7 @@ export function createClusterScene(
 
   function moveArgus(t: number) {
     // The alert runs along payments' line to the ingress, where Argus is.
-    const run = between(t, T.alert, T.argus);
+    const run = between(t, T.alert, T.alerted);
     alert.visible = run > 0 && run < 1 && !!failingLink;
     if (failingLink) at(failingLink, 1 - run, alert.position);
     alert.scale.setScalar(1 + Math.sin(sim.clock * 18) * 0.2);
@@ -611,7 +614,11 @@ export function createClusterScene(
     owl.position.lerpVectors(OWL_HOME, OWL_WORK, t < T.verified + 0.4 ? out : 1 - back);
     owl.position.y += Math.sin(sim.clock * 1.7) * 0.06;
     owl.rotation.z = Math.sin(sim.clock * 1.1) * 0.03;
-    const awake = between(t, T.dies + 0.4, T.argus) * (1 - between(t, T.verified + 0.4, T.home));
+    // From the alert until it is home again, Argus looks towards payments.
+    const look =
+      smooth(between(t, T.alerted - 0.3, T.alerted + 0.3)) * (1 - smooth(between(t, T.verified + 0.4, T.home)));
+    owl.rotation.y = OWL_FACING + OWL_LOOK * look;
+    const awake = between(t, T.alert, T.alerted) * (1 - between(t, T.verified + 0.4, T.home));
     irisMaterial.emissiveIntensity = 0.5 + 1.0 * awake;
     eyes.scale.y = sim.clock % 3.7 < 0.12 ? 0.12 : 1; // a blink
 

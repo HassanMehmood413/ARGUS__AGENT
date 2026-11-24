@@ -1,8 +1,9 @@
 import { ArrowRight, Check } from "lucide-react";
 
+import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
-import { GridPattern } from "@/components/magicui/grid-pattern";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { ClusterHero } from "./cluster/ClusterHero";
 import { FAILURES, PITCH } from "./content";
@@ -11,12 +12,20 @@ const PROMISES = ["Open source (MIT)", "Dry run by default", "Every fix verified
 
 /** The first screen: the pitch line, what Argus does, and a cluster it keeps serving. */
 export function Hero() {
+  // A narrow screen has fewer boxes beside the words, so fewer of them light up.
+  const roomy = useMediaQuery("(min-width: 1024px)");
   return (
     <section id="top" aria-labelledby="pitch" className="relative overflow-clip">
-      <GridPattern
+      {/* The grid's boxes light up softly here and there (the owner's choice): a few
+          squares at a time, faint and slow, so they never compete with the words. */}
+      <AnimatedGridPattern
         width={48}
         height={48}
-        className="fill-stone-200/40 stroke-stone-200/70 [mask-image:radial-gradient(70%_60%_at_50%_0%,black,transparent)]"
+        numSquares={roomy ? 28 : 12}
+        maxOpacity={0.12}
+        duration={4}
+        repeatDelay={1}
+        className="fill-stone-200/40 stroke-stone-200/70 text-signal [mask-image:radial-gradient(85%_70%_at_50%_0%,black,transparent)]"
       />
       <div
         aria-hidden="true"

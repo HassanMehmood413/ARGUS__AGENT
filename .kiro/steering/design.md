@@ -39,7 +39,11 @@ running but its readiness check fails (frozen-specter).
 
 ## Motion
 - UI feedback 150-300 ms; storytelling 600-1200 ms; ease-out.
-- No endlessly looping animation next to body text.
+- No endlessly looping animation next to body text. One exception, the owner's
+  choice: behind the landing hero, a few squares of the grid fade in and out, faint
+  (at most 12% signal orange) and slow (4 s each way), and none with reduced motion.
+- Story text has to be readable: a caption or status line stays up for at least
+  2.5 seconds.
 - Respect prefers-reduced-motion: replace animation with static states.
 
 ## 3D rules

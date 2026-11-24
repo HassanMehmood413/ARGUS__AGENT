@@ -8,7 +8,7 @@ One long page that tells one story, in the order a visitor asks the questions
 | # | Section | Question it answers | Magic UI |
 |---|---|---|---|
 | 1 | Navigation | Where am I, where can I go? | none |
-| 2 | Hero | What is this? (the pitch line, and a cluster Argus keeps serving, in 3D) | GridPattern, AnimatedShinyText, ShimmerButton (link); the scene in three.js |
+| 2 | Hero | What is this? (the pitch line, and a cluster Argus keeps serving, in 3D) | AnimatedGridPattern, AnimatedShinyText, ShimmerButton (link); the scene in three.js |
 | 3 | The problem | Which pain does it take away? | a race of two timelines (motion) |
 | 4 | Numbers | Is it real? | NumberTicker |
 | 5 | How it works | How does it work? | AnimatedBeam, GridPattern |
@@ -79,8 +79,11 @@ not wait for anyone); a new pod rises in an orange ring and the queue drains int
 A live status card animates its words in at each beat (Magic UI's Text Animate):
 "Traffic flowing", "Failure detected", "Traffic waiting", "Argus fixing it", "Fixed",
 with one progress dot per beat. The customer traffic card and the app list follow the
-same story; the captions under the panel name its four steps. It loops every 13
-seconds (`cluster/story.ts` holds the timing all of them share).
+same story; the captions under the panel name its four steps. When the alert reaches
+Argus, it turns its head towards payments while the requests wait. It loops every
+18.5 seconds (`cluster/story.ts` holds the timing all of them share). Every beat of
+the card stays up at least 2.5 seconds and every caption at least 3.5, so both can
+be read: in the first version "Traffic waiting" was gone after 0.6 seconds.
 
 - The ingress, not Argus, carries the traffic: Argus watches and fixes, so the scene
   does not show it routing anything.
@@ -101,7 +104,9 @@ Telegram section. Each card carries the plain label of the state language (steer
 
 **Motion.** Each section moves at most one or two things, and only to say something:
 the cluster's story, the two ways race, the light runs along the beams in the order of
-the story, the log types itself, the "Built with" row drifts. The owner asked for the
+the story, the log types itself, the "Built with" row drifts. Behind the hero, a few
+squares of the grid light up softly and fade (the owner asked for it; steering
+`design.md` records it as the one looping animation allowed near body text). The owner asked for the
 motion to keep going, so the cluster and the race loop while they are on the screen;
 the beams tell their story four times; no light runs round a card. With reduced
 motion, everything is shown in its final state at once.
@@ -149,6 +154,7 @@ frontend/src/
 | `animated-beam.tsx` | the light runs along the beam itself with an ease-in-out (the original sweeps it across the whole container, so a short beam only flashes); `active` starts it when the page says so; no moving light with reduced motion |
 | `marquee.tsx` | the repeated copies are hidden from screen readers |
 | `grid-pattern.tsx` | imports the SVG props type (the original uses the React namespace without importing it) |
+| `animated-grid-pattern.tsx` | no squares with reduced motion (the grid stays, still) and none while it is off screen; the hero asks for 28 squares on a wide screen, 12 on a narrow one |
 | `text-animate.tsx` | still text with reduced motion |
 | `animated-shiny-text.tsx`, `magic-card.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
 
@@ -211,7 +217,7 @@ both, so the rest of the page never notices.
 | Test file | What it covers |
 |---|---|
 | `src/pages/LandingPage.test.tsx` | the pitch line as the only `h1`, the failures, the cluster's story and its still picture, the problem and no replay button, the diagram's parties and steps, the Telegram section, the links to `/dashboard`, the terminal lines, no em dashes, reduced motion (Property 1), the numbers (Property 2), heading order |
-| `src/components/landing/cluster/story.test.ts` | the captions follow the scene's timing, across the loop |
+| `src/components/landing/cluster/story.test.ts` | the captions follow the scene's timing, across the loop; every beat and caption stays up long enough to read |
 | `src/Root.test.tsx` | `/` is the landing page without a call to the backend, `/dashboard` the dashboard, `/incidents/:id` unchanged |
 | `src/App.test.tsx` | the dashboard, now rendered at `/dashboard`, behaves as before |
 

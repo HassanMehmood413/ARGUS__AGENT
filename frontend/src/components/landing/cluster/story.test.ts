@@ -1,9 +1,44 @@
 import { describe, expect, it } from "vitest";
 
 import { CLUSTER_BEATS, CLUSTER_STORY } from "../content";
-import { beatAt, failingAppAt, LOOP_SECONDS, stepOf, T, type Beat } from "./story";
+import {
+  beatAt,
+  failingAppAt,
+  LOOP_SECONDS,
+  MIN_BEAT_SECONDS,
+  MIN_STEP_SECONDS,
+  stepOf,
+  T,
+  type Beat,
+} from "./story";
+
+/** What is shown during one loop, in order, and for how long: sampled every 10 ms. */
+function spans<K>(shownAt: (seconds: number) => K): { shown: K; seconds: number }[] {
+  const out: { shown: K; samples: number }[] = [];
+  for (let sample = 0; sample < Math.round(LOOP_SECONDS * 100); sample += 1) {
+    const shown = shownAt(sample / 100);
+    const last = out.at(-1);
+    if (last && last.shown === shown) last.samples += 1;
+    else out.push({ shown, samples: 1 });
+  }
+  return out.map(({ shown, samples }) => ({ shown, seconds: samples / 100 }));
+}
 
 describe("The hero's story timing", () => {
+  it("keeps every beat and every caption up long enough to read", () => {
+    const beats = spans(beatAt);
+    expect(beats.map((span) => span.shown)).toEqual(["flowing", "failure", "waiting", "fixing", "fixed"]);
+    for (const span of beats) {
+      expect(span.seconds, span.shown).toBeGreaterThanOrEqual(MIN_BEAT_SECONDS);
+    }
+
+    const captions = spans((seconds) => stepOf(beatAt(seconds)));
+    expect(captions.map((span) => span.shown)).toEqual([0, 1, 2, 3]);
+    for (const span of captions) {
+      expect(span.seconds, `caption ${span.shown + 1}`).toBeGreaterThanOrEqual(MIN_STEP_SECONDS);
+    }
+  });
+
   it("goes through its beats in order: failure, traffic waiting, Argus fixing, fixed", () => {
     expect(beatAt(0)).toBe("flowing");
     expect(beatAt(T.dies - 0.01)).toBe("flowing");
@@ -33,6 +68,7 @@ describe("The hero's story timing", () => {
     const moments = [
       T.dies,
       T.alert,
+      T.alerted,
       T.waiting,
       T.argus,
       T.scan,

@@ -7,30 +7,39 @@
  * answering and the requests sent to it wait; the alert reaches Argus, which flies
  * over, finds the cause and restarts the pod (a restart is low risk, so it acts at
  * once); the waiting requests go through and traffic flows to all four again.
+ *
+ * Every beat of the status card stays up for at least MIN_BEAT_SECONDS and every
+ * caption under the scene for at least MIN_STEP_SECONDS, so a visitor can read them.
  */
-export const LOOP_SECONDS = 13;
+export const LOOP_SECONDS = 18.5;
+
+/** How long the shortest beat and the shortest caption stay up (story.test.ts). */
+export const MIN_BEAT_SECONDS = 2.5;
+export const MIN_STEP_SECONDS = 3.5;
 
 export const T = {
   /** A pod of payments stops answering. */
   dies: 3.5,
-  /** The alert runs along the line from payments to Argus. */
+  /** The alert runs along the line from payments to Argus... */
   alert: 4.1,
+  /** ...and reaches it: its eyes are awake, and it looks at payments. */
+  alerted: 5.3,
   /** The requests sent to payments are seen waiting. */
-  waiting: 4.4,
+  waiting: 6.1,
   /** Argus flies over: it is fixing it. */
-  argus: 5.0,
+  argus: 8.7,
   /** Argus reads the evidence: the scan. */
-  scan: 5.8,
+  scan: 9.7,
   /** The restart: the frozen pod sinks... */
-  restart: 6.6,
+  restart: 11.1,
   /** ...and a new one rises. */
-  rises: 7.2,
+  rises: 11.9,
   /** Healthy, checked: the waiting requests go through. */
-  verified: 7.8,
+  verified: 12.9,
   /** Argus is back over the ingress. */
-  home: 9.0,
+  home: 14.1,
   /** "Recovered" turns back into "Healthy" in the app list. */
-  settled: 11.6,
+  settled: 16.5,
 } as const;
 
 /** The status card's words change at each beat (CLUSTER_BEATS in content.ts). */
@@ -46,7 +55,7 @@ const BEATS: readonly (readonly [Beat, number])[] = [
 
 /**
  * The moment within the loop. The loop is added only for a negative time: added
- * always, (4.4 % 13 + 13) % 13 comes out as 4.3999..., a beat early by a hair.
+ * always, (t % L + L) % L can come out a hair below t, a beat early.
  */
 const inLoop = (seconds: number) => {
   const t = seconds % LOOP_SECONDS;

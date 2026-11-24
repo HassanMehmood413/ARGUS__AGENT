@@ -13,6 +13,7 @@ import { AnimatePresence, motion, useInView } from "motion/react";
 
 import { TextAnimate } from "@/components/magicui/text-animate";
 import { useReducedMotion } from "@/lib/motion";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 
 import { CLUSTER_APPS, CLUSTER_BEATS, CLUSTER_CARDS, CLUSTER_STORY, FAILING_APP, HEALTH_WORDS } from "../content";
@@ -25,17 +26,6 @@ const POSTER = "/hero-cluster.webp";
 const WIDE = "(min-width: 768px)";
 const BEAT_ORDER: readonly Beat[] = ["flowing", "failure", "waiting", "fixing", "fixed"];
 const HOT_BEATS: ReadonlySet<Beat> = new Set(["failure", "waiting", "fixing"]);
-
-function useWideScreen(): boolean {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const update = () => setWide(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return wide;
-}
 
 function webglAvailable(): boolean {
   try {
@@ -174,7 +164,7 @@ function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
  */
 export function ClusterHero({ className }: { className?: string }) {
   const reduced = useReducedMotion();
-  const wide = useWideScreen();
+  const wide = useMediaQuery(WIDE);
   const [webgl] = useState(webglAvailable);
   const [painted, setPainted] = useState(false);
   const [ready, setReady] = useState(false);
