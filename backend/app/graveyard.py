@@ -9,7 +9,9 @@ precedence of R1.3:
 2. then a broken pod: a bad release, out of memory, a crash loop, not responding,
    or anything else unhealthy; while the latest incident was handed to a human
    (escalated, failed, or its fix rejected), the grave says the app needs a human;
-3. then a fix made in the last 15 minutes: "Fixed";
+3. then a fix made in the last 15 minutes: "Fixed".  Only a fix that was really
+   applied counts: an incident closed because nothing was wrong (an alert that
+   was already over) or after a dry run fixed nothing;
 4. otherwise the app is healthy, or still starting.
 
 One function decides it, so the browser only draws it and Hypothesis can test it.
@@ -32,6 +34,11 @@ RECENT_FIX = timedelta(minutes=15)
 NOT_READY_GRACE = timedelta(seconds=30)
 """A running pod that is not ready for longer than this is not responding; before
 it, it is still starting (a readiness probe has its first seconds)."""
+
+SETTLE_AFTER_CRASH = timedelta(seconds=60)
+"""A container that Kubernetes restarted after a crash counts as recovered only
+once it has run this long: a crash loop runs for a few seconds between two
+crashes, and its readiness check can even pass before the next one."""
 
 DETAIL_LIMIT = 100
 
@@ -99,6 +106,8 @@ class LatestIncident:
     proposed_action: str | None = None
     risk: Risk | None = None
     escalation_reason: str = ""
+    fix_applied: bool = False
+    """An action of the incident really changed the cluster."""
 
 
 @dataclass(frozen=True)
@@ -137,16 +146,23 @@ def _first_sentence(text: str) -> str:
 
 
 def _between_crashes(pod: PodInfo, now: datetime) -> bool:
-    """A crash loop between two crashes: Kubernetes says CrashLoopBackOff only
-    while it waits to restart the container, and then runs it again for a
-    moment.  A container that crashed before and has just been started again
-    (or is being started, or has just stopped) and is not ready is still in the
-    loop; one that has run unready past the grace is not responding instead."""
-    if pod.restart_count == 0 or pod.last_termination_reason is None or pod.ready:
+    """A crash loop between two crashes.
+
+    Kubernetes says CrashLoopBackOff only while it waits to restart the
+    container; then it runs it again for a moment, and the readiness check can
+    even pass before the next crash.  So a container that crashed before is
+    still in the loop while it is being started, has just stopped, or has run
+    for less than SETTLE_AFTER_CRASH.  A fix replaces the pod, and the new pod
+    has no crash behind it: a fixed app is healthy at once.
+    """
+    if pod.restart_count == 0 or pod.last_termination_reason is None:
         return False
-    if pod.state != "running" or pod.started_at is None:
+    if pod.state != "running":
         return True
-    return now - _utc(pod.started_at) < NOT_READY_GRACE
+    if pod.started_at is None:
+        # The cluster did not say since when it runs: readiness is all there is.
+        return not pod.ready
+    return now - _utc(pod.started_at) < SETTLE_AFTER_CRASH
 
 
 def pod_trouble(pod: PodInfo, now: datetime) -> GraveState | None:
@@ -154,7 +170,10 @@ def pod_trouble(pod: PodInfo, now: datetime) -> GraveState | None:
     if pod.waiting_reason in IMAGE_REASONS:
         return GraveState.bad_release
     if pod.last_termination_reason == "OOMKilled" and (
-        pod.waiting_reason == "CrashLoopBackOff" or pod.state != "running" or not pod.ready
+        pod.waiting_reason == "CrashLoopBackOff"
+        or pod.state != "running"
+        or not pod.ready
+        or _between_crashes(pod, now)
     ):
         return GraveState.out_of_memory
     if pod.waiting_reason == "CrashLoopBackOff":
@@ -245,6 +264,7 @@ def grave_state(
     if (
         incident is not None
         and incident.status is IncidentStatus.resolved
+        and incident.fix_applied
         and now - _utc(incident.updated_at) < RECENT_FIX
     ):
         minutes = int((now - _utc(incident.updated_at)).total_seconds() // 60)

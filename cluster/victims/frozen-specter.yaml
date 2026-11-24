@@ -1,26 +1,26 @@
-# frozen-specter — serves normally, then stops answering 240 seconds after it
-# starts. The process is still alive: it is stopped, not dead. Kubernetes
-# reports the pod as Running with zero restarts, and only the readiness probe
-# notices that nothing answers.
+# frozen-specter: serves normally, then stops answering 240 seconds after it
+# is first deployed. The process is still alive: it is stopped, not dead.
+# Kubernetes reports the pod as Running with zero restarts, and only the
+# readiness probe notices that nothing answers.
 #
 # There is NO liveness probe, on purpose. With one, Kubernetes would restart
 # the container by itself and there would be nothing for Argus to do. Without
 # it the app stays frozen until somebody restarts it, which is the fix Argus
 # applies: `restart_deployment`, low risk, automatic.
 #
-# A restart heals it for another 240 seconds. Keep VERIFY_TIMEOUT_SECONDS
-# (Phase 4) below that, so a fix is verified while the new pod still answers.
+# A restart heals it for good: once the Deployment has been restarted, the app
+# keeps answering. (It used to freeze again 240 seconds after every start,
+# which made a fix that had worked look as if it had not held.)
 #
 # Freezing on demand (the chaos panel of Phase 5): set FREEZE_REQUESTED_AT to
 # the current time in seconds since the epoch. That changes the pod template,
-# so a new pod starts, and it freezes after 20 seconds instead of 240 if both
-# hold:
+# so a new pod starts, and it freezes after 20 seconds if both hold:
 #   - it starts within 60 seconds of that time, and
 #   - no restart was requested since then.
 # A restart, by Argus or by `kubectl rollout restart`, writes the time into the
 # pod template annotation kubectl.kubernetes.io/restartedAt, which the pod
-# reads as RESTARTED_AT. So a restart heals an on-demand freeze exactly like a
-# natural one, however soon after the freeze it comes.
+# reads as RESTARTED_AT. So a restart heals an on-demand freeze exactly like
+# the first one, however soon after the freeze it comes.
 #
 #   kubectl --context kind-argus -n crypt set env deployment/frozen-specter \
 #     FREEZE_REQUESTED_AT=$(date +%s)
@@ -101,7 +101,13 @@ spec:
                 esac
               }
 
+              # First deployed: it freezes by itself after 240 seconds, so
+              # there is something for Argus to find. Once the Deployment has
+              # been restarted, it keeps answering: a restart is a real fix.
               delay=240
+              if [ -n "$RESTARTED_AT" ]; then
+                delay=never
+              fi
               case "$FREEZE_REQUESTED_AT" in
                 '' | *[!0-9]*) ;;  # not set, or not a number: ignored
                 *)
@@ -114,16 +120,23 @@ spec:
                       # A restart at or after the request heals; so does one
                       # whose time cannot be read.
                       if [ -z "$restarted" ] || [ "$restarted" -ge "$FREEZE_REQUESTED_AT" ]; then
-                        delay=240
+                        delay=never
                       fi
                     fi
                   fi
                   ;;
               esac
-              echo "Answering for ${delay}s"
 
               # `sleep & wait` instead of `sleep`: a trapped signal ends `wait`
               # at once, while a plain `sleep` would hold the trap back.
+              if [ "$delay" = never ]; then
+                echo "Answering (restarted: it does not freeze again)"
+                while true; do
+                  sleep 3600 &
+                  wait $!
+                done
+              fi
+              echo "Answering for ${delay}s"
               sleep "$delay" &
               wait $!
 

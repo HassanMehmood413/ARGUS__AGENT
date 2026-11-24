@@ -250,9 +250,10 @@ Goal: a real LLM diagnoses incidents safely and cheaply.
     automatically when the confidence is high enough;
   - the same app in the built-in demo data (fake cluster, fake metrics, a scenario for
     the "Summon test incident" button), so the offline demo shows the automatic fix.
-  It freezes by itself 240 seconds after every start. That must stay longer than
-  `VERIFY_TIMEOUT_SECONDS`, so that Phase 4 can see it healthy after the restart. It
-  freezes again later; the cooldown of P4-T04 is what prevents a restart loop.
+  It freezes by itself 240 seconds after it is first deployed. Since Phase 5 a restart
+  heals it for good (before, it froze again 240 seconds after every start, which made
+  a fix that had worked look as if it had not held); it freezes again only when the
+  chaos panel asks for it.
   - It can also be frozen at once, for the chaos panel (P5-T05). Chaos may only patch
     a victim's Deployment, so the victim has a hook a patch can set, and a restart
     after an on-demand freeze must still heal it, however soon it comes. Done on
@@ -280,8 +281,9 @@ through OpenRouter; the results are at the end of the spec's tasks.md. What late
 phases build on:
 
 - Phase 4: `restart_deployment` must write `kubectl.kubernetes.io/restartedAt` in the
-  RFC 3339 form kubectl writes (frozen-specter reads it, P4-T01). frozen-specter
-  freezes 240 seconds after each start, so `VERIFY_TIMEOUT_SECONDS` stays below that.
+  RFC 3339 form kubectl writes (frozen-specter reads it, P4-T01). Until Phase 5
+  frozen-specter froze 240 seconds after each start, so `VERIFY_TIMEOUT_SECONDS`
+  stays below that.
   `may_auto_apply` takes the source of the diagnosis; whatever is added for real
   fixes keeps calling it. An `escalated` incident counts as handled, so a repeat of
   its alert opens nothing; only `failed` is investigated again.
@@ -385,9 +387,9 @@ the visual and the plain label.
   WEBHOOK_TOKEN. The Kubernetes check reports each watched namespace separately, so a
   namespace that is listed but has no RoleBinding (install step 3) is visible.
 - P5-T05 [Kiro UI, Claude backend] Chaos panel ("Summon chaos"), only when
-  `DEMO_MODE=true`: buttons that break memory-zombie, crash-wraith or cursed-release on
-  demand, and one that freezes frozen-specter immediately (it also freezes by itself
-  240 seconds after every start; the button uses the hook of P3-T08).
+  `DEMO_MODE=true`: buttons that break memory-zombie or cursed-release on demand, and
+  one that freezes frozen-specter immediately (the button uses the hook of P3-T08).
+  crash-wraith gets no button: it is broken from the start on purpose.
   See "Demo chaos tools" in tech.md: chaos is a separate demo tool, never an
   agent action; victims only; watched namespaces only; access code; rate limited; no
   deletes.

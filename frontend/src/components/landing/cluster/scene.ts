@@ -35,7 +35,7 @@ import {
   MeshStandardMaterial,
   NoToneMapping,
   Object3D,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   Points,
@@ -198,7 +198,7 @@ export function createClusterScene(
   renderer.toneMapping = NoToneMapping;
   renderer.setClearColor(0xffffff, 0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFSoftShadowMap;
+  renderer.shadowMap.type = PCFShadowMap;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(CAMERA_FOV, 1, 0.1, 100);

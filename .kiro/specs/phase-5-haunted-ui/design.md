@@ -204,13 +204,24 @@ Rate limits: once per app every 90 seconds, and ten times in total every 10 minu
 
 No new tables. `PodInfo` gains `started_at`, the time its container last started,
 read from the container status: a pod that is running but not ready for more than 30
-seconds is "Not responding"; before that it is "Starting". A pod that has crashed
-before and is not ready stays a "Crash loop" between two crashes (Kubernetes says
-`CrashLoopBackOff` only while it waits to restart the container), unless it has
-run unready past the 30 seconds. It also gains
+seconds is "Not responding"; before that it is "Starting". A container that
+Kubernetes restarted after a crash counts as recovered only once it has run for 60
+seconds: Kubernetes says `CrashLoopBackOff` only while it waits to restart the
+container, then runs it again for a moment, and its readiness check can even pass
+before the next crash (seen on the kind cluster with memory-zombie). Until then the
+grave stays "Crash loop" or "Out of memory". A fix replaces the pod, and the new pod
+has no crash behind it, so a fixed app is healthy at once. `PodInfo` also gains
 `terminating` (its deletion has begun): the graveyard leaves such pods out, because
 after a restart or a rollback the old pods linger for up to 30 seconds and say nothing
 about the app as it is now.
+
+"Fixed" is said only of a fix that was really applied (an action of the incident with
+status `applied`). An incident closed because nothing was wrong (an alert that was
+already over) or after a dry run fixed nothing, and its app is simply healthy.
+
+The approval dialog belongs to one incident: a second request for approval never
+replaces a dialog that is open (the person could approve the wrong fix), and the name
+and reason typed for one incident never carry over to the next.
 
 ## Correctness Properties
 

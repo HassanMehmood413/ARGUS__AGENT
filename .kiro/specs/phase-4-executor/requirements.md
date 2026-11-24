@@ -125,7 +125,8 @@ that I can check it and undo it by hand if I need to.
 6. AFTER a dry run there SHALL be no verification; the incident ends `resolved` and says
    that nothing was changed.
 7. `VERIFY_TIMEOUT_SECONDS` SHALL default to a value below the 240 seconds after which
-   frozen-specter freezes again, so that its verification ends before that.
+   frozen-specter freezes again, so that its verification ends before that. (Since
+   Phase 5 frozen-specter no longer freezes again after a restart; the default stays.)
 
 ### R4 — Cooldown
 

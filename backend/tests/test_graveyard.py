@@ -32,6 +32,7 @@ from app.graveyard import (
     HANDED_TO_HUMAN,
     NOT_READY_GRACE,
     RECENT_FIX,
+    SETTLE_AFTER_CRASH,
     GraveState,
     LatestIncident,
     grave_state,
@@ -101,6 +102,7 @@ def _incident(
     action: str | None = None,
     risk: Risk | None = None,
     reason: str = "",
+    fixed: bool = False,
 ) -> LatestIncident:
     return LatestIncident(
         status=status,
@@ -109,6 +111,7 @@ def _incident(
         proposed_action=action,
         risk=risk,
         escalation_reason=reason,
+        fix_applied=fixed,
     )
 
 
@@ -249,6 +252,41 @@ class TestBetweenCrashes:
         recovered = _pod(restarts=3, last_termination="Error", last_exit_code=1)
         assert grave_state([recovered], None, NOW).state is GraveState.healthy
 
+    def test_ready_for_a_moment_between_two_memory_kills_is_still_out_of_memory(self) -> None:
+        # Seen on the kind cluster: after each kill the container runs and passes
+        # its readiness check for some seconds before it is killed again.
+        again = _pod(
+            restarts=3,
+            last_termination="OOMKilled",
+            last_exit_code=137,
+            started=timedelta(seconds=10),
+        )
+        grave = grave_state([again], None, NOW, memory_limit="64Mi")
+        assert (grave.state, grave.detail) == (
+            GraveState.out_of_memory,
+            "Killed for using too much memory (64Mi limit)",
+        )
+
+    def test_ready_for_a_moment_between_two_crashes_is_still_a_crash_loop(self) -> None:
+        again = _pod(
+            restarts=4, last_termination="Error", last_exit_code=1, started=timedelta(seconds=10)
+        )
+        assert pod_trouble(again, NOW) is GraveState.crash_loop
+
+    def test_a_container_that_ran_a_minute_after_its_crash_has_recovered(self) -> None:
+        almost = _pod(
+            restarts=1,
+            last_termination="OOMKilled",
+            started=SETTLE_AFTER_CRASH - timedelta(seconds=1),
+        )
+        settled = _pod(restarts=1, last_termination="OOMKilled", started=SETTLE_AFTER_CRASH)
+        assert pod_trouble(almost, NOW) is GraveState.out_of_memory
+        assert pod_trouble(settled, NOW) is None
+
+    def test_ready_since_an_unknown_time_counts_as_recovered(self) -> None:
+        unknown = _pod(restarts=2, last_termination="Error", started=None)
+        assert pod_trouble(unknown, NOW) is None
+
     def test_a_first_start_is_still_starting(self) -> None:
         first = _pod(ready=False, started=timedelta(seconds=3))
         assert grave_state([first], None, NOW).state is GraveState.starting
@@ -375,7 +413,7 @@ class TestHandedToAHuman:
 
 class TestFixed:
     def test_fixed_just_now(self) -> None:
-        incident = _incident(IncidentStatus.resolved, age=timedelta(seconds=20))
+        incident = _incident(IncidentStatus.resolved, age=timedelta(seconds=20), fixed=True)
         grave = grave_state([HEALTHY], incident, NOW)
         assert (grave.state, grave.detail, grave.severity) == (
             GraveState.resolved,
@@ -384,22 +422,30 @@ class TestFixed:
         )
 
     def test_fixed_minutes_ago(self) -> None:
-        incident = _incident(IncidentStatus.resolved, age=timedelta(minutes=14, seconds=59))
+        incident = _incident(
+            IncidentStatus.resolved, age=timedelta(minutes=14, seconds=59), fixed=True
+        )
         assert grave_state([HEALTHY], incident, NOW).detail == "Fixed 14 min ago"
 
     def test_after_15_minutes_it_is_simply_healthy(self) -> None:
-        incident = _incident(IncidentStatus.resolved, age=RECENT_FIX)
+        incident = _incident(IncidentStatus.resolved, age=RECENT_FIX, fixed=True)
         assert grave_state([HEALTHY], incident, NOW).state is GraveState.healthy
 
+    def test_an_incident_closed_without_a_fix_fixed_nothing(self) -> None:
+        # An alert that was already over, or a dry run: resolved, and nothing changed.
+        incident = _incident(IncidentStatus.resolved, age=timedelta(seconds=20))
+        grave = grave_state([HEALTHY], incident, NOW)
+        assert (grave.state, grave.detail) == (GraveState.healthy, "1 of 1 ready")
+
     def test_an_app_that_broke_again_is_not_shown_fixed(self) -> None:
-        incident = _incident(IncidentStatus.resolved, age=timedelta(minutes=2))
+        incident = _incident(IncidentStatus.resolved, age=timedelta(minutes=2), fixed=True)
         grave = grave_state([CRASH_LOOP], incident, NOW)
         assert (grave.state, grave.severity) == (GraveState.crash_loop, Severity.high)
 
     def test_a_time_without_a_zone_is_utc(self) -> None:
         # SQLite gives times back without their zone.
         updated = (NOW - timedelta(minutes=3)).replace(tzinfo=None)
-        incident = LatestIncident(IncidentStatus.resolved, Severity.low, updated)
+        incident = LatestIncident(IncidentStatus.resolved, Severity.low, updated, fix_applied=True)
         assert grave_state([HEALTHY], incident, NOW).detail == "Fixed 3 min ago"
 
 
@@ -466,6 +512,7 @@ _incidents = st.one_of(
         ),
         risk=st.one_of(st.none(), st.sampled_from(Risk)),
         escalation_reason=st.text(max_size=300),
+        fix_applied=st.booleans(),
     ),
 )
 
@@ -535,3 +582,5 @@ def test_property_1_one_state_by_the_precedence(
         assert incident is not None and incident.status in HANDED_TO_HUMAN
     if grave.state is GraveState.resolved:
         assert incident is not None and incident.status is IncidentStatus.resolved
+        # "Fixed" is only said of a fix that was really applied.
+        assert incident.fix_applied

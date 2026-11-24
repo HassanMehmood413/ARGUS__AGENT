@@ -1,5 +1,5 @@
 import { Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError, listChaos, summonChaos } from "../../api/client";
 import { cn } from "../../lib/utils";
@@ -10,7 +10,15 @@ import { BUTTON_QUIET } from "./ui";
 interface Outcome {
   ok: boolean;
   text: string;
+  /** When the button was pressed (ms): tells one press from the next. */
+  at: number;
 }
+
+/**
+ * How long "Broken. … Watch its grave." stays under a button. After that the
+ * grave itself tells the story, and the sentence would be old news.
+ */
+export const NEWS_MS = 90_000;
 
 /** Seconds left of each button's wait, counted down in the browser. */
 function useCountdown(recipes: ChaosRecipe[] | undefined): Record<string, number> {
@@ -54,16 +62,42 @@ export function ChaosPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
 
+  const timers = useRef<number[]>([]);
+  useEffect(
+    () => () => {
+      for (const timer of timers.current) {
+        window.clearTimeout(timer);
+      }
+    },
+    [],
+  );
+
   async function press(recipe: ChaosRecipe) {
     setBusy(recipe.app);
     try {
       const done = await summonChaos(recipe.app);
+      const at = Date.now();
       setOutcomes((current) => ({
         ...current,
-        [recipe.app]: { ok: true, text: `Broken. ${done.then} Watch its grave.` },
+        [recipe.app]: { ok: true, text: `Broken. ${done.then} Watch its grave.`, at },
       }));
+      // Old news goes, unless the button was pressed again meanwhile.
+      timers.current.push(
+        window.setTimeout(() => {
+          setOutcomes((current) => {
+            if (current[recipe.app]?.at !== at) {
+              return current;
+            }
+            const { [recipe.app]: _gone, ...rest } = current;
+            return rest;
+          });
+        }, NEWS_MS),
+      );
     } catch (cause) {
-      setOutcomes((current) => ({ ...current, [recipe.app]: { ok: false, text: refusal(cause) } }));
+      setOutcomes((current) => ({
+        ...current,
+        [recipe.app]: { ok: false, text: refusal(cause), at: Date.now() },
+      }));
     } finally {
       setBusy(null);
       reload();

@@ -263,8 +263,8 @@ echo "Starting frozen-specter..."
 httpd -f -p 8080 -h /www &
 pid=$!
 echo "Listening on :8080"
-delay=240                                 # 20 for a freeze on demand, see below
-echo "Answering for ${delay}s"
+delay=240                                 # 20 for a freeze on demand; none at all
+echo "Answering for ${delay}s"            # once restarted, see below
 sleep "$delay" & wait $!
 echo "(the specter stops answering)"     # the last line it ever logs
 kill -STOP "$pid"                         # alive, but answers nothing
@@ -276,8 +276,12 @@ grace period: a trapped signal ends `wait` at once.
 
 - Readiness probe: HTTP GET `/` every 5 seconds, 2 second timeout, 3 failures. No
   liveness probe, on purpose, with a comment saying so.
-- It freezes 240 seconds after every start. Phase 4 verifies a fix within
-  `VERIFY_TIMEOUT_SECONDS`, which must stay below that.
+- It freezes 240 seconds after it is first deployed. Once the Deployment has been
+  restarted (`RESTARTED_AT` is set, see below) it keeps answering: a restart is a real
+  fix. Until Phase 5 it froze again 240 seconds after every start; the first full demo
+  through the dashboard showed what that does: the fix Argus had made and verified
+  looked as if it had not held, and every repeat then waited for a person because of
+  the cooldown.
 - What the cluster then reports: phase `Running`, container running, not ready, zero
   restarts, a growing `Unhealthy` warning event ("Readiness probe failed: ...").
 
@@ -314,7 +318,8 @@ so that the fix still works afterwards:
   rollout.
 - A pod freezes 20 seconds after it starts (long enough to become ready once) when
   both hold: it starts within 60 seconds of that time, and no restart was requested
-  since then. Otherwise it runs for the normal 240 seconds.
+  since then. Otherwise it keeps answering (or, when it was never restarted, runs for
+  the 240 seconds of a first deployment).
 - "A restart was requested" is read from the pod template annotation
   `kubectl.kubernetes.io/restartedAt`, which the pod receives as `RESTARTED_AT`
   through the downward API. `kubectl rollout restart` writes it, and so does Argus's

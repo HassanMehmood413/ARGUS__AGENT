@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,6 +6,7 @@ import * as client from "../../api/client";
 import { App } from "../../App";
 import { IncidentsProvider } from "../../state/IncidentsProvider";
 import { makeGraveyard, makeHealthyApp } from "../../test/fixtures";
+import { NEWS_MS } from "./ChaosPanel";
 import type { ChaosList } from "../../types/chaos";
 import type { Health } from "../../types/incident";
 
@@ -119,6 +120,34 @@ describe("summon chaos (spec phase-5-haunted-ui R4)", () => {
     );
     expect(summonChaos).toHaveBeenCalledWith("memory-zombie");
     await waitFor(() => expect(listChaos).toHaveBeenCalledTimes(2));
+  });
+
+  it("takes the news down after a while: the grave tells the story then", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      summonChaos.mockResolvedValue({
+        app: "memory-zombie",
+        namespace: "crypt",
+        recipe: "Memory leak",
+        effect: "",
+        then: "Argus finds the kill and asks you to raise the limit (medium risk).",
+      });
+      await renderGraveyard();
+      const panel = await screen.findByRole("region", { name: "Summon chaos" });
+      fireEvent.click(within(panel).getByRole("button", { name: "Break memory-zombie" }));
+      expect(await within(panel).findByRole("status")).toHaveTextContent("Watch its grave.");
+
+      act(() => {
+        vi.advanceTimersByTime(NEWS_MS - 1000);
+      });
+      expect(within(panel).getByRole("status")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(within(panel).queryByRole("status")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks to unlock first when the access code is missing", async () => {

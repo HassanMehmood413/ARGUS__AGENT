@@ -149,6 +149,17 @@ def latest_incidents(session: Session, namespace: str, data: NamespaceRead) -> d
     return latest
 
 
+def _fix_applied(actions: str | None) -> bool:
+    """Whether an action of the incident really changed the cluster."""
+    try:
+        records = json.loads(actions) if actions else []
+    except ValueError:
+        return False
+    return isinstance(records, list) and any(
+        isinstance(record, dict) and record.get("status") == "applied" for record in records
+    )
+
+
 def _latest_view(row: Incident) -> LatestIncident:
     return LatestIncident(
         status=row.status,
@@ -157,6 +168,7 @@ def _latest_view(row: Incident) -> LatestIncident:
         proposed_action=row.proposed_action,
         risk=row.risk,
         escalation_reason=_escalation_reason(row.diagnosis),
+        fix_applied=_fix_applied(row.actions),
     )
 
 

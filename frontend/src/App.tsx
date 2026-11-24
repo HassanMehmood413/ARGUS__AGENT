@@ -76,6 +76,8 @@ export function App() {
 
       {approvalIncident && (
         <RitualDialog
+          // A dialog belongs to one incident: its name and reason never carry over.
+          key={approvalIncident.id}
           incident={approvalIncident}
           threshold={health?.confidenceThreshold ?? 0.8}
           onClose={closeApproval}

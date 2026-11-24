@@ -117,7 +117,10 @@ export function IncidentsProvider({ children }: { children: ReactNode }) {
       // the approval dialog of the incident the event is about.
       const id = event.incident_id;
       if (event.type === "awaiting_approval") {
-        setApprovalId(id);
+        // Never replace a dialog that is open: the person may be about to decide
+        // another fix, and must not approve this one by mistake. This incident
+        // stays on the approval strip and on its grave.
+        setApprovalId((current) => current ?? id);
       } else if (event.type === "report_written" || event.type === "error") {
         setApprovalId((current) => (current === id ? null : current));
       }

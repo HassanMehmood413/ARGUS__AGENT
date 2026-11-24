@@ -229,6 +229,54 @@ describe("approval flow", () => {
     expect(postDecision).toHaveBeenCalledWith("inc-1", true, "Ada", "");
   });
 
+  it("never swaps an open dialog for another incident's", async () => {
+    // Two fixes wait at once. The person is deciding the first: a second request
+    // must not replace what is in front of them, or they could approve the wrong fix.
+    const second = makeIncident({
+      id: "inc-2",
+      podName: "cursed-release",
+      deploymentName: "cursed-release",
+      proposedAction: "rollback_deployment",
+    });
+    serverHas(makeIncident(), second);
+    postDecision.mockResolvedValue(makeIncident({ status: "fixing" }));
+    await renderApp();
+
+    await emit(agentEvent("awaiting_approval", "inc-1"));
+    const dialog = await screen.findByRole("dialog", { name: "Review the fix" });
+    expect(dialog).toHaveAccessibleDescription("For memory-zombie in namespace crypt.");
+    fireEvent.change(within(dialog).getByLabelText("Your name"), { target: { value: "Ada" } });
+
+    await emit(agentEvent("awaiting_approval", "inc-2"));
+
+    expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+      "For memory-zombie in namespace crypt.",
+    );
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /seal the ritual/i }));
+    await waitFor(() => expect(postDecision).toHaveBeenCalledWith("inc-1", true, "Ada", ""));
+  });
+
+  it("starts each incident's dialog empty of the last one's reason", async () => {
+    const second = makeIncident({
+      id: "inc-2",
+      podName: "cursed-release",
+      deploymentName: "cursed-release",
+    });
+    serverHas(makeIncident(), second);
+    await renderApp();
+
+    await emit(agentEvent("awaiting_approval", "inc-1"));
+    let dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/reason/i), { target: { value: "for inc-1" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /decide later/i }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await emit(agentEvent("awaiting_approval", "inc-2"));
+    dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveAccessibleDescription("For cursed-release in namespace crypt.");
+    expect(within(dialog).getByLabelText(/reason/i)).toHaveValue("");
+  });
+
   it("closes the dialog when the report for that incident is written", async () => {
     serverHas(makeIncident());
     await renderApp();

@@ -145,8 +145,9 @@ The stability window matters for memory-zombie: a pod that is OOM-killed is brie
 "running" before it is killed again.
 
 `VERIFY_TIMEOUT_SECONDS` defaults to 120, below the 240 seconds after which
-frozen-specter freezes again; with 5 seconds between polls and a 20-second window, a
-healthy app is confirmed in about 30 seconds.
+frozen-specter froze again at the time (since Phase 5 a restart heals it for good);
+with 5 seconds between polls and a 20-second window, a healthy app is confirmed in
+about 30 seconds.
 
 ### Statuses while fixing
 

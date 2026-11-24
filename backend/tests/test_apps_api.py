@@ -214,10 +214,32 @@ class TestGraveyard:
             pod_name="healthy-ghost",
             status=IncidentStatus.resolved,
             created_at=now - timedelta(minutes=3),
+            actions='[{"name": "restart_deployment", "status": "applied"}]',
         )
         ghost = _apps(client)["healthy-ghost"]
         assert (ghost["state"], ghost["detail"]) == ("resolved", "Fixed just now")
         assert ghost["incident"]["id"] == newest.id
+
+    @pytest.mark.parametrize(
+        "actions",
+        [
+            None,
+            "[]",
+            '[{"name": "restart_deployment", "status": "dry_run"}]',
+            '[{"name": "restart_deployment", "status": "refused"}]',
+            "not json",
+        ],
+    )
+    def test_an_incident_closed_without_an_applied_fix_is_not_called_fixed(
+        self, client: TestClient, db_session: Session, actions: str | None
+    ) -> None:
+        # An alert that was already over, or a dry run: resolved, nothing changed.
+        incident = _make_incident(
+            db_session, pod_name="healthy-ghost", status=IncidentStatus.resolved, actions=actions
+        )
+        ghost = _apps(client)["healthy-ghost"]
+        assert (ghost["state"], ghost["detail"]) == ("healthy", "1 of 1 ready")
+        assert ghost["incident"]["id"] == incident.id
 
     def test_a_handed_over_incident_shows_why(
         self, client: TestClient, db_session: Session

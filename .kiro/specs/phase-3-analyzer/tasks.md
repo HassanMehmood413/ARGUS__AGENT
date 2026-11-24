@@ -172,7 +172,8 @@ task 2 is built the key must not be used at all: the code before it has no
 - [x] 8. **P3-T08 — Fifth victim: frozen-specter** *(owner: Claude, cluster files included as in Phase 2)*
 
   - `cluster/victims/frozen-specter.yaml`: serves, stops responding 240 seconds after
-    each start, readiness probe, no liveness probe, `Recreate` strategy. A patch that
+    each start (since Phase 5: only after its first deployment; a restart heals it for
+    good), readiness probe, no liveness probe, `Recreate` strategy. A patch that
     sets `FREEZE_REQUESTED_AT` freezes it at once (for the chaos panel of P5-T05); a
     restart after that still heals it.
   - Property test: the severity of an incident never changes the route.
