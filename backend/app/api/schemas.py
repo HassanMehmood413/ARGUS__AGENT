@@ -156,6 +156,41 @@ class ManualTriggerRequest(BaseModel):
     """Defaults to the first watched namespace."""
 
 
+class ChaosRequest(BaseModel):
+    """Body of ``POST /api/v1/chaos/{app}``; may be left out."""
+
+    namespace: str | None = None
+    """Defaults to the first watched namespace."""
+
+
+class ChaosRecipeResponse(CamelModel):
+    """One chaos button: the app it breaks, how, and what Argus will do."""
+
+    app: str
+    name: str
+    effect: str
+    then: str
+    wait_seconds: int
+    """How long until it may be broken again; 0 when it may be now."""
+
+
+class ChaosListResponse(CamelModel):
+    """Body of ``GET /api/v1/chaos``."""
+
+    namespace: str
+    recipes: list[ChaosRecipeResponse]
+
+
+class ChaosResponse(CamelModel):
+    """Body of ``POST /api/v1/chaos/{app}``: what was broken."""
+
+    app: str
+    namespace: str
+    recipe: str
+    effect: str
+    then: str
+
+
 class AppIncident(CamelModel):
     """An app's latest incident, as the graveyard shows it."""
 

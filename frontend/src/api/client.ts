@@ -6,6 +6,7 @@
  */
 
 import type { AppsResponse } from "../types/apps";
+import type { ChaosDone, ChaosList } from "../types/chaos";
 import type { AgentEvent, Health, Incident, IncidentEvent, Scenario } from "../types/incident";
 import type { Components } from "../types/status";
 
@@ -162,6 +163,16 @@ export function getHealth(): Promise<Health> {
 /** The Summoning Circle's checks. The backend keeps the answer for 10 seconds. */
 export function getComponents(): Promise<Components> {
   return request<Components>("/health/components");
+}
+
+/** The demo's chaos buttons, and how long until each may be used again. */
+export function listChaos(): Promise<ChaosList> {
+  return request<ChaosList>("/chaos");
+}
+
+/** Break one demo app on purpose. Needs the access code. */
+export function summonChaos(app: string): Promise<ChaosDone> {
+  return postJson<ChaosDone>(`/chaos/${encodeURIComponent(app)}`, {}, true);
 }
 
 export interface EventStreamHandlers {

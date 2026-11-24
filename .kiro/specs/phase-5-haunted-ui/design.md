@@ -95,9 +95,13 @@ frontend/src/
   ten open dashboards cost the cluster one read per namespace every 3 seconds.
 - The component checks live at `/api/v1/health/components` rather than in
   `/api/v1/health`, so the health check a container platform calls stays instant.
-- Chaos is built once at startup next to the other clients, only when
-  `DEMO_MODE=true` and `KUBERNETES_MODE=real`; it has its own field manager,
-  `argus-chaos`, so its writes are told apart from Argus's in the Deployment's history.
+- Chaos is built once at startup, only when `DEMO_MODE=true` and
+  `KUBERNETES_MODE=real`, and kept in `app.state.chaos`, never in the agent's
+  `Clients`. It acts as its own account, `argus-chaos`, by impersonation: that
+  account's Role may only get and patch the three demo apps, and Argus may act as it
+  and as no one else (`deploy/argus-chaos-rbac.yaml`, `make chaos-rbac`). Its field
+  manager, `argus-chaos`, tells its writes apart from Argus's in the Deployment's
+  history.
 
 ## Components and Interfaces
 
@@ -167,14 +171,14 @@ token goes when one is set.
 
 `GET` lists the recipes with what each does and how long until it may run again.
 `POST` breaks one victim and answers 202 with what it did. Errors: 404 outside the
-demo, 409 without a real cluster, 403 for an app that is not a victim or a namespace
-that is not watched, 400 for an app without a recipe, 429 with `Retry-After` when rate
-limited, and the access code's 401/403.
+demo, 409 without a real cluster or when the app is already broken that way, 403 for
+an app that is not a victim or a namespace that is not watched, 400 for an app without
+a recipe, 429 with `Retry-After` when rate limited, and the access code's 401.
 
 | App | Recipe | The patch |
 |---|---|---|
 | memory-zombie | Memory leak | container `app` memory limit 64Mi |
-| cursed-release | Cursed release | container `app` image `busybox:1.36-cursed` (does not exist) |
+| cursed-release | Cursed release | container `app` image `busybox:2.0-cursed` (does not exist; the same as `cluster/victims/broken/`) |
 | frozen-specter | Freeze now | container `app` env `FREEZE_REQUESTED_AT` = now |
 
 Rate limits: once per app every 90 seconds, and ten times in total every 10 minutes.

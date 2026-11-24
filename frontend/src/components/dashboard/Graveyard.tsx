@@ -9,6 +9,7 @@ import { useApps } from "../../state/useApps";
 import type { AppGrave, NamespaceProblem } from "../../types/apps";
 import type { Health } from "../../types/incident";
 import { CaseFileList } from "./CaseFileList";
+import { ChaosPanel } from "./ChaosPanel";
 import { Grave } from "./Grave";
 import { type GraveGroup, groupOf } from "./graveLook";
 import { Legend } from "./Legend";
@@ -249,6 +250,7 @@ export function Graveyard() {
           )}
 
           {waiting.length > 0 && <ApprovalStrip waiting={waiting} onReview={openApproval} />}
+          {health?.demoMode && health.kubernetesMode === "real" && <ChaosPanel />}
           {problems.length > 0 && <Problems problems={problems} />}
 
           {data === null && loading && <Placeholders />}

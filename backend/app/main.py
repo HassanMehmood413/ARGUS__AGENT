@@ -14,6 +14,7 @@ from app import __version__
 from app.api.agent import recover_interrupted_incidents
 from app.api.apps import ClusterReads
 from app.api.apps import router as apps_router
+from app.api.chaos import router as chaos_router
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.status import ComponentChecks
@@ -28,6 +29,7 @@ from app.config import (
     validate_telegram_settings,
 )
 from app.db.session import init_db
+from app.demo.chaos import build_chaos
 from app.integrations.clients import build_clients
 from app.integrations.llm import validate_llm_settings
 
@@ -70,6 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # One set of cluster clients for the whole application.  In real mode
         # this loads the cluster credentials and fails here if there are none.
         app.state.clients = build_clients(resolved)
+        # The demo's chaos buttons: only with DEMO_MODE on a real cluster, and
+        # kept apart from the clients the agent is given.
+        app.state.chaos = build_chaos(resolved)
         logger.info(
             "Cluster data: KUBERNETES_MODE=%s, watched namespaces %s, DRY_RUN=%s",
             resolved.kubernetes_mode,
@@ -120,6 +125,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router)
     app.include_router(status_router)
     app.include_router(apps_router)
+    app.include_router(chaos_router)
     app.include_router(incidents_router)
     app.include_router(webhooks_router)
     app.include_router(stream_router)

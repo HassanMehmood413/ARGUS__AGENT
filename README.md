@@ -230,6 +230,7 @@ reader at a time.
 | `make victims-status` | Show the demo apps and their pods |
 | `make victims-down` | Remove the demo apps |
 | `make rbac-check` | Apply Argus's permissions (`deploy/argus-rbac.yaml`), bind them in namespace `crypt`, and check them as Argus's service account |
+| `make chaos-rbac` | For the demo's chaos buttons (`DEMO_MODE=true`): the `argus-chaos` account, which may only read and patch the three demo apps, and Argus's right to act as it (`deploy/argus-chaos-rbac.yaml`) |
 | `make telegram-check` | Say which bot `TELEGRAM_BOT_TOKEN` belongs to, list the chats that write to it, or send a test message to `TELEGRAM_CHAT_ID` (see [Telegram](#telegram)) |
 
 ---
@@ -254,7 +255,7 @@ reader at a time.
 | `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
 | `WEBHOOK_TOKEN` | empty | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
 | `ACCESS_CODE` | empty | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
-| `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN` |
+| `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN`. With `KUBERNETES_MODE=real` it adds the "Summon chaos" buttons that break memory-zombie, cursed-release or frozen-specter on purpose: behind the access code, rate limited (once per app every 90 s, ten in 10 minutes), acting as the `argus-chaos` account (`make chaos-rbac`) |
 | `NOTIFY_SLACK_WEBHOOK_URL` | empty | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](#what-argus-tells-you)). A secret |
 | `NOTIFY_WEBHOOK_URL` | empty | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
 | `PUBLIC_BASE_URL` | `http://localhost:5173` | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |

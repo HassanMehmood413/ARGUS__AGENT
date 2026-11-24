@@ -47,7 +47,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R3, R5*
 
-- [ ] 5. **P5-T05: Summon chaos** *(owner: Claude)*
+- [x] 5. **P5-T05: Summon chaos** *(owner: Claude)*
 
   - `app/demo/chaos.py` (its own client, field manager `argus-chaos`), the recipes,
     the guards and rate limits; `GET/POST /api/v1/chaos`; Property 2.

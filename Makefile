@@ -18,7 +18,7 @@ HELM         := helm --kube-context $(KUBE_CONTEXT)
 .PHONY: dev dev-cluster test lint backend-check frontend-check frontend-lock \
         frontend-lock-check secret-scan db-reset \
         cluster-up cluster-down monitoring-up prometheus-forward \
-        victims-up victims-status victims-down rbac-check telegram-check \
+        victims-up victims-status victims-down rbac-check chaos-rbac telegram-check \
         backend-dev backend-dev-cluster frontend-dev backend-install frontend-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
@@ -199,6 +199,14 @@ rbac-check:
 	$(KUBECTL) apply -f deploy/argus-rbac.yaml
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/rbac/
 	cd $(BACKEND_DIR) && uv run python scripts/rbac_check.py --context $(KUBE_CONTEXT)
+
+# The demo's chaos buttons (DEMO_MODE=true): the argus-chaos account, which
+# may only read and patch the three demo apps, and Argus's right to act as it
+# (deploy/argus-chaos-rbac.yaml).  Not needed for anything but the demo.
+chaos-rbac:
+	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/00-namespace.yaml
+	$(KUBECTL) apply -f deploy/argus-rbac.yaml
+	$(KUBECTL) apply -f deploy/argus-chaos-rbac.yaml
 
 # ── Telegram ──────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,81 @@
+# The demo's chaos buttons (DEMO_MODE=true only; steering tech.md, "Demo chaos
+# tools"). Apply it only where the public demo runs; Argus needs nothing here to
+# do its own work.
+#
+# Chaos does not use Argus's permissions. Its client acts as a service account
+# of its own, argus-chaos, by impersonation, and argus-chaos may do two things:
+# read and patch the three demo apps that have a button (memory-zombie,
+# cursed-release, frozen-specter) in the namespace "crypt". Nothing else: no
+# other Deployment, no delete, no create. Argus may act as argus-chaos and as no
+# one else; there is no ClusterRoleBinding.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argus-chaos
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+    app.kubernetes.io/component: demo-chaos
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argus-chaos
+  namespace: crypt
+  labels:
+    app.kubernetes.io/name: argus-agent
+    app.kubernetes.io/component: demo-chaos
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["memory-zombie", "cursed-release", "frozen-specter"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argus-chaos
+  namespace: crypt
+  labels:
+    app.kubernetes.io/name: argus-agent
+    app.kubernetes.io/component: demo-chaos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argus-chaos
+subjects:
+  - kind: ServiceAccount
+    name: argus-chaos
+    namespace: argus
+---
+# Argus may act as argus-chaos, and as no other account.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argus-act-as-chaos
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+    app.kubernetes.io/component: demo-chaos
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["argus-chaos"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argus-act-as-chaos
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+    app.kubernetes.io/component: demo-chaos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argus-act-as-chaos
+subjects:
+  - kind: ServiceAccount
+    name: argus-agent
+    namespace: argus
