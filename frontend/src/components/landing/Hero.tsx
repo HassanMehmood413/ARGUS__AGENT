@@ -28,16 +28,16 @@ export function Hero() {
   const roomy = useMediaQuery("(min-width: 1024px)");
   return (
     <section id="top" aria-labelledby="pitch" className="relative overflow-clip">
-      {/* The grid's boxes keep lighting up softly here and there (the owner's
-          choice): a few squares at a time, each at its own moment, faint enough
-          never to compete with the words. */}
+      {/* The grid's boxes keep lighting up here and there (the owner's choice):
+          quickly, each at its own moment, so the background is always moving,
+          faint enough never to compete with the words. */}
       <AnimatedGridPattern
         width={48}
         height={48}
-        numSquares={roomy ? 20 : 9}
-        maxOpacity={0.15}
-        duration={2.5}
-        repeatDelay={1.2}
+        numSquares={roomy ? 30 : 12}
+        maxOpacity={0.18}
+        duration={1.2}
+        repeatDelay={0.6}
         weight={seenThroughFade}
         style={{ maskImage: FADE_MASK }}
         className="fill-stone-200/40 stroke-stone-200/70 text-signal"

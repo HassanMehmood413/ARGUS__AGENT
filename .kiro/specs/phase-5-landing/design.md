@@ -12,7 +12,7 @@ One long page that tells one story, in the order a visitor asks the questions
 | 3 | The problem | Which pain does it take away? | a race of two timelines (motion) |
 | 4 | Numbers | Is it real? | NumberTicker |
 | 5 | How it works | How does it work? | AnimatedBeam, GridPattern |
-| 6 | In your pocket | What does it feel like? (Telegram) | MagicCard |
+| 6 | In your pocket | What does it feel like? (Telegram and Slack) | MagicCard |
 | 7 | One incident | What exactly happens? (the log) | Terminal, AnimatedSpan, TypingAnimation |
 | 8 | Safety | Why can I let it touch my cluster? | none; six rules in a grid whose lines are signal orange, like the tiles of "How it works" (the owner's choice) |
 | 9 | Built with | What is it made of? | Marquee |
@@ -108,17 +108,25 @@ be read: in the first version "Traffic waiting" was gone after 0.6 seconds.
   written out.
 
 **Argus's messages** keep their look as notification cards (`NoticeCard`), in the
-Telegram section. Each card carries the plain label of the state language (steering
-`design.md`): Fixed, Needs your approval, Applying fix, Needs a human.
+Telegram and Slack section. Each card carries the plain label of the state language
+(steering `design.md`): Fixed, Needs your approval, Applying fix, Needs a human. The
+section names both channels: every message goes to Telegram and to Slack, the
+Approve and Reject buttons are Telegram's, and a Slack message links to the case
+file on the dashboard. Its four cards read clockwise in two columns (what it did,
+what it asks, the answer under the question, when it cannot help), and while they
+are on screen they take turns, 1.1 s each: only the card whose turn it is wears the
+orange border, with its message, and lifts a little (the owner's choice; arrows
+between the cards were tried and dropped).
 
 **Motion.** Each section moves at most one or two things, and only to say something:
 the cluster's story, the two ways race, the light runs along the beams, the log types
 itself, the "Built with" row drifts. Behind the hero, squares of the grid keep
-lighting up softly and fading, each at its own moment, so the background is always
-gently moving. The owner asked for the motion to keep going, so the cluster, the
-race, the grid, the beams and the steps keep moving while they are on the screen
-(steering `design.md` records the grid, the beams and the steps as the looping
-animations allowed near body text); no light runs round a card. Each of them
+lighting up and fading quickly (1.2 s each way), each at its own moment, so the
+background is always moving (a grid of filled, shifting boxes was tried and dropped:
+the owner preferred this one). The owner asked for the motion to keep going, so the
+cluster, the race, the grid, the beams, the steps and the Telegram and Slack cards
+keep moving while they are on the screen (steering `design.md` records them as the
+looping animations allowed near body text); no light runs round a card. Each of them
 animates only opacity or movement, which the browser does on the GPU without
 repainting: the grid's squares are HTML boxes with one keyframed fade each, and the
 hero's cards over the 3D scene have no backdrop blur (it would blur the moving scene
@@ -168,7 +176,7 @@ frontend/src/
 | `animated-beam.tsx` | the light runs along the beam itself, with an ease-in-out unless `ease` says otherwise (the original sweeps it across the whole container, so a short beam only flashes); `lightWidth` makes the light wider than its line; `active` starts it when the page says so; no moving light with reduced motion |
 | `marquee.tsx` | the repeated copies are hidden from screen readers |
 | `grid-pattern.tsx` | imports the SVG props type (the original uses the React namespace without importing it) |
-| `animated-grid-pattern.tsx` | the squares are HTML boxes with one keyframed opacity fade each, which the browser runs on the GPU (the original animates SVG rects with a repeat delay, in script, repainting the whole pattern every frame: about 80 ms of main-thread work a second, measured); each square starts at a random point of its cycle and pauses a random moment between cycles, so the grid never pulses (the original lights all squares within a few seconds, so they come and go together, with empty moments between); `weight` keeps squares where the hero's fade lets them be seen; no squares with reduced motion (the grid stays, still), none while it is off screen or its tab is in the background, and new random moments when it comes back. The hero asks for 20 squares on a wide screen, 9 on a narrow one |
+| `animated-grid-pattern.tsx` | the squares are HTML boxes with one keyframed opacity fade each, which the browser runs on the GPU (the original animates SVG rects with a repeat delay, in script, repainting the whole pattern every frame: about 80 ms of main-thread work a second, measured); each square starts at a random point of its cycle and pauses a random moment between cycles, so the grid never pulses (the original lights all squares within a few seconds, so they come and go together, with empty moments between); `weight` keeps squares where the hero's fade lets them be seen; no squares with reduced motion (the grid stays, still), none while it is off screen or its tab is in the background, and new random moments when it comes back. The hero asks for 30 squares on a wide screen, 12 on a narrow one, 1.2 s in, 0.6 s lit, 1.2 s out |
 | `text-animate.tsx` | still text with reduced motion |
 | `animated-shiny-text.tsx`, `magic-card.tsx` | unchanged, except `"use client"` removed (a Next.js marker Vite warns about) |
 
@@ -234,6 +242,7 @@ both, so the rest of the page never notices.
 | `src/components/landing/cluster/story.test.ts` | the captions follow the scene's timing, across the loop; every beat and caption stays up long enough to read |
 | `src/components/landing/HowItWorks.test.tsx` | an arrow between each two steps; the steps light up in turn, round and round; every tile has the orange border; nothing moves with reduced motion |
 | `src/components/magicui/animated-grid-pattern.test.tsx` | squares sit on cells, only where `weight` lets them, none off screen, in a background tab or with reduced motion |
+| `src/components/landing/TelegramSection.test.tsx` | the cards read clockwise in two columns; only the card whose turn it is wears the orange border, one after another; all of them with reduced motion |
 | `src/Root.test.tsx` | `/` is the landing page without a call to the backend, `/dashboard` the dashboard, `/incidents/:id` unchanged |
 | `src/App.test.tsx` | the dashboard, now rendered at `/dashboard`, behaves as before |
 

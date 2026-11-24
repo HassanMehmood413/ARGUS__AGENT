@@ -41,11 +41,12 @@ running but its readiness check fails (frozen-specter).
 - UI feedback 150-300 ms; storytelling 600-1200 ms; ease-out.
 - No endlessly looping animation next to body text. Exceptions, the owner's choice:
   behind the landing hero, squares of the grid keep fading in and out, each at its
-  own moment, faint (at most 15% signal orange, 2.5 s each way); in "How it works" a
-  light keeps running along every beam, in its direction, and the five steps under
-  the diagram light up one after another. None of them moves with reduced motion or
-  while it is off screen, and each animates only opacity or movement (the GPU's
-  work, never a repaint per frame).
+  own moment, quickly (1.2 s each way) and faint (at most 18% signal orange); in
+  "How it works" a light keeps running along every beam, in its direction, and the
+  five steps under the diagram light up one after another; the four Telegram and
+  Slack cards take turns wearing the orange border. None of them moves with reduced
+  motion or while it is off screen, and each animates only opacity or movement (the
+  GPU's work, never a repaint per frame).
 - Story text has to be readable: a caption or status line stays up for at least
   2.5 seconds.
 - Respect prefers-reduced-motion: replace animation with static states.

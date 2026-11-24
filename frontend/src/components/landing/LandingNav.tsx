@@ -5,7 +5,7 @@ import { OwlMark } from "@/components/OwlMark";
 const SECTIONS = [
   { href: "#problem", label: "The problem" },
   { href: "#how", label: "How it works" },
-  { href: "#telegram", label: "Telegram" },
+  { href: "#telegram", label: "Telegram & Slack" },
   { href: "#safety", label: "Safety" },
 ];
 

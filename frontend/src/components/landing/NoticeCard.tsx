@@ -17,8 +17,9 @@ export function NoticeCard({ notice, className }: { notice: Notice; className?: 
   return (
     <div
       className={cn(
-        "w-full rounded-2xl border bg-card p-4 text-left shadow-[0_1px_2px_rgba(12,10,9,0.04),0_12px_28px_-18px_rgba(12,10,9,0.25)]",
-        asks ? "border-orange-200" : "border-border",
+        // Grey at rest; the section gives it its orange border when the card it sits
+        // in has its turn (the owner's choice), so the colour change is a transition.
+        "w-full rounded-2xl border border-border bg-card p-4 text-left shadow-[0_1px_2px_rgba(12,10,9,0.04),0_12px_28px_-18px_rgba(12,10,9,0.25)] transition-colors duration-300",
         className,
       )}
     >

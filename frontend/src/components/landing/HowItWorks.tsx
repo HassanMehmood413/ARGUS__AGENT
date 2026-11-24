@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import { ArrowDown, ArrowRight, BellRing, Boxes, Brain, Send, type LucideIcon } from "lucide-react";
 import { useInView } from "motion/react";
 
@@ -9,6 +9,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { PARTIES, PIPELINE, type Party } from "./content";
+import { useLitStep } from "./useLitStep";
 
 /**
  * The beams' light, in seconds: it crosses a beam in `travel`, rests, and crosses it
@@ -19,20 +20,6 @@ const BEAM = { travel: 0.9, rest: 0.35, beat: 0.15, half: 0.625 };
 
 /** Milliseconds each of the five steps stays lit, one after another, round and round. */
 export const STEP_MS = 900;
-
-/**
- * Which step is lit: one after another while the steps are on screen, none with
- * reduced motion (then all of them simply stand there, with their arrows).
- */
-function useLitStep(running: boolean, count: number): number | null {
-  const [step, setStep] = useState(0);
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => setStep((current) => (current + 1) % count), STEP_MS);
-    return () => clearInterval(timer);
-  }, [running, count]);
-  return running ? step : null;
-}
 
 /** "01 Detect", or "04 Fix · 05 Verify": the steps a party takes part in. */
 function stepsOf(party: Party): string {
@@ -99,7 +86,7 @@ export function HowItWorks() {
   const reduced = useReducedMotion();
   const steps = useRef<HTMLOListElement>(null);
   const stepsOnScreen = useInView(steps, { amount: 0.4 });
-  const litStep = useLitStep(stepsOnScreen && !reduced, PIPELINE.length);
+  const litStep = useLitStep(stepsOnScreen && !reduced, PIPELINE.length, STEP_MS);
 
   const beam = {
     containerRef: container,

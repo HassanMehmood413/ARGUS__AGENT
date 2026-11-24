@@ -109,7 +109,7 @@ describe("The landing page", () => {
 
   it("explains how Argus talks: what it did, when it asks, how it answers, when it cannot help", () => {
     renderLanding();
-    const section = screen.getByRole("region", { name: /a colleague on telegram/i });
+    const section = screen.getByRole("region", { name: /a colleague on telegram or slack/i });
     const points = [/tells you what it did/i, /asks before anything major/i, /same thread/i, /cannot help/i];
     for (const name of points) {
       expect(within(section).getByRole("heading", { level: 3, name })).toBeVisible();

@@ -17,7 +17,7 @@ export const PITCH = {
   promise: "Argus fixes it, and only wakes you when it matters.",
   summary:
     "Argus is an AI on-call agent for Kubernetes. When an app breaks, it reads the " +
-    "evidence, finds the root cause, fixes what is safe by itself, asks you in Telegram " +
+    "evidence, finds the root cause, fixes what is safe by itself, asks you in Telegram or Slack " +
     "before anything risky, and checks that every fix really worked.",
   badge: "Built for Kiroween 2026",
   /** Shown after the badge from small screens up; the summary says it on a phone. */
@@ -228,7 +228,7 @@ export const PARTIES = {
 export const PIPELINE: Step[] = [
   { name: "Detect", text: "Prometheus sees an app break; Alertmanager calls Argus." },
   { name: "Investigate", text: "Pods, logs, events, revisions and metrics: the evidence, secrets removed." },
-  { name: "Approve", text: "Low risk runs by itself. Anything bigger asks you in Telegram." },
+  { name: "Approve", text: "Low risk runs by itself. Anything bigger asks you in Telegram or Slack." },
   { name: "Fix", text: "One allowlisted patch, at most once, inside its bounds." },
   { name: "Verify", text: "Watches the app until it is healthy, or tells you it is not." },
 ];
