@@ -88,6 +88,9 @@ Deployment, so that Argus can resolve incidents and not only describe them.
    the built-in demo data cannot be changed.
 8. A write that the cluster rejects SHALL end the incident `failed`, with the cluster's
    reason in the report, and SHALL NOT be retried.
+9. WHEN the Deployment's revision at the time of the write differs from its revision in
+   the incident's evidence, THE System SHALL refuse the fix and write nothing: it was
+   made for what was running then.
 
 ### R2 — Snapshots
 

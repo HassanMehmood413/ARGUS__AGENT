@@ -174,6 +174,7 @@ async def execute_action(
     params: Mapping[str, Any],
     settings: Settings,
     client: KubernetesClient | None = None,
+    diagnosed_revision: int | None = None,
 ) -> ActionRecord:
     """Run one allowlisted action and return its record.
 
@@ -189,6 +190,12 @@ async def execute_action(
         client: Kubernetes client to use: the application's client, passed
                 down by the ``apply_fix`` node.  When omitted, the client for
                 ``settings.kubernetes_mode`` is built.
+        diagnosed_revision: The revision the Deployment had when Argus
+                diagnosed it.  When the live Deployment is at another one, its
+                pod template changed in between (somebody deployed, restarted
+                or rolled it back while the fix waited for approval): the fix
+                was made for what ran then, and it is refused.  None or 0: not
+                known, not checked.
 
     Returns:
         An ``ActionRecord``.  With DRY_RUN=true its status is ``dry_run`` and
@@ -266,6 +273,16 @@ async def execute_action(
         return record(
             "refused",
             f"Deployment {deployment} no longer exists in {namespace}; nothing was changed.",
+        )
+    if diagnosed_revision and before.revision and before.revision != diagnosed_revision:
+        # A rollback to "the previous revision" would otherwise return to the
+        # broken release that a person has just replaced.
+        return record(
+            "refused",
+            f"{deployment} changed after Argus diagnosed it: it was at revision "
+            f"{diagnosed_revision} and is at revision {before.revision} now. The fix was "
+            "made for what was running then, so it was not applied. Nothing was changed.",
+            before=before,
         )
     try:
         resolved = check_bounds(action_name, wanted, before, revisions, settings)

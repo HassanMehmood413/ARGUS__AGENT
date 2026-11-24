@@ -69,15 +69,23 @@ async def apply_fix(
 
     client = clients.kubernetes if clients is not None else None
     records: list[ActionRecord] = []
+    # The fix was made for the Deployment as it was diagnosed.  Its approval can
+    # come hours later; if the pod template changed in between, the first action
+    # is refused.  A later action of the same fix follows Argus's own write,
+    # whose new revision the cluster has not numbered yet, so it is not checked.
+    expected_revision = _diagnosed_revision(state)
     for action in proposed_actions:
         logger.info("apply_fix: executing %s", action["name"])
         if settings.dry_run:
             record = await execute_action(action["name"], action["params"], settings, client)
         else:
-            record = await _at_most_once(str(incident_id), action, settings, client)
+            record = await _at_most_once(
+                str(incident_id), action, settings, client, expected_revision
+            )
         records.append(record)
         if record.status not in _DONE:
             break
+        expected_revision = None
 
     result = AgentState(action_results=[r.model_dump(mode="json") for r in records])
     if records:
@@ -86,11 +94,20 @@ async def apply_fix(
     return result
 
 
+def _diagnosed_revision(state: AgentState) -> int | None:
+    """The revision the Deployment had in the evidence, or None when the
+    evidence does not say (no Deployment was found, or its revision is unknown)."""
+    deployment = (state.get("evidence") or {}).get("deployment") or {}
+    revision = deployment.get("revision") if isinstance(deployment, dict) else None
+    return revision if isinstance(revision, int) and revision > 0 else None
+
+
 async def _at_most_once(
     incident_id: str,
     action: ProposedAction,
     settings: Settings,
     client: KubernetesClient | None,
+    diagnosed_revision: int | None = None,
 ) -> ActionRecord:
     """Claim the action, write it if the claim is new, and complete the claim.
 
@@ -101,7 +118,9 @@ async def _at_most_once(
     claim = await asyncio.to_thread(claim_intent, incident_id, action["name"], action["params"])
     if not claim.created:
         return _earlier(claim, action)
-    record = await execute_action(action["name"], action["params"], settings, client)
+    record = await execute_action(
+        action["name"], action["params"], settings, client, diagnosed_revision
+    )
     await asyncio.to_thread(complete_intent, claim.intent_id, record)
     return record
 

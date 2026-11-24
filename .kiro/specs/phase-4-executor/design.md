@@ -100,6 +100,17 @@ with (for a rollback without a revision, the revision it returns to), and raises
 A refusal is not a failure of Argus: the Deployment changed since the evidence was
 taken. The incident ends `escalated` with the reason.
 
+**A Deployment that changed since the diagnosis.** An approval can come hours later.
+Before the bounds, `execute_action(..., diagnosed_revision)` compares the live
+Deployment's revision with the one in the evidence; when they differ (somebody
+deployed, restarted or rolled it back in between), the action is refused and nothing
+is written. `apply_fix` passes the evidence's revision for the first action of a fix
+only: the cluster's answer to Argus's own first write still carries the old revision
+number, so a second action of the same fix is not checked against it. An unknown
+revision (none in the evidence, or none on the live Deployment) is not checked.
+Without this rule a late rollback "to the previous revision" would return to the
+broken release that a person had just replaced.
+
 ### Intents
 
 Table `action_intent`: `id`, `incident_id`, `action`, `namespace`, `deployment_name`,
@@ -571,6 +582,13 @@ the data names an incident awaiting approval, and no decision was recorded befor
 
 **Validates: Requirements 12.7, 12.8**
 
+### Property 10: A fix is written only to the revision it was made for
+
+For any revision in the evidence and any live revision, a write is sent exactly when
+the two are the same.
+
+**Validates: Requirements 1.9**
+
 ## Error Handling
 
 | Situation | Handling |
@@ -579,6 +597,7 @@ the data names an incident awaiting approval, and no decision was recorded befor
 | A write gets no answer | Record `uncertain`; incident `escalated`: the change may or may not have been made; no retry |
 | The Deployment cannot be read before the write | Record `failed`; nothing written; incident `failed` |
 | The live Deployment is out of bounds | Intent `refused`; incident `escalated` with the reason |
+| The Deployment changed since the diagnosis | Intent `refused`; nothing written; incident `escalated` naming both revisions |
 | The Deployment no longer exists | `refused`; `escalated` |
 | An intent for the action exists | No write; reuse (`applied`), or `escalated` (`started`), or nothing (`refused`, `failed`) |
 | A read fails during verification | Counts as "not yet healthy"; noted in the verification |
@@ -598,6 +617,7 @@ the data names an incident awaiting approval, and no decision was recorded befor
 |---|---|
 | `tests/test_kubernetes_writes.py` | The four patches on the recorded cluster: bodies, content types, field manager, snapshots; the fake refuses |
 | `tests/test_bounds.py` | Every row of the bounds table; Property 2 |
+| `tests/test_stale_fix.py` | A fix approved after the Deployment changed is refused, the late rollback it prevents, a two-action fix; Property 10 |
 | `tests/test_intents.py` | Claim, complete, reuse, crash in between; Property 3 |
 | `tests/test_verify.py` | Healthy, not recovered, stability window, read errors, timeout; Property 5 (time is simulated) |
 | `tests/test_cooldown.py` | Held back within the window, not after it, not for dry runs; Property 4 |

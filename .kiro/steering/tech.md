@@ -70,6 +70,12 @@
   human, whatever CONFIDENCE_THRESHOLD is. The severity of an incident never changes
   how a fix is approved.
 
+- A fix is applied only to the Deployment as it was diagnosed. An approval can come
+  hours later; when the Deployment's revision is no longer the one in the evidence
+  (somebody deployed, restarted or rolled it back in between), the fix is refused and
+  nothing is written. Without this, a late rollback "to the previous revision" would
+  return to the broken release that a person had just replaced.
+
 - The LLM key goes to the endpoint in OPENAI_BASE_URL and nowhere else; a key and an
   endpoint that do not belong together stop the application. A provider's error text
   is never logged, stored or returned (kind and HTTP status only): it can quote the key.
