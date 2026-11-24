@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     """Most LLM calls for one incident, retries included.  Argus retries a
     failed call at most once, so 2 means one call and one retry."""
 
+    llm_daily_token_budget: int = Field(default=0, ge=0)
+    """Most tokens (sent and received) the LLM may use per day, counted from
+    midnight UTC.  0 means no limit.  Once reached, the built-in rules diagnose
+    until midnight, and any fix they propose waits for a person: the bill
+    stays bounded and the agent keeps working (a public demo needs this)."""
+
     # ── Agent routing ─────────────────────────────────────────────────────────
 
     confidence_threshold: float = 0.8

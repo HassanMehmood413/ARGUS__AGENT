@@ -41,6 +41,7 @@ from app.config import Settings
 from app.db.models import Incident
 from app.integrations.clients import Clients
 from app.integrations.kubernetes import KubernetesError
+from app.integrations.llm_budget import tokens_used_today
 from app.integrations.telegram import approvals_possible
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
@@ -113,8 +114,11 @@ def last_diagnosis_source(session: Session) -> str | None:
     return source if isinstance(source, str) else None
 
 
-def llm_check(settings: Settings, last_source: str | None) -> LlmCheck:
-    """How diagnoses are made, from the settings and the last diagnosis."""
+def llm_check(
+    settings: Settings, last_source: str | None, tokens_today: int = 0
+) -> LlmCheck:
+    """How diagnoses are made, from the settings, the last diagnosis and the
+    tokens used today."""
     if settings.llm_provider != "openai":
         return LlmCheck(
             ok=True,
@@ -122,6 +126,18 @@ def llm_check(settings: Settings, last_source: str | None) -> LlmCheck:
             model=None,
             message="Diagnosis by the built-in rules: no model is called.",
         )
+    budget = settings.llm_daily_token_budget
+    if budget > 0 and tokens_today >= budget:
+        return LlmCheck(
+            ok=False,
+            provider="openai",
+            model=settings.openai_model,
+            message=(
+                f"Today's budget is used up ({tokens_today:,} of {budget:,} tokens): "
+                "the built-in rules diagnose until midnight UTC."
+            ),
+        )
+    usage = f" {tokens_today:,} of {budget:,} tokens used today." if budget > 0 else ""
     if last_source == "fallback":
         ok, message = (
             False,
@@ -133,7 +149,9 @@ def llm_check(settings: Settings, last_source: str | None) -> LlmCheck:
         ok, message = True, "The last diagnosis came from the built-in rules."
     else:
         ok, message = True, "No diagnosis yet: the model is asked about the next incident."
-    return LlmCheck(ok=ok, provider="openai", model=settings.openai_model, message=message)
+    return LlmCheck(
+        ok=ok, provider="openai", model=settings.openai_model, message=message + usage
+    )
 
 
 def notifications_check(settings: Settings, clients: Clients) -> NotificationsCheck:
@@ -176,6 +194,11 @@ async def check_components(
     kubernetes, metrics = await asyncio.gather(
         kubernetes_check(settings, clients, reads), clients.metrics.check()
     )
+    tokens_today = (
+        await asyncio.to_thread(tokens_used_today)
+        if settings.llm_provider == "openai" and settings.llm_daily_token_budget > 0
+        else 0
+    )
     real = settings.kubernetes_mode == "real"
     return ComponentsResponse(
         checked_at=datetime.now(UTC),
@@ -185,7 +208,7 @@ async def check_components(
             message=metrics.message,
             address=without_credentials(settings.prometheus_url) if real else None,
         ),
-        llm=llm_check(settings, last_diagnosis_source(session)),
+        llm=llm_check(settings, last_diagnosis_source(session), tokens_today),
         notifications=notifications_check(settings, clients),
         alertmanager_snippet=alertmanager_snippet(settings),
     )

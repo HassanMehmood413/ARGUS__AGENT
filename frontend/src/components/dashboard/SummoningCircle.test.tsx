@@ -86,6 +86,7 @@ beforeEach(() => {
     accessCodeRequired: false,
     demoMode: false,
     confidenceThreshold: 0.8,
+    llmBudgetReached: false,
   });
   vi.mocked(client.openEventStream).mockReturnValue(() => {});
   getComponents.mockResolvedValue(components());
@@ -173,5 +174,16 @@ describe("the Summoning Circle (spec phase-5-haunted-ui R3)", () => {
       "/setup",
     );
     await waitFor(() => expect(document.title).toBe("The Summoning Circle · Argus Agent"));
+  });
+
+  it("says on every page when today's model budget is used up", async () => {
+    const health = await client.getHealth();
+    vi.mocked(client.getHealth).mockResolvedValue({ ...health, llmBudgetReached: true });
+    await renderSetup();
+    expect(
+      await screen.findByText(
+        "Today's model budget is used up: until midnight UTC the built-in rules diagnose, and every fix waits for a person.",
+      ),
+    ).toBeVisible();
   });
 });

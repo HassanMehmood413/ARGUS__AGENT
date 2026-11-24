@@ -285,4 +285,6 @@ export interface Health {
   demoMode: boolean;
   /** Below this confidence (0 to 1) Argus never fixes anything by itself. */
   confidenceThreshold: number;
+  /** Today's LLM_DAILY_TOKEN_BUDGET is used up: the rules diagnose until midnight UTC. */
+  llmBudgetReached: boolean;
 }

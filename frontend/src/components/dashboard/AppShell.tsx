@@ -183,6 +183,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             {health?.accessCodeRequired && <Unlock />}
           </div>
         </div>
+        {health?.llmBudgetReached && (
+          <p
+            role="status"
+            className="border-t border-border bg-signal-soft px-4 py-2 text-center text-sm text-signal-ink"
+          >
+            Today's model budget is used up: until midnight UTC the built-in rules diagnose, and
+            every fix waits for a person.
+          </p>
+        )}
       </header>
       <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10">
         {children}

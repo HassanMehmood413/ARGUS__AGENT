@@ -95,6 +95,7 @@ beforeEach(() => {
     accessCodeRequired: false,
     demoMode: false,
     confidenceThreshold: 0.8,
+    llmBudgetReached: false,
   });
   getIncidentEvents.mockResolvedValue([]);
   openEventStream.mockImplementation((handlers) => {
@@ -375,6 +376,7 @@ describe("incident case file", () => {
       accessCodeRequired: false,
       demoMode: false,
       confidenceThreshold: 0.8,
+      llmBudgetReached: false,
     });
     await renderApp();
     expect(

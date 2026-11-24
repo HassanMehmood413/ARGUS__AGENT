@@ -16,6 +16,7 @@ from app import __version__
 from app.api.deps import SettingsDep
 from app.api.schemas import HealthResponse
 from app.config import access_code_required
+from app.integrations.llm_budget import budget_reached
 
 router = APIRouter(prefix="/api/v1", tags=["health"])
 
@@ -33,4 +34,5 @@ def health(settings: SettingsDep) -> HealthResponse:
         access_code_required=access_code_required(settings),
         demo_mode=settings.demo_mode,
         confidence_threshold=settings.confidence_threshold,
+        llm_budget_reached=settings.llm_provider == "openai" and budget_reached(settings),
     )

@@ -248,6 +248,7 @@ reader at a time.
 | `LLM_TIMEOUT_SECONDS` | `30` | Longest one LLM call may take, in seconds (1–120) |
 | `LLM_MAX_OUTPUT_TOKENS` | `1200` | Most tokens one LLM answer may have (100–4000); enough for a structured diagnosis, small enough to bound the cost |
 | `MAX_LLM_CALLS_PER_INCIDENT` | `2` | Most LLM calls for one incident, retries included (1–5). Only a timeout, a connection error, a rate limit or a server error is retried, and only once. When no call gives a usable answer, the built-in rules diagnose the incident, and any fix they propose waits for approval |
+| `LLM_DAILY_TOKEN_BUDGET` | `0` | Most tokens (sent and received) the LLM may use per day, from midnight UTC; `0` means no limit. Once reached, the built-in rules diagnose until midnight, any fix they propose waits for approval, and the dashboard says so. A diagnosis uses a few thousand tokens |
 | `KUBERNETES_MODE` | `fake` | Where cluster data comes from: `fake` (built-in demo apps, no cluster needed) or `real` (read the cluster and Prometheus) |
 | `KUBERNETES_CONTEXT` | empty | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
 | `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |

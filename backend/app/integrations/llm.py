@@ -56,6 +56,7 @@ LLM_FAILURE_KINDS = frozenset(
         "truncated",
         "invalid_output",
         "budget",
+        "daily_limit",
     }
 )
 

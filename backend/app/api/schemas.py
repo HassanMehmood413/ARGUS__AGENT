@@ -317,3 +317,6 @@ class HealthResponse(CamelModel):
     confidence_threshold: float
     """Below this confidence Argus never fixes anything by itself (the case
     file's meter shows it)."""
+    llm_budget_reached: bool
+    """Today's LLM_DAILY_TOKEN_BUDGET is used up: the built-in rules diagnose
+    until midnight UTC, and the dashboard says so."""

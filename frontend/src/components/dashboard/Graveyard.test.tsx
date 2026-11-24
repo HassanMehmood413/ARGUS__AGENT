@@ -48,6 +48,7 @@ beforeEach(() => {
     accessCodeRequired: false,
     demoMode: false,
     confidenceThreshold: 0.8,
+    llmBudgetReached: false,
   });
   vi.mocked(client.openEventStream).mockReturnValue(() => {});
 });

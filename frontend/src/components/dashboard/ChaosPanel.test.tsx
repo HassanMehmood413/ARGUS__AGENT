@@ -36,6 +36,7 @@ const DEMO: Health = {
   accessCodeRequired: true,
   demoMode: true,
   confidenceThreshold: 0.8,
+  llmBudgetReached: false,
 };
 
 function buttons(wait: Partial<Record<string, number>> = {}): ChaosList {

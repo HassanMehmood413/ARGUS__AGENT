@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from app.agents.diagnosis import Diagnosis, IncidentContext
@@ -11,7 +12,8 @@ from app.agents.patterns import alert_already_over, diagnose_from_patterns
 from app.agents.state import AgentState
 from app.config import Settings
 from app.integrations.clients import Clients, build_clients
-from app.integrations.llm import LLMCall, LLMUnavailableError
+from app.integrations.llm import FakeLLM, LLMCall, LLMUnavailableError
+from app.integrations.llm_budget import budget_reached
 
 logger = logging.getLogger(__name__)
 
@@ -23,15 +25,19 @@ def fallback(hint: Diagnosis, failure: LLMUnavailableError) -> Diagnosis:
     (``may_auto_apply``), and the diagnosis says why.
     """
     status = f", HTTP {failure.status}" if failure.status is not None else ""
+    why = (
+        "Today's LLM budget (LLM_DAILY_TOKEN_BUDGET) is used up"
+        if failure.kind == "daily_limit"
+        else f"The LLM gave no usable answer ({failure.kind}{status})"
+    )
     return hint.model_copy(
         update={
             "source": "fallback",
             "model": None,
             "prompt_version": None,
             "reasoning": (
-                f"The LLM gave no usable answer ({failure.kind}{status}), so the built-in "
-                "rules diagnosed this incident; any fix they propose waits for a human. "
-                f"{hint.reasoning}"
+                f"{why}, so the built-in rules diagnosed this incident; any fix they "
+                f"propose waits for a human. {hint.reasoning}"
             ).strip(),
         }
     )
@@ -78,7 +84,13 @@ async def analyze(
     else:
         llm = (clients or build_clients(settings)).llm
         hint = diagnose_from_patterns(context, settings)
+        # The rules cost nothing; a model is asked only while today's budget lasts.
+        over_budget = not isinstance(llm, FakeLLM) and await asyncio.to_thread(
+            budget_reached, settings
+        )
         try:
+            if over_budget:
+                raise LLMUnavailableError("daily_limit")
             proposed = await llm.diagnose(context, hint, calls)
         except LLMUnavailableError as failure:
             logger.warning(

@@ -20,8 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, event
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -52,14 +53,38 @@ class SchemaVersionError(RuntimeError):
         )
 
 
+BUSY_TIMEOUT_MS = 5000
+"""How long a connection waits for another writer before "database is locked"."""
+
+
+def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
+    """Set on every new connection.
+
+    Write-ahead logging lets the dashboard read while an agent run writes
+    (it is a property of the file, so the LangGraph checkpointer's own
+    connection gets it too); the busy timeout makes a second writer wait
+    instead of failing; NORMAL sync is safe with WAL and much faster.
+    """
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+    finally:
+        cursor.close()
+
+
 def _make_engine(database_url: str) -> Engine:
     """Build a SQLite engine for *database_url*."""
-    return create_engine(
+    engine = create_engine(
         database_url,
         # echo=False keeps logs clean; set to True temporarily for SQL debugging.
         echo=False,
         connect_args={"check_same_thread": False},  # required for SQLite
     )
+    if engine.dialect.name == "sqlite":
+        event.listen(engine, "connect", _sqlite_pragmas)
+    return engine
 
 
 # Module-level engine — created once and reused for the process lifetime.
