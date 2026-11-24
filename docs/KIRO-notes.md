@@ -370,4 +370,7 @@ container image.
   "Fixed" 46 and 49 seconds after the dashboard opened; frozen-specter, frozen with its
   chaos button, was restarted by Argus itself and "Fixed" after 222 seconds;
   crash-wraith, whose own code crashes, was left to a human. No long task in the
-  browser.
+  browser. Then, with the Telegram settings added to the cluster's Secret, the owner
+  approved a memory fix from Telegram: Argus asked one second after the alert, the tap
+  was recorded three seconds later, and the fix was verified and answered in the same
+  thread 31 seconds after the alert.

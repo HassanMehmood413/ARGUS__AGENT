@@ -55,7 +55,7 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
 
   *Covers: R4, R5*
 
-- [ ] 6. **P5-T06: The demo through the UI** *(owner: Claude, with the owner)*
+- [x] 6. **P5-T06: The demo through the UI** *(owner: Claude, with the owner)*
 
   - On the kind cluster with `DEMO_MODE=true`: each chaos button, from the grave
     breaking to "Fixed", through the UI only; approvals from the dashboard and from
@@ -73,8 +73,10 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
     Done (2026-11-24): the README says how to run Argus with Docker and how to install
     it in a cluster; the notes have Phase 5. The demo through the UI also ran with
     Argus installed inside a fresh kind cluster (`make cluster-install`): every fixable
-    app reached "Fixed", approvals from the dashboard. An approval from Telegram in that
-    setup is still to be shown.
+    app reached "Fixed", approvals from the dashboard. Then, in the same setup, the
+    owner approved from Telegram: Argus asked one second after the alert, the tap was
+    recorded three seconds later, and the fix was verified and answered in the thread
+    31 seconds after the alert.
 
   *Covers: R4.4, R5.4*
 
