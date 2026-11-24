@@ -147,7 +147,21 @@ OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 """Where the key goes when OPENAI_BASE_URL is empty."""
 
 _OPENROUTER_HOST = "openrouter.ai"
-_OPENROUTER_KEY_PREFIX = "sk-or-"
+
+_PROVIDER_ENDPOINTS = (
+    ("OpenRouter", "sk-or-", "openrouter.ai", "https://openrouter.ai/api/v1"),
+    ("Anthropic", "sk-ant-", "api.anthropic.com", "https://api.anthropic.com/v1"),
+    (
+        "Google Gemini",
+        "AIza",
+        "generativelanguage.googleapis.com",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+    ),
+    ("xAI", "xai-", "api.x.ai", "https://api.x.ai/v1"),
+)
+_COMPATIBILITY_HOSTS = frozenset(
+    {"api.anthropic.com", "generativelanguage.googleapis.com", "api.x.ai"}
+)
 
 
 def _endpoint_host(base_url: str) -> str:
@@ -161,30 +175,33 @@ def _is_openrouter(host: str) -> bool:
 def check_key_matches_endpoint(api_key: str, base_url: str) -> None:
     """Refuse a key and an endpoint that do not belong together.
 
-    An API key must only ever be sent to the provider that issued it.  The one
-    mistake this catches is easy to make: an OpenRouter key stored as
-    ``OPENAI_API_KEY`` while ``OPENAI_BASE_URL`` is empty would be sent to
-    OpenAI's servers.  OpenRouter keys are recognisable by their prefix, so a
-    key of that form is accepted only for OpenRouter's endpoint, and
-    OpenRouter's endpoint only with a key of that form.
+    Recognisable OpenRouter, Anthropic, Gemini and xAI keys must use their
+    provider's endpoint. Those endpoints also require the matching key prefix.
+    This catches a provider key stored as ``OPENAI_API_KEY`` with an empty or
+    unrelated ``OPENAI_BASE_URL`` before the SDK can send it elsewhere.
 
     Raises ValueError.  The message names the two settings and never contains
     any part of the key.
     """
-    endpoint_is_openrouter = _is_openrouter(_endpoint_host(base_url))
-    key_is_openrouter = api_key.startswith(_OPENROUTER_KEY_PREFIX)
-    if key_is_openrouter and not endpoint_is_openrouter:
-        raise ValueError(
-            "OPENAI_API_KEY holds an OpenRouter key, but OPENAI_BASE_URL does not point "
-            "at OpenRouter. Refusing to continue: the key would be sent to another "
-            "provider. Set OPENAI_BASE_URL=https://openrouter.ai/api/v1."
+    host = _endpoint_host(base_url)
+    for provider, prefix, expected_host, url in _PROVIDER_ENDPOINTS:
+        endpoint_matches = host == expected_host or (
+            provider == "OpenRouter" and _is_openrouter(host)
         )
-    if endpoint_is_openrouter and not key_is_openrouter:
-        raise ValueError(
-            "OPENAI_BASE_URL points at OpenRouter, but OPENAI_API_KEY is not an "
-            "OpenRouter key. Refusing to continue: the key would be sent to another "
-            "provider. Use an OpenRouter key, or clear OPENAI_BASE_URL."
-        )
+        key_matches = api_key.startswith(prefix)
+        article = "an" if provider in {"OpenRouter", "Anthropic", "xAI"} else "a"
+        if key_matches and not endpoint_matches:
+            raise ValueError(
+                f"OPENAI_API_KEY holds {article} {provider} key, but OPENAI_BASE_URL "
+                f"does not point at {provider}. Refusing to continue: the key would "
+                f"be sent to another provider. Set OPENAI_BASE_URL={url}."
+            )
+        if endpoint_matches and not key_matches:
+            raise ValueError(
+                f"OPENAI_BASE_URL points at {provider}, but OPENAI_API_KEY is not "
+                f"{article} {provider} key. Refusing to continue: the key would be "
+                f"sent to another provider. Use {article} {provider} key."
+            )
 
 
 def validate_llm_settings(settings: Settings) -> None:
@@ -236,6 +253,11 @@ class OpenAIProvider(LLMProvider):
         # from the OPENAI_BASE_URL environment variable on its own, and a stray
         # variable could redirect the key.
         base_url = settings.openai_base_url or OPENAI_DEFAULT_BASE_URL
+        host = _endpoint_host(base_url)
+        self._compatibility_defaults = host in _COMPATIBILITY_HOSTS
+        headers = {}
+        if host == "api.anthropic.com" and settings.anthropic_workspace_id:
+            headers["anthropic-workspace-id"] = settings.anthropic_workspace_id
 
         # Imported here so the openai package is only loaded when it is used.
         import openai  # noqa: PLC0415
@@ -248,6 +270,7 @@ class OpenAIProvider(LLMProvider):
             max_retries=0,
             timeout=float(settings.llm_timeout_seconds),
             http_client=http_client,
+            default_headers=headers,
         )
         self.model = settings.openai_model
         self._timeout = float(settings.llm_timeout_seconds)
@@ -315,8 +338,14 @@ class OpenAIProvider(LLMProvider):
                     {"role": "user", "content": prompt.user},
                 ],
                 response_format=LLMDiagnosis,
-                temperature=0,
-                max_completion_tokens=self._max_output_tokens,
+                # Native compatibility endpoints differ in sampling and token
+                # controls. Keep their model defaults and use max_tokens;
+                # OpenAI/OpenRouter retain the existing request contract.
+                temperature=openai.omit if self._compatibility_defaults else 0,
+                max_completion_tokens=(
+                    openai.omit if self._compatibility_defaults else self._max_output_tokens
+                ),
+                max_tokens=self._max_output_tokens if self._compatibility_defaults else openai.omit,
                 timeout=self._timeout,
             )
         except openai.LengthFinishReasonError:

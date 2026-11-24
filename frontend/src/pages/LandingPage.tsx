@@ -1,6 +1,9 @@
 import { MotionConfig } from "motion/react";
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 
 import { BuiltWith } from "@/components/landing/BuiltWith";
+import { ConnectSection } from "@/components/landing/ConnectSection";
 import { FinalCta, LandingFooter } from "@/components/landing/FinalCta";
 import { Hero } from "@/components/landing/Hero";
 import { HowItWorks } from "@/components/landing/HowItWorks";
@@ -18,6 +21,12 @@ import { TelegramSection } from "@/components/landing/TelegramSection";
  * background and its focus ring (index.css).
  */
 export default function LandingPage() {
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#connect") {
+      document.getElementById("connect")?.scrollIntoView?.({ block: "start" });
+    }
+  }, [hash]);
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -41,6 +50,7 @@ export default function LandingPage() {
           <Safety />
           <BuiltWith />
           <FinalCta />
+          <ConnectSection />
         </main>
         <LandingFooter />
       </div>

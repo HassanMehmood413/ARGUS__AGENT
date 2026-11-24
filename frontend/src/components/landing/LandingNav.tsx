@@ -36,12 +36,12 @@ export function LandingNav() {
             </li>
           ))}
           <li>
-            <Link
-              to="/connect"
+            <a
+              href="#connect"
               className="transition-colors duration-200 hover:text-signal-ink"
             >
               Connect your cluster
-            </Link>
+            </a>
           </li>
         </ul>
         <Link

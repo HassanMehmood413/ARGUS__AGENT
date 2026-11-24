@@ -14,6 +14,22 @@ environment file or local database included.
 
 ## Installation and recovery on a fresh cluster
 
+The table above records the original installation rehearsal. The subsequent
+landing-section and provider update passes Ruff, strict mypy, **1,924 backend
+tests**, TypeScript, **223 frontend tests** and a production build. A source-only
+export passes gitleaks. The running Vite server at port 5173 serves the updated
+landing section and all five AI choices, with a healthy real-cluster API proxy.
+
+Regression tests cover the legacy route redirect, the form's position at the end
+of the landing page, clearing credentials on provider/channel changes, single
+notification selection, local-only downloads, explicit context commands, rejected
+shell punctuation and the alternative dashboard port. Actual SDK transport tests
+use mock HTTP responses to check Anthropic, Gemini and xAI URLs, authorization,
+strict structured output, token limits and the Anthropic-only workspace header.
+Paid provider calls have not been tested with live keys. Browser access was
+unavailable for this update; the 30 browser checks above apply to the original
+rehearsal, not a new visual check of the updated form.
+
 A separate kind cluster, `argus-verify`, was created alongside the existing demo.
 It had the five victim Deployments, a default storage class and no Prometheus or
 Alertmanager. A file downloaded through Connect installed Argus with a scoped
@@ -40,9 +56,10 @@ it. These are local integration measurements, not a production SLA.
 ## Evidence
 
 - [Dashboard after real recovery](images/dashboard.png)
-- [Connect page](images/connect.png)
+- [Original Connect prototype](images/connect.png) (before the landing-section update)
 - Automated regression coverage in `backend/tests/test_watcher.py`,
-  `frontend/src/lib/install.test.ts` and `frontend/src/pages/ConnectPage.test.tsx`.
+  `frontend/src/lib/install.test.ts` and
+  `frontend/src/components/landing/ConnectSection.test.tsx`.
 
 The local rehearsal recording is kept outside source control in
 `tmp/qa/rollback-walkthrough.webm`. It contains the real UI workflow and is not the

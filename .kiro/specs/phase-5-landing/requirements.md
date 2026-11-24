@@ -40,6 +40,10 @@ that I learn what Argus is before I see its dashboard.
    every link in a notification keeps working.
 3. The page SHALL link to the dashboard from its navigation, its hero and its end.
 4. The dashboard's header SHALL link back to the landing page.
+5. Connect SHALL be the last section of the landing page's main content, with
+   navigation and hero links to `#connect`. The legacy `/connect` route SHALL
+   redirect to `/#connect`. Its provider choices, single notification channel,
+   private download and manual guide follow the cluster-onboarding spec.
 
 ### R2: The pitch
 

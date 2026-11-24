@@ -79,7 +79,7 @@ class Settings(BaseSettings):
     """Which LLM backend to use: 'fake' or 'openai'."""
 
     openai_api_key: SecretStr = SecretStr("")
-    """OpenAI API key. Required only when llm_provider='openai'.
+    """Selected provider's API key. Required only when llm_provider='openai'.
 
     Stored as SecretStr so it is masked in repr(), logs and serialised output.
     """
@@ -95,7 +95,15 @@ class Settings(BaseSettings):
 
     Empty (the default) means OpenAI's own API.  For OpenRouter:
     'https://openrouter.ai/api/v1'.  The key is sent to this endpoint and to no
-    other, and only over https.
+    other, and only over https. Anthropic, Gemini and xAI use their documented
+    compatibility endpoints through this same transport.
+    """
+
+    anthropic_workspace_id: str = Field(default="", max_length=128)
+    """Optional Claude workspace ID for an unscoped personal or service key.
+
+    Sent only to api.anthropic.com as the anthropic-workspace-id header.
+    Workspace-scoped keys can leave it empty.
     """
 
     llm_timeout_seconds: int = Field(default=30, ge=1, le=120)
@@ -368,6 +376,14 @@ class Settings(BaseSettings):
                 "an API key is never sent over an unencrypted connection"
             )
         return url
+
+    @field_validator("anthropic_workspace_id")
+    @classmethod
+    def _anthropic_workspace_valid(cls, v: str) -> str:
+        workspace = v.strip()
+        if not workspace.isascii() or not all(c.isalnum() or c in "_-" for c in workspace):
+            raise ValueError("anthropic_workspace_id must contain only letters, digits, '_' or '-'")
+        return workspace
 
     @field_validator("notify_slack_webhook_url")
     @classmethod

@@ -1,6 +1,6 @@
 /**
  * The one file that installs Argus in a cluster, made in the browser from the
- * Connect page's form. Nothing typed there is sent anywhere: the keys go into
+ * landing page's Connect form. Nothing typed there is sent anywhere: the keys go into
  * the file and the file goes to the person's own computer.
  *
  * The file is deploy/argus-rbac.yaml and deploy/argus.yaml with the choices
@@ -14,11 +14,57 @@ export const DEFAULT_DASHBOARD_URL = "http://localhost:8000";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const FILE_NAME = "argus-install.yaml";
 
-export type AiChoice = "rules" | "openai" | "openrouter";
+export type AiChoice =
+  "rules" | "openai" | "openrouter" | "claude" | "gemini" | "grok";
+export type ApiProvider = Exclude<AiChoice, "rules">;
+
+export const AI_PROVIDERS: Record<
+  ApiProvider,
+  {
+    name: string;
+    recipient: string;
+    baseUrl: string;
+    keyPrefix: string;
+  }
+> = {
+  openai: {
+    name: "OpenAI",
+    recipient: "OpenAI",
+    baseUrl: "",
+    keyPrefix: "sk-",
+  },
+  openrouter: {
+    name: "OpenRouter",
+    recipient: "OpenRouter",
+    baseUrl: OPENROUTER_BASE_URL,
+    keyPrefix: "sk-or-",
+  },
+  claude: {
+    name: "Claude",
+    recipient: "Anthropic",
+    baseUrl: "https://api.anthropic.com/v1",
+    keyPrefix: "sk-ant-",
+  },
+  gemini: {
+    name: "Gemini",
+    recipient: "Google",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    keyPrefix: "AIza",
+  },
+  grok: {
+    name: "Grok",
+    recipient: "xAI",
+    baseUrl: "https://api.x.ai/v1",
+    keyPrefix: "xai-",
+  },
+};
 
 export const DEFAULT_MODEL: Record<Exclude<AiChoice, "rules">, string> = {
   openai: "gpt-4o-mini",
   openrouter: "openai/gpt-4o-mini",
+  claude: "claude-sonnet-4-6",
+  gemini: "gemini-3.5-flash-lite",
+  grok: "grok-4.7",
 };
 
 export interface InstallChoices {
@@ -28,6 +74,7 @@ export interface InstallChoices {
   liveFixes: boolean;
   ai: AiChoice;
   apiKey: string;
+  workspaceId: string;
   model: string;
   telegramToken: string;
   telegramChatId: string;
@@ -41,6 +88,7 @@ export const DEFAULT_CHOICES: InstallChoices = {
   liveFixes: false,
   ai: "rules",
   apiKey: "",
+  workspaceId: "",
   model: "",
   telegramToken: "",
   telegramChatId: "",
@@ -86,17 +134,27 @@ export function checkChoices(choices: InstallChoices): ChoiceErrors {
     const key = choices.apiKey.trim();
     if (!key) {
       errors.apiKey = "Paste your API key, or choose the built-in rules.";
-    } else if (choices.ai === "openrouter" && !key.startsWith("sk-or-")) {
-      errors.apiKey = 'An OpenRouter key starts with "sk-or-".';
-    } else if (
-      choices.ai === "openai" &&
-      (!key.startsWith("sk-") || key.startsWith("sk-or-"))
-    ) {
-      errors.apiKey =
-        'An OpenAI key starts with "sk-" (an OpenRouter key goes with OpenRouter).';
     } else if (/\s/.test(key)) {
       errors.apiKey = "The key has a space in it; copy it again.";
+    } else {
+      const provider = AI_PROVIDERS[choices.ai];
+      const matches =
+        key.startsWith(provider.keyPrefix) &&
+        !(
+          choices.ai === "openai" &&
+          (key.startsWith("sk-or-") || key.startsWith("sk-ant-"))
+        );
+      if (!matches) {
+        errors.apiKey = `Use a ${provider.name} API key starting with "${provider.keyPrefix}". OpenRouter, Claude and other provider keys belong to their own option.`;
+      }
     }
+  }
+  if (
+    choices.ai === "claude" &&
+    !/^[A-Za-z0-9_-]{0,128}$/.test(choices.workspaceId.trim())
+  ) {
+    errors.workspaceId =
+      "Use the workspace ID from the Claude Console, without spaces.";
   }
 
   const token = choices.telegramToken.trim();
@@ -115,6 +173,10 @@ export function checkChoices(choices: InstallChoices): ChoiceErrors {
   }
 
   const slack = choices.slackWebhookUrl.trim();
+  if (token && slack) {
+    errors.slackWebhookUrl =
+      "Choose Telegram or Slack, not both, for this installation.";
+  }
   if (slack && !slack.startsWith(SLACK_WEBHOOK)) {
     errors.slackWebhookUrl = `A Slack incoming webhook starts with ${SLACK_WEBHOOK}`;
   }
@@ -344,8 +406,11 @@ function settingsDoc(choices: InstallChoices): string {
       choices.model.trim() || DEFAULT_MODEL[choices.ai],
     ]);
   }
-  if (choices.ai === "openrouter") {
-    data.push(["OPENAI_BASE_URL", OPENROUTER_BASE_URL]);
+  if (choices.ai !== "rules" && AI_PROVIDERS[choices.ai].baseUrl) {
+    data.push(["OPENAI_BASE_URL", AI_PROVIDERS[choices.ai].baseUrl]);
+  }
+  if (choices.ai === "claude" && choices.workspaceId.trim()) {
+    data.push(["ANTHROPIC_WORKSPACE_ID", choices.workspaceId.trim()]);
   }
   if (choices.telegramChatId.trim()) {
     data.push(["TELEGRAM_CHAT_ID", choices.telegramChatId.trim()]);
@@ -391,6 +456,11 @@ export function installFile(
   choices: InstallChoices,
   secrets: InstallSecrets,
 ): string {
+  if (choices.telegramToken.trim() && choices.slackWebhookUrl.trim()) {
+    throw new Error(
+      "Choose a single notification channel for this installation.",
+    );
+  }
   const namespaces = namespacesOf(choices.namespaces);
   const header = `# Argus Agent for ${namespaces.join(", ")}, made on the Connect page.
 #

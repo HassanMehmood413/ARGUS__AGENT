@@ -1,5 +1,4 @@
 import { ArrowRight, Check } from "lucide-react";
-import { Link } from "react-router-dom";
 
 import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
@@ -113,12 +112,12 @@ export function Hero() {
               Open the dashboard
               <ArrowRight aria-hidden="true" className="size-4" />
             </ShimmerLink>
-            <Link
-              to="/connect"
+            <a
+              href="#connect"
               className="inline-flex min-h-12 items-center rounded-xl border border-border bg-white px-6 text-[15px] font-medium text-foreground transition-colors duration-200 hover:bg-muted"
             >
               Connect your cluster
-            </Link>
+            </a>
           </div>
 
           <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-faint">

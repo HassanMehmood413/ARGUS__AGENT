@@ -12,5 +12,12 @@
 - [x] C6 Clean-source gates, secret scan and operator documentation.
   Results and evidence are in `docs/VERIFICATION.md`.
 
+- [x] C7 Add Claude, Gemini and Grok connections; verify endpoint/key matching,
+  structured requests and Anthropic workspace handling (R3.7).
+- [x] C8 Place Connect at the end of the landing page and enforce one notification
+  channel at a time (R3.2, R4.4).
+- [x] C9 Provide a validated, copyable four-step manual installation guide with
+  clear ownership of the business's dashboard and apps (R3.8, R3.9).
+
 Hosted access, repository publication and the public YouTube video remain separate
 submission requirements. Local checks do not complete them.

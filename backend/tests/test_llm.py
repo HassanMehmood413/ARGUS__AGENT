@@ -55,6 +55,15 @@ from app.main import create_app
 FAKE_KEY = "test-key-not-a-real-key"
 OPENROUTER_STYLE_KEY = "sk-or-not-a-real-key"
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+NATIVE_CONNECTIONS = [
+    ("sk-ant-test", "https://api.anthropic.com/v1", "claude-sonnet-4-6"),
+    (
+        "AIza-test",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-3.5-flash-lite",
+    ),
+    ("xai-test", "https://api.x.ai/v1", "grok-4.7"),
+]
 
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
@@ -223,7 +232,54 @@ class TestGetLLMProvider:
 # ── The request ───────────────────────────────────────────────────────────────
 
 
+class TestNativeKeyTargets:
+    @pytest.mark.parametrize(("key", "url", "model"), NATIVE_CONNECTIONS)
+    def test_native_keys_never_go_to_another_host(self, key: str, url: str, model: str) -> None:
+        host = url.split("/")[2]
+        for wrong in [
+            "https://api.openai.com/v1",
+            "https://elsewhere.example/v1",
+            f"https://{host}.elsewhere.example/v1",
+            f"https://elsewhere.example/{host}/v1",
+        ]:
+            with pytest.raises(ValueError) as error:
+                validate_llm_settings(_openai_settings(openai_api_key=key, openai_base_url=wrong))
+            assert key not in str(error.value)
+
+    @pytest.mark.parametrize(("key", "url", "model"), NATIVE_CONNECTIONS)
+    def test_native_endpoint_requires_its_own_key(self, key: str, url: str, model: str) -> None:
+        with pytest.raises(ValueError, match="is not") as error:
+            validate_llm_settings(_openai_settings(openai_base_url=url))
+        assert FAKE_KEY not in str(error.value)
+
+
 class TestRequest:
+    @pytest.mark.anyio
+    @pytest.mark.parametrize(("key", "url", "model"), NATIVE_CONNECTIONS)
+    async def test_native_provider_sdk_contract(self, key: str, url: str, model: str) -> None:
+        handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))
+        provider = _provider(
+            handler,
+            openai_api_key=key,
+            openai_base_url=url,
+            openai_model=model,
+            anthropic_workspace_id="default",
+        )
+        diagnosis = await _diagnose(provider)
+        assert diagnosis.source == "llm" and diagnosis.model == model
+        (request,) = requests
+        assert str(request.url) == url + "/chat/completions"
+        assert request.headers["authorization"] == f"Bearer {key}"
+        body = json.loads(request.content)
+        assert body["model"] == model
+        assert body["max_tokens"] == 1200
+        assert "max_completion_tokens" not in body
+        assert "temperature" not in body
+        assert body["response_format"]["json_schema"]["strict"] is True
+        assert request.headers.get("anthropic-workspace-id") == (
+            "default" if model.startswith("claude-") else None
+        )
+
     @pytest.mark.anyio
     async def test_what_is_sent(self) -> None:
         handler, requests = _answering(_completion(json.dumps(VALID_ANSWER)))

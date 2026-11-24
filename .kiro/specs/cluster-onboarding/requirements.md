@@ -3,7 +3,7 @@
 ## Introduction
 
 Install Argus without first installing an observability stack. Argus watches pods
-itself; a public Connect page creates a local install file. This
+itself; a Connect section at the end of the public landing page creates a local install file. This
 continuation spec describes the watcher and existing deployment manifests.
 
 ## Glossary
@@ -11,7 +11,9 @@ continuation spec describes the watcher and existing deployment manifests.
 - **Watcher**: the process-owned loop that reads watched namespaces.
 - **Problem**: a sustained OOM kill, crash loop, image failure or unready process.
 - **Simulation**: an incident whose recorded actions all have status `dry_run`.
-- **Connect**: the client-only installer at `/connect`.
+- **Connect**: the client-only installer at `/#connect`; `/connect` redirects there.
+- **Business instance**: one business's Argus installation, dashboard and database
+  in its own Kubernetes cluster. Namespace, Deployment and pod identify its apps.
 
 ## Requirements
 
@@ -42,10 +44,12 @@ continuation spec describes the watcher and existing deployment manifests.
 
 ### R3 Generate a private install file
 
-1. `/connect` SHALL work without the backend, make no API requests and write no
+1. The Connect form SHALL work without the backend, make no API requests and write no
    choices or credentials to browser storage.
 2. The operator SHALL choose namespaces, dry run or live fixes, rules or an AI
-   provider, and optional Telegram or Slack settings. Dry run and rules are defaults.
+   provider, and exactly one of dashboard only, Telegram or Slack. Dry run, rules
+   and dashboard only are defaults. Switching channels SHALL discard the previous
+   channel's credentials; a generated file SHALL never enable both channels.
 3. Secrets SHALL be masked. Invalid fields SHALL be revealed and focused, including
    inside collapsed sections, before file generation.
 4. The file SHALL include the namespace, service account, scoped RoleBindings,
@@ -56,6 +60,16 @@ continuation spec describes the watcher and existing deployment manifests.
    validated before interpolation.
 6. The page SHALL explain explicit context selection, image and storage prerequisites,
    dashboard access, credential privacy and enabling live fixes after dry run.
+7. AI choices SHALL include OpenAI, OpenRouter, Claude, Gemini and Grok with the
+   correct endpoint, default model and provider key. Recognisable provider keys
+   SHALL be rejected for another provider's endpoint before any request is sent.
+   Claude SHALL accept an optional workspace ID for unscoped keys.
+8. After file generation, a four-step guide SHALL provide context selection,
+   installation and readiness checks, dashboard access and app verification.
+   Context names and local ports SHALL be validated before copyable commands are
+   shown. The guide SHALL explain common image, storage and permission failures.
+9. The guide SHALL explain that installation creates the business's own instance,
+   and that its case files identify the affected namespace, Deployment and pod.
 
 ### R4 Make onboarding usable
 
@@ -65,3 +79,5 @@ continuation spec describes the watcher and existing deployment manifests.
    reduced motion on or off.
 3. It SHALL load separately from dashboard incident state and be reachable from
    landing-page and dashboard navigation.
+4. Connect SHALL be the last section in the landing page's main content, before
+   the footer. Landing links SHALL scroll there; the legacy route SHALL redirect.

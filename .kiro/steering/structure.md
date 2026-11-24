@@ -39,7 +39,7 @@ inclusion: always
 │   │                       # telegram_check.py (run by make telegram-check)
 │   └── tests/              # kube_fixtures.py is the recorded cluster for real-client
 │                           # tests; fixtures/llm/ holds recorded LLM answers
-├── frontend/             # src/pages/LandingPage.tsx (/), ConnectPage.tsx (/connect),
+├── frontend/             # src/pages/LandingPage.tsx (/), landing/ConnectSection.tsx (#connect),
 │                         # src/lib/install.ts (client-only install file),
 │                         # src/App.tsx (the dashboard),
 │                         # src/components/landing/ (the page's sections, content.ts),

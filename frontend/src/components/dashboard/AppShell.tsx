@@ -13,7 +13,7 @@ const PAGES = [
   { to: "/dashboard", label: "Graveyard" },
   { to: "/incidents", label: "Case files" },
   { to: "/setup", label: "Summoning Circle" },
-  { to: "/connect", label: "Connect a cluster" },
+  { to: "/#connect", label: "Connect a cluster" },
 ];
 
 function Navigation({ className }: { className?: string }) {

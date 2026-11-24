@@ -30,8 +30,13 @@ flowchart LR
 - `app/main.py`: starts the watcher after recovery and closes it at shutdown.
 - `src/lib/install.ts`: typed choices, validation, random codes and YAML generation.
   JSON-quoted strings are valid YAML double-quoted scalars.
-- `src/pages/ConnectPage.tsx`: form, errors, download, masked code and instructions.
-- `src/Root.tsx`: lazy public route outside the incident provider.
+- `src/components/landing/ConnectSection.tsx`: form, errors, download, masked code
+  and a four-step manual guide as the last landing section.
+- `src/Root.tsx`: lazy landing route outside the incident provider; `/connect`
+  redirects to `/#connect`.
+- `app/integrations/llm.py`: provider-key/endpoint checks and the existing guarded
+  structured-output transport, with compatible parameters for Anthropic, Gemini
+  and xAI. Only Anthropic receives an optional workspace header.
 
 ## Data models
 
@@ -43,6 +48,20 @@ Install choices live in component state. Preparing a file snapshots them and cre
 two independent 24-byte values encoded as 32 URL-safe characters. Editing discards
 the prepared result. Credentials go only into `Secret.stringData`.
 
+Notification selection is one radio group: dashboard only, Telegram or Slack.
+Switching discards both sets of credentials before the new channel is configured.
+The generator independently rejects simultaneous Telegram and Slack credentials.
+Provider switching also clears the previous API key, model and workspace ID.
+Every real provider uses the shared `LLM_PROVIDER=openai` transport, its own key,
+and its own endpoint and model. Existing budgets, fallback and fix guards apply.
+
+The manual guide accepts an explicit Kubernetes context and a local port. An
+allowlist excludes shell punctuation from context names; ports are integers from
+1024 to 65535. Invalid input hides dependent commands. Commands are displayed and
+copied locally; the page never executes them or contacts the cluster. Each business
+installs its own instance; case files associate evidence and actions with that
+instance's namespace, Deployment and pod.
+
 ## Correctness properties
 
 | Property | Requirements | Verification |
@@ -53,6 +72,10 @@ the prepared result. Credentials go only into `Secret.stringData`.
 | Download matches manifests and scoped RBAC | R3.4 | `install.test.ts`, for LF and CRLF |
 | Values cannot inject YAML documents | R3.5 | Quoting regression |
 | Choices leave neither API traffic nor storage | R3.1 | Component and browser checks |
+| Only one notification channel is installed | R3.2 | Generator rejection and channel-switch component tests |
+| Native keys reach only the intended endpoint | R3.7 | Generator validation, backend startup checks and actual SDK transport tests with a mock HTTP server |
+| Guide commands use validated context and port | R3.8 | Component tests, including shell punctuation and occupied-port alternative |
+| Connect ends the landing page and legacy links resolve | R4.4 | Landing and root-route regressions |
 
 ## Error handling
 

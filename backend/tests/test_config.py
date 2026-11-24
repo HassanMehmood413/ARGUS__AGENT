@@ -241,6 +241,17 @@ class TestOpenAIBaseUrl:
         assert Settings(openai_base_url="   ").openai_base_url == ""
 
 
+class TestAnthropicWorkspace:
+    def test_optional_and_trimmed(self) -> None:
+        assert Settings().anthropic_workspace_id == ""
+        assert Settings(anthropic_workspace_id=" default ").anthropic_workspace_id == "default"
+
+    @pytest.mark.parametrize("value", ["bad\nid", "two words", "a/b", "x" * 129, "é"])
+    def test_invalid_header_values_are_refused(self, value: str) -> None:
+        with pytest.raises(ValueError, match="anthropic_workspace_id"):
+            Settings(anthropic_workspace_id=value)
+
+
 class TestLLMCallLimits:
     """LLM_TIMEOUT_SECONDS and LLM_MAX_OUTPUT_TOKENS (Phase 3)."""
 

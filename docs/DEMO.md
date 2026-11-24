@@ -13,7 +13,7 @@ submission video. Record the release that will be available to judges.
 | 1:22 to 1:42 | Changes, verification and relit grave | "Here is the actual patch: 64 to 128. The new pod is running and ready, and Argus checks that it stays healthy. The candle is relit only after verification. This is a recovery, not just a command that returned success." |
 | 1:42 to 1:57 | Fixed frozen-specter and escalated crash-wraith | "A hung process can recover with a low-risk restart. An app that crashes because of its own code needs a human. Argus makes that distinction instead of restarting everything." |
 | 1:57 to 2:23 | Kiro spec, safety steering, hook and property test | "Kiro generated our foundation and monitoring specs and built the first ten foundation tasks. Steering made safety rules persistent. Hooks define our gates. Property tests found redaction leaks, and real-cluster checks found stale-approval problems. Our write-up links the exact specifications, tests and review findings." |
-| 2:23 to 2:40 | Connect page, then graveyard | "Connect creates one install file privately on your device. Start in dry run. The haunted interface makes investigation, approval and recovery visible. Argus fixes what is safe, asks before risk, and checks the result." |
+| 2:23 to 2:40 | Landing page's final Connect section, then graveyard | "Choose your diagnosis provider and one notification channel. Connect creates a private install file and guides you through installing your own dashboard. Start in dry run. Argus fixes what is safe, asks before risk, and checks the result." |
 
 Use a labeled cut such as "60 seconds later" when skipping detection or rollout
 waits; do not imply the full pipeline takes only the verification time. Leave enough

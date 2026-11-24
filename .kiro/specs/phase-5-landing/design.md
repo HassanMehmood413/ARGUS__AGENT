@@ -17,7 +17,8 @@ One long page that tells one story, in the order a visitor asks the questions
 | 8 | Safety | Why can I let it touch my cluster? | none; six rules in a grid whose lines are signal orange, like the tiles of "How it works" (the owner's choice) |
 | 9 | Built with | What is it made of? | Marquee |
 | 10 | Call to action | What now? | ShimmerButton (link), GridPattern |
-| 11 | Footer | Who, licence, source | none |
+| 11 | Connect your cluster | How do I install my own instance? | private form and manual guide; no animation |
+| 12 | Footer | Who, licence, source | none |
 
 **The problem** (R2.4) is the page's answer to "which pain?". 3 AM is only the pitch
 line's example of a bad moment: Argus works at any hour, and the page says so ("at 3
@@ -111,7 +112,8 @@ be read: in the first version "Traffic waiting" was gone after 0.6 seconds.
 **Argus's messages** keep their look as notification cards (`NoticeCard`), in the
 Telegram and Slack section. Each card carries the plain label of the state language
 (steering `design.md`): Fixed, Needs your approval, Applying fix, Needs a human. The
-section names both channels: every message goes to Telegram and to Slack, the
+section names both channels: messages go to the configured channel; the installer
+chooses one of Telegram or Slack, or dashboard only. The
 Approve and Reject buttons are Telegram's, and a Slack message links to the case
 file on the dashboard. Its four cards read clockwise in two columns (what it did,
 what it asks, the answer under the question, when it cannot help), and while they

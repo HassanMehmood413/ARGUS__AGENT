@@ -9,7 +9,8 @@ really worked.
 A fix is one of four bounded actions (restart, roll back, scale up, raise a memory
 limit), written as one patch to the Deployment, at most once. Argus starts in dry run:
 it says what it would do and changes nothing until you let it. The diagnosis comes from
-a model (OpenAI, OpenRouter or another OpenAI-compatible API over https), checked by
+a model (OpenAI, OpenRouter, Claude, Gemini, Grok or another OpenAI-compatible API
+over https), checked by
 rules in code, or from the rules alone.
 
 The dashboard is a haunted graveyard: each app is a grave that says in plain words how
@@ -57,8 +58,10 @@ inside a container.
 
 ## Install it in a cluster
 
-The dashboard's **Connect a cluster** link opens `/connect`. Choose namespaces,
-diagnosis and optional notifications, then download `argus-install.yaml`. The page
+The landing page ends with **Connect your cluster** at `/#connect`; the dashboard's
+Connect link leads there too. The old `/connect` address redirects to this section.
+Choose namespaces, a diagnosis provider and one notification channel (Telegram or
+Slack), or dashboard only, then download `argus-install.yaml`. The page
 creates the file on your device; it makes no API requests and stores no credentials
 in browser storage. It includes a generated access code, webhook token and one
 RoleBinding per watched namespace. Keep the file private; it is ignored by Git.
@@ -75,14 +78,46 @@ kubectl --context <your-context> -n argus rollout status deployment/argus
 kubectl --context <your-context> -n argus port-forward svc/argus 8000:8000
 ```
 
-Open **http://localhost:8000/dashboard**. Start in dry run. To enable real fixes,
+The page walks through selecting your cluster context, applying the file, checking
+the rollout, opening the dashboard and checking your apps. It supplies copyable
+commands and explains common image, storage and permission failures. Choose a
+different local port, such as 8001, if 8000 is occupied.
+
+Open **http://localhost:8000/dashboard**. Each business installs its own Argus with
+its own dashboard and database. Case files identify the affected namespace,
+Deployment and pod; this is how you tell which app a log or fix belongs to. The
+public demo does not collect customers' incidents. Start in dry run. To enable real fixes,
 change `DRY_RUN` to `"false"` in the file, apply it again and run
 `kubectl --context <your-context> -n argus rollout restart deployment/argus`.
 Persistent problems that were only simulated are investigated afresh; their previous
 approvals never carry over. Copy the downloaded access code into **Unlock** to decide
 on live fixes. For links from a phone, use a dashboard address the phone can reach.
 
-[Preview the Connect page](docs/images/connect.png).
+### Diagnosis providers
+
+Choose built-in rules without a key, or use one of these direct connections. The
+form fills in the endpoint and model; you can override the model if your account
+needs another one that supports structured JSON output.
+
+| Choice | API recipient | Default model | `OPENAI_BASE_URL` |
+| --- | --- | --- | --- |
+| OpenAI | OpenAI | `gpt-4o-mini` | empty |
+| OpenRouter | OpenRouter and the selected model's provider | `openai/gpt-4o-mini` | `https://openrouter.ai/api/v1` |
+| Claude | Anthropic | `claude-sonnet-4-6` | `https://api.anthropic.com/v1` |
+| Gemini | Google | `gemini-3.5-flash-lite` | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Grok | xAI | `grok-4.7` | `https://api.x.ai/v1` |
+
+The setting names describe the shared API transport: all five use
+`LLM_PROVIDER=openai`, the chosen provider's key as `OPENAI_API_KEY`, and its model
+as `OPENAI_MODEL`. No OpenAI account is needed for Claude, Gemini or Grok. Claude's
+optional `ANTHROPIC_WORKSPACE_ID` is needed only for personal/service-account keys
+that are not scoped to a workspace. Keys go in the Kubernetes Secret, never in
+the ConfigMap. Provider availability and model access depend on your account.
+
+The implementation follows the providers' compatibility documentation:
+[Anthropic](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk),
+[Gemini](https://ai.google.dev/gemini-api/docs/openai) and
+[xAI structured outputs](https://docs.x.ai/developers/model-capabilities/text/structured-outputs).
 
 ### Manual installation
 
@@ -219,6 +254,7 @@ reader at a time.
 | `OPENAI_API_KEY` | empty | Required only when `LLM_PROVIDER=openai`. The backend refuses to start without it |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Model name. With OpenRouter it carries the vendor: `openai/gpt-4o-mini` |
 | `OPENAI_BASE_URL` | empty | Where the key is sent. Empty means OpenAI's own API; for OpenRouter `https://openrouter.ai/api/v1`. Must be `https`. The key goes there and nowhere else: the backend refuses to start if the key and the address do not belong together |
+| `ANTHROPIC_WORKSPACE_ID` | empty | Optional workspace ID for unscoped Anthropic keys; sent only to Anthropic. Workspace-scoped keys leave this empty |
 | `LLM_TIMEOUT_SECONDS` | `30` | Longest one LLM call may take, in seconds (1–120) |
 | `LLM_MAX_OUTPUT_TOKENS` | `1200` | Most tokens one LLM answer may have (100–4000); enough for a structured diagnosis, small enough to bound the cost |
 | `MAX_LLM_CALLS_PER_INCIDENT` | `2` | Most LLM calls for one incident, retries included (1–5). Only a timeout, a connection error, a rate limit or a server error is retried, and only once. When no call gives a usable answer, the built-in rules diagnose the incident, and any fix they propose waits for approval |
@@ -339,7 +375,8 @@ diagnose every incident.
 
 With `LLM_PROVIDER=openai`, Argus sends one request per diagnosis (and at most one
 retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, or
-OpenRouter, which passes the request on to the provider of the model you chose (for
+the configured Anthropic, Google, xAI or other compatible endpoint. OpenRouter
+passes the request on to the provider of the model you chose (for
 `openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
 
 - **A fixed system message** (`backend/app/prompts/diagnosis.v4.md`): what Argus is,

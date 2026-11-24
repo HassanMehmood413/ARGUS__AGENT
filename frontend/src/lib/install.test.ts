@@ -5,6 +5,9 @@ import argusYaml from "../../../deploy/argus.yaml?raw";
 import roleBindingYaml from "../../../cluster/rbac/rolebinding-crypt.yaml?raw";
 import {
   checkChoices,
+  AI_PROVIDERS,
+  DEFAULT_MODEL,
+  type ApiProvider,
   DEFAULT_CHOICES,
   DEFAULT_IMAGE,
   type InstallChoices,
@@ -125,19 +128,64 @@ describe("the install file", () => {
     expect(openrouter).toContain('OPENAI_MODEL: "example/custom-model"');
   });
 
-  it("adds Telegram and Slack when they are given", () => {
+  it("adds only the selected notification channel", () => {
     const file = installFile(
       choices({
         telegramToken: TELEGRAM_TOKEN,
         telegramChatId: "42",
-        slackWebhookUrl: "https://hooks.slack.com/services/T/B/x",
       }),
       SECRETS,
     );
     expect(file).toContain(`TELEGRAM_BOT_TOKEN: "${TELEGRAM_TOKEN}"`);
     expect(file).toContain('TELEGRAM_CHAT_ID: "42"');
-    expect(file).toContain(
+    expect(file).not.toContain("NOTIFY_SLACK_WEBHOOK_URL");
+    const slack = installFile(
+      choices({ slackWebhookUrl: "https://hooks.slack.com/services/T/B/x" }),
+      SECRETS,
+    );
+    expect(slack).toContain(
       'NOTIFY_SLACK_WEBHOOK_URL: "https://hooks.slack.com/services/T/B/x"',
+    );
+    expect(slack).not.toContain("TELEGRAM_BOT_TOKEN");
+    expect(slack).not.toContain("TELEGRAM_CHAT_ID");
+  });
+
+  it.each([
+    ["claude", "sk-ant-test"],
+    ["gemini", "AIza-test"],
+    ["grok", "xai-test"],
+  ] as [ApiProvider, string][])(
+    "configures %s with its own endpoint and model",
+    (ai, apiKey) => {
+      const selected = choices({ ai, apiKey, workspaceId: "default" });
+      expect(checkChoices(selected)).toEqual({});
+      const file = installFile(selected, SECRETS);
+      expect(file).toContain(`OPENAI_BASE_URL: "${AI_PROVIDERS[ai].baseUrl}"`);
+      expect(file).toContain(`OPENAI_MODEL: "${DEFAULT_MODEL[ai]}"`);
+      expect(file).toContain(`OPENAI_API_KEY: "${apiKey}"`);
+      expect(file).toContain('LLM_PROVIDER: "openai"');
+      const config = documents(file).find(
+        (doc) => kindOf(doc) === "ConfigMap",
+      )!;
+      expect(config).not.toContain(apiKey);
+      expect(file.includes('ANTHROPIC_WORKSPACE_ID: "default"')).toBe(
+        ai === "claude",
+      );
+      expect(
+        checkChoices(choices({ ai, apiKey: OPENAI_KEY })).apiKey,
+      ).toBeTruthy();
+    },
+  );
+
+  it("refuses a file that contains two notification channels", () => {
+    const selected = choices({
+      telegramToken: TELEGRAM_TOKEN,
+      telegramChatId: "42",
+      slackWebhookUrl: "https://hooks.slack.com/services/T/B/x",
+    });
+    expect(checkChoices(selected).slackWebhookUrl).toContain("not both");
+    expect(() => installFile(selected, SECRETS)).toThrow(
+      "single notification channel",
     );
   });
 

@@ -39,7 +39,10 @@ a verified fix. Icons and plain labels keep it readable without relying on color
 Telegram supports approval buttons and incident threads; Slack receives the request
 and result with a link to the dashboard.
 
-A Connect page creates one installation file on the user's device. Its keys never
+A Connect section at the end of the landing page creates one installation file on
+the user's device, with OpenAI, OpenRouter, Claude, Gemini, Grok or built-in rules
+and one optional notification channel. A four-step guide helps each business
+install its own dashboard; namespace, Deployment and pod identify each app. Its keys never
 go through our server. Dry run is the default, and Prometheus is optional.
 
 ## How we built it

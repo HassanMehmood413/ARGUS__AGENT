@@ -41,7 +41,6 @@ describe("The routes (spec phase-5-landing R1)", () => {
   // files run in parallel (it took more than findBy's second at times).
   beforeAll(async () => {
     await import("./pages/LandingPage");
-    await import("./pages/ConnectPage");
   }, 30_000);
 
   beforeEach(() => {
@@ -73,11 +72,14 @@ describe("The routes (spec phase-5-landing R1)", () => {
     );
   });
 
-  it("opens /connect without the incident API or event stream", async () => {
+  it("redirects /connect to the landing-page installer without the incident API", async () => {
     renderAt("/connect");
-    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-      "Give your cluster",
-    );
+    expect(
+      await screen.findByRole("heading", {
+        name: /Give your cluster/,
+        level: 2,
+      }),
+    ).toBeInTheDocument();
     expect(openEventStream).not.toHaveBeenCalled();
     expect(listIncidents).not.toHaveBeenCalled();
   });

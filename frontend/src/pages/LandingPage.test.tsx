@@ -41,6 +41,18 @@ describe("The landing page", () => {
     expect(screen.getByText(PITCH.summary)).toBeVisible();
   });
 
+  it("ends with the private installer and links to it on the same page", () => {
+    const { container } = renderLanding();
+    const connect = screen.getByRole("region", { name: /Give your cluster/ });
+    expect(container.querySelector("main")?.lastElementChild).toBe(connect);
+    for (const name of ["OpenAI", "OpenRouter", "Claude", "Gemini", "Grok"]) {
+      expect(within(connect).getByRole("radio", { name })).toBeInTheDocument();
+    }
+    for (const link of screen.getAllByRole("link", { name: "Connect your cluster" })) {
+      expect(link).toHaveAttribute("href", "#connect");
+    }
+  });
+
   it("leads to the dashboard from its navigation, its hero and its end", () => {
     renderLanding();
     const links = screen.getAllByRole("link", { name: /open the dashboard/i });
