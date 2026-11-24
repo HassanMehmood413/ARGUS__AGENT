@@ -55,6 +55,12 @@ it. These are local integration measurements, not a production SLA.
 
 ## Evidence
 
+The independent-app integration is recorded separately in the
+[Memos verification report](../examples/memos/VERIFICATION.md). It covers a real
+upstream app with saved notes, the customer install generator, watcher detection,
+approval, an actual rollback and data persistence. Its
+[walkthrough](../examples/memos/README.md) is the primary one-app recording path.
+
 - [Dashboard after real recovery](images/dashboard.png)
 - [Original Connect prototype](images/connect.png) (before the landing-section update)
 - Automated regression coverage in `backend/tests/test_watcher.py`,

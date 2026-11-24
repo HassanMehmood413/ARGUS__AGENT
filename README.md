@@ -454,6 +454,12 @@ API key or cluster needed to see the dashboard in action.
 
 ## Local cluster with the demo victims
 
+For a recording with one independent application, follow the
+[Memos integration walkthrough](examples/memos/README.md). It starts an unmodified
+notes app, installs Argus through the customer generator, and demonstrates a real
+failed release, approved rollback and persistence of a saved note in a separate
+cluster. The five-victim environment below is a different demo.
+
 A real Kubernetes cluster on your machine, with monitoring and five small apps, four
 of which break on purpose.
 

@@ -51,6 +51,7 @@ inclusion: always
 │   └── victims/            # demo apps that break on purpose (namespace "crypt")
 ├── deploy/                 # RBAC, ConfigMap, Deployment, volume, Service and
 │                           # Kustomize install; demo-only chaos RBAC stays separate
+├── examples/memos/         # independent upstream app, isolated cluster and recording guide
 ├── docs/                   # KIRO.md, KIRO-notes.md, VERIFICATION.md,
 │                           # SUBMISSION.md, DEMO.md and screenshots in images/
 ├── scripts/

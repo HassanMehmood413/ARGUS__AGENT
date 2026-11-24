@@ -1,0 +1,123 @@
+# An independent, unmodified upstream application. Argus is installed separately
+# through the Connect form; Memos needs no Argus SDK, webhook or source change.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: memos-demo
+  labels:
+    app.kubernetes.io/part-of: argus-integration-example
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: memos-data
+  namespace: memos-demo
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: memos
+  namespace: memos-demo
+  labels:
+    app.kubernetes.io/name: memos
+    app.kubernetes.io/part-of: argus-integration-example
+  annotations:
+    argus.dev/integration-example: memos
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  # One writer for SQLite. A bad release makes the browser-visible outage real.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: memos
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: memos
+        app.kubernetes.io/part-of: argus-integration-example
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: memos
+          image: neosmemo/memos:26.11.2
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: MEMOS_PORT
+              value: "5230"
+            - name: MEMOS_DATA
+              value: /var/opt/memos
+            - name: MEMOS_DRIVER
+              value: sqlite
+          ports:
+            - name: http
+              containerPort: 5230
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /var/opt/memos
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: memos-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: memos
+  namespace: memos-demo
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: memos
+  ports:
+    - name: http
+      port: 5230
+      targetPort: http
+      nodePort: 30080

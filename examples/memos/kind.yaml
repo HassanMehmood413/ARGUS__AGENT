@@ -1,0 +1,11 @@
+# Separate from the existing Argus rehearsal clusters.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: argus-memos
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8088
+        listenAddress: "127.0.0.1"
+        protocol: TCP
