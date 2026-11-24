@@ -10,6 +10,8 @@
 # pull it, then name it here:
 #   docker build -t <registry>/argus-agent:0.1.0 .
 #   docker push <registry>/argus-agent:0.1.0
+# A version tag (v0.1.0) publishes it as ghcr.io/devtayyabsajjad/argus-agent
+# (.github/workflows/release.yml); then the name below works as it is.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

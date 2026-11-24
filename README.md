@@ -115,6 +115,12 @@ model and for messages. Point Alertmanager at
 webhook token; the Summoning Circle (`/setup`) shows the exact configuration to copy.
 SQLite is kept on a 1 GiB volume, so Argus runs as one replica.
 
+Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`: it builds the
+image, checks that it starts and serves, and publishes it as
+`ghcr.io/devtayyabsajjad/argus-agent:<version>`, the name `deploy/kustomization.yaml`
+already uses; step 0 is then not needed. The image follows the repository's
+visibility.
+
 `make cluster-install` does all of this in the local kind cluster below, with the
 image built on your machine, live fixes in namespace `crypt` and the chaos buttons.
 

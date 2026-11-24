@@ -1,0 +1,53 @@
+name: Release image
+
+# Publishes the container image to GitHub's container registry when a version tag
+# is pushed (v0.1.0, v1.2.3): ghcr.io/<owner>/argus-agent:<version> and :latest.
+# Nothing is published on an ordinary push. The image follows the repository's
+# visibility: private while the repository is private.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    name: Build, check and publish the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/argus-agent"
+          version="${GITHUB_REF_NAME#v}"
+          docker build \
+            --tag "$image:$version" --tag "$image:latest" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$version" \
+            .
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # The same check as CI: it must start, run as its own user, and serve the
+      # dashboard and the API from one port, before anything is published.
+      - name: Start and check
+        run: |
+          test "$(docker inspect --format '{{.Config.User}}' "$IMAGE:$VERSION")" = "10001:10001"
+          docker run --detach --name argus --publish 8000:8000 "$IMAGE:$VERSION"
+          for attempt in $(seq 1 30); do
+            curl --fail --silent --output /dev/null http://localhost:8000/healthz && break
+            sleep 1
+          done
+          curl --fail --silent http://localhost:8000/dashboard | grep --quiet '<div id="root"></div>'
+          curl --fail --silent http://localhost:8000/api/v1/health | grep --quiet '"dryRun":true'
+
+      - name: Publish
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io --username "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"
