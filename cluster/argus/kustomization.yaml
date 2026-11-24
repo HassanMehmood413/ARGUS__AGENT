@@ -1,0 +1,31 @@
+# Argus inside the local kind cluster, installed as a user would install it
+# (deploy/), with these local differences:
+#   - the image built on this machine and loaded into kind (argus-agent:local);
+#   - it watches namespace crypt, where the demo apps run, and has its
+#     RoleBinding there;
+#   - live fixes (DRY_RUN "false") and the demo's chaos buttons (DEMO_MODE
+#     "true"), which both need ACCESS_CODE in the Secret.
+# `make cluster-install` builds, loads and applies it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../deploy
+  - ../rbac
+images:
+  - name: ghcr.io/devtayyabsajjad/argus-agent
+    newName: argus-agent
+    newTag: local
+patches:
+  - target:
+      kind: ConfigMap
+      name: argus-settings
+    patch: |-
+      - op: replace
+        path: /data/WATCHED_NAMESPACES
+        value: crypt
+      - op: replace
+        path: /data/DRY_RUN
+        value: "false"
+      - op: add
+        path: /data/DEMO_MODE
+        value: "true"

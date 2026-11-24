@@ -77,6 +77,49 @@ inside a container.
 
 ---
 
+## Install it in a cluster
+
+Argus runs inside the cluster it watches, with its own service account and only the
+rights it needs (`deploy/argus-rbac.yaml`: read pods, logs, events, ReplicaSets and
+Deployments, and patch Deployments; no Secrets, no delete, nothing cluster-wide).
+
+```bash
+# 0. The image, where your cluster can pull it; name it under images: in
+#    deploy/kustomization.yaml
+docker build -t <registry>/argus-agent:0.1.0 .
+docker push <registry>/argus-agent:0.1.0
+
+# 1. The secrets, from your shell, never in a file
+kubectl create namespace argus
+kubectl -n argus create secret generic argus-secrets \
+  --from-literal=ACCESS_CODE=<a long random string> \
+  --from-literal=WEBHOOK_TOKEN=<another one>
+
+# 2. Let Argus into each namespace it should watch, and nowhere else
+kubectl -n <namespace> create rolebinding argus-agent \
+  --clusterrole=argus-agent --serviceaccount=argus:argus-agent
+
+# 3. Set WATCHED_NAMESPACES in deploy/argus.yaml, then install
+kubectl apply -k deploy/
+
+# 4. Open the dashboard
+kubectl -n argus port-forward svc/argus 8000
+```
+
+It starts in dry run: it reads, diagnoses and says what it would do, and changes
+nothing until you set `DRY_RUN` to `"false"` in `deploy/argus.yaml`. Its settings are
+in the ConfigMap there; add `OPENAI_API_KEY` (with `LLM_PROVIDER: "openai"`),
+`TELEGRAM_BOT_TOKEN` or `NOTIFY_SLACK_WEBHOOK_URL` to the Secret for diagnoses by a
+model and for messages. Point Alertmanager at
+`http://argus.argus.svc.cluster.local:8000/api/v1/webhooks/alertmanager` with the
+webhook token; the Summoning Circle (`/setup`) shows the exact configuration to copy.
+SQLite is kept on a 1 GiB volume, so Argus runs as one replica.
+
+`make cluster-install` does all of this in the local kind cluster below, with the
+image built on your machine, live fixes in namespace `crypt` and the chaos buttons.
+
+---
+
 ## Local cluster with the demo victims
 
 A real Kubernetes cluster on your machine, with monitoring and five small apps, four
@@ -248,6 +291,7 @@ reader at a time.
 | `make db-reset` | Delete the local database (needed after a schema change; stop the server first) |
 | `make image` | Build the container image `argus-agent:local` (see [Run it with Docker](#run-it-with-docker)) |
 | `make image-up` | Build the image and run it with `docker compose`: the dashboard and the API on `http://localhost:8000` |
+| `make cluster-install` | Install Argus inside the local kind cluster as a user would (`deploy/` through `cluster/argus/`): the image built here, its Secrets (random, never printed), Alertmanager calling it in the cluster, live fixes in `crypt` and the chaos buttons (see [Install it in a cluster](#install-it-in-a-cluster)) |
 | `make cluster-up` | Create local kind cluster (`argus`) |
 | `make cluster-down` | Destroy the kind cluster |
 | `make monitoring-up` | Install kube-prometheus-stack via Helm, the Argus alert rules and the Alertmanager routing (safe to run again) |

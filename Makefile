@@ -20,7 +20,7 @@ HELM         := helm --kube-context $(KUBE_CONTEXT)
         cluster-up cluster-down monitoring-up prometheus-forward \
         victims-up victims-status victims-down rbac-check chaos-rbac telegram-check \
         backend-dev backend-dev-cluster frontend-dev backend-install frontend-install \
-        image image-up
+        image image-up cluster-install
 
 # ── Dev ──────────────────────────────────────────────────────────────────────
 
@@ -213,7 +213,7 @@ victims-down:
 rbac-check:
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/00-namespace.yaml
 	$(KUBECTL) apply -f deploy/argus-rbac.yaml
-	$(KUBECTL) apply -f $(CLUSTER_DIR)/rbac/
+	$(KUBECTL) apply -k $(CLUSTER_DIR)/rbac
 	cd $(BACKEND_DIR) && uv run python scripts/rbac_check.py --context $(KUBE_CONTEXT)
 
 # The demo's chaos buttons (DEMO_MODE=true): the argus-chaos account, which
@@ -223,6 +223,26 @@ chaos-rbac:
 	$(KUBECTL) apply -f $(CLUSTER_DIR)/victims/00-namespace.yaml
 	$(KUBECTL) apply -f deploy/argus-rbac.yaml
 	$(KUBECTL) apply -f deploy/argus-chaos-rbac.yaml
+
+# ── Argus inside the local cluster ─────────────────────────────────────────────
+
+# Installs Argus in the kind cluster the way a user installs it (deploy/, through
+# cluster/argus/): the image built here and loaded into kind, its Secrets
+# (scripts/cluster_secrets.py: a random access code and webhook token, never
+# printed), Alertmanager calling it inside the cluster, live fixes in namespace
+# crypt, and the demo's chaos buttons. Run cluster-up, monitoring-up and
+# victims-up first, and stop any Argus running on this machine: two of them
+# would both answer the same alerts. Then open the dashboard with
+#   kubectl --context kind-argus -n argus port-forward svc/argus 8000
+cluster-install:
+	docker build -t argus-agent:local .
+	kind load docker-image argus-agent:local --name $(CLUSTER_NAME)
+	cd $(BACKEND_DIR) && uv run python scripts/cluster_secrets.py --context $(KUBE_CONTEXT)
+	$(HELM) upgrade --install kube-prometheus-stack prometheus-community/kube-prometheus-stack --version $(KPS_CHART_VERSION) --namespace monitoring --values $(CLUSTER_DIR)/monitoring/prometheus-values.yaml --values $(CLUSTER_DIR)/monitoring/alertmanager-values.yaml --values $(CLUSTER_DIR)/monitoring/alertmanager-in-cluster-values.yaml --wait --timeout 10m
+	$(KUBECTL) apply -k $(CLUSTER_DIR)/argus
+	$(KUBECTL) apply -f deploy/argus-chaos-rbac.yaml
+	$(KUBECTL) --namespace argus rollout restart deployment/argus
+	$(KUBECTL) --namespace argus rollout status deployment/argus --timeout=180s
 
 # ── Telegram ──────────────────────────────────────────────────────────────────
 

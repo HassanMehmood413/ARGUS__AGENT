@@ -1,0 +1,6 @@
+# Argus's RoleBinding in namespace crypt, for the local cluster (used by
+# cluster/argus/).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - rolebinding-crypt.yaml

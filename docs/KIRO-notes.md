@@ -297,3 +297,77 @@ reject in Telegram (T13).
 - The exit check in three runs on the kind cluster (live with the dashboard, dry run,
   live with Telegram), with gpt-4o-mini through OpenRouter: every fix verified healthy
   about 25 seconds after it was written.
+
+## Phase 5: The landing page and the haunted dashboard
+
+### Specs: written by Claude Code, not by Kiro
+
+- Both specs, `.kiro/specs/phase-5-landing/` (commit 10d8c84) and
+  `.kiro/specs/phase-5-haunted-ui/` (22363de), were written by Claude Code at the
+  owner's request, in the layout Kiro uses; their commits say so. Kiro did not generate
+  them. Every later commit that changed what was built changed the spec with it.
+- The owner directed the look in many rounds, by message and by screenshot. Steering
+  `design.md` records each choice as the owner's: three colours (ink, white, signal
+  orange), a light landing page and a night dashboard, the hero's 3D cluster after a
+  reference picture, the looping animations allowed next to body text, orange borders
+  and orange hovers. Choices that were tried and dropped are written down too (a grid
+  of filled boxes, arrows between the Telegram and Slack cards).
+
+### Built in this order, one commit per task
+
+The landing page first, as the owner asked: Magic UI and the theme (P5-L01), the page
+(L02), the light redesign in three colours (L03), the hero in 3D (L04 to L06). Then
+the dashboard: the graveyard's data (P5-T01), the haunted shell and the graveyard
+(T02), the case file and the ritual (T03), the Summoning Circle (T04), summon chaos
+(T05). Then the whole demo through the dashboard on the kind cluster and what it
+showed, a daily LLM budget with SQLite in WAL mode, a guard against late approvals,
+the owner's review of the landing page's motion, a check under load, and one
+container image.
+
+### What the real cluster, the browser and measurements caught
+
+- crash-wraith's grave flickered between "Needs a human" and "Starting" between two
+  crashes. A crash loop now stays one between crashes (e42e9d0), and a container that
+  was restarted after a crash counts as recovered only after 60 seconds (8e707f6).
+- The first whole demo through the dashboard (8e707f6): "Fixed" was said of an
+  incident that had fixed nothing; the approval dialog could switch to another
+  incident while a name was being typed; frozen-specter froze again 240 seconds after
+  every start, so a fix that Argus had made and verified looked as if it had not held.
+- A fix approved hours later could be written to a Deployment that had changed in the
+  meantime: a rollback "to the previous revision" would return to the release a person
+  had just replaced. A fix is now refused when the revision differs (ad41cb1; Property
+  10 of Phase 4).
+- The owner found the hero's story unreadable: one beat was up for 0.6 seconds. A test
+  now measures the timeline every 10 ms and fails on a beat shorter than 2.5 seconds
+  (c07d189).
+- Measured in Chrome (938cd2d): Magic UI's animated grid lit all its squares within a
+  few seconds, so they came and went in waves, and it animated SVG squares in script,
+  repainting the whole hero on every frame (about 80 ms of main-thread work a second).
+  The squares are now HTML boxes whose fades run on the GPU, each at its own moment.
+- CI caught a race in a test of the chaos panel that never showed locally (370ba7a).
+- The check under load (1cb80d4): of twenty incidents started at once, five failed
+  after 30 seconds. With FastAPI's default dependency scope a request's database
+  session stayed open until its background investigation ended, so the pool ran out.
+  An alert storm would have lost alerts the same way.
+- Building the image (70a2492): the slim image's Python sent the hero's WebP picture as
+  `application/octet-stream`, and `.env.example`, copied into `.env`, would have set
+  `STATIC_DIR` empty and switched the image's dashboard off.
+
+### Numbers at the end of the phase
+
+- 1,832 backend tests and 184 frontend tests.
+- The demo through the dashboard on the kind cluster, chaos buttons only:
+  memory-zombie "Fixed" 151 seconds after its button (approved in the dialog),
+  cursed-release after 157 seconds, frozen-specter after 239 seconds (restarted by
+  Argus itself), no page error.
+- The dashboard with 500 incidents: 60 frames a second and no long task while loading;
+  twenty investigations at once: 60 frames a second, no long task. The first bundle
+  is 262 kB (81 kB compressed).
+- Argus inside a kind cluster created from scratch, installed with the documented make
+  targets only (`cluster-up`, `monitoring-up`, `victims-up`, `cluster-install`), the
+  demo apps already broken when it started: memory-zombie and cursed-release were
+  diagnosed from Alertmanager's alerts, approved in the dashboard dialog and verified
+  "Fixed" 46 and 49 seconds after the dashboard opened; frozen-specter, frozen with its
+  chaos button, was restarted by Argus itself and "Fixed" after 222 seconds;
+  crash-wraith, whose own code crashes, was left to a human. No long task in the
+  browser.

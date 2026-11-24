@@ -159,8 +159,19 @@ class TestBinding:
         ]
 
     def test_the_cluster_folder_holds_no_cluster_wide_binding(self) -> None:
-        for path in sorted(BINDING.parent.glob("*.yaml")):
+        folder = BINDING.parent
+        for path in sorted(folder.glob("*.yaml")):
+            if path.name == "kustomization.yaml":
+                continue  # a list of files for `kubectl apply -k`, not an object
             assert {doc["kind"] for doc in _documents(path)} <= {"RoleBinding"}, path.name
+
+    def test_the_folders_kustomization_lists_only_its_own_bindings(self) -> None:
+        (kustomization,) = _documents(BINDING.parent / "kustomization.yaml")
+        resources = kustomization["resources"]
+        assert resources
+        for name in resources:
+            assert "/" not in name, name
+            assert (BINDING.parent / name).is_file(), name
 
 
 # ── The checker of make rbac-check ────────────────────────────────────────────

@@ -1,0 +1,21 @@
+# Alertmanager calls Argus running inside the cluster (`make cluster-install`),
+# with the webhook token from the Secret "argus-webhook" in namespace
+# "monitoring", never written in a file. Used after alertmanager-values.yaml,
+# which it changes in one place: where the argus receiver sends. Helm replaces
+# lists as a whole, so the receivers are repeated.
+alertmanager:
+  alertmanagerSpec:
+    secrets:
+      - argus-webhook
+  config:
+    receivers:
+      - name: "null"
+      - name: argus
+        webhook_configs:
+          - url: http://argus.argus.svc.cluster.local:8000/api/v1/webhooks/alertmanager
+            # Argus closes an incident itself; it does not act on "resolved".
+            send_resolved: false
+            http_config:
+              authorization:
+                type: Bearer
+                credentials_file: /etc/alertmanager/secrets/argus-webhook/token

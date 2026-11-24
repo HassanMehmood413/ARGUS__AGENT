@@ -1,0 +1,156 @@
+# Argus Agent in a cluster: its settings, its volume, the Deployment and the
+# Service. Install it together with its permissions (argus-rbac.yaml):
+#
+#   kubectl apply -k deploy/
+#
+# Before that, two things only you can decide:
+#
+# 1. The secrets, created from your shell, never written into a file here:
+#      kubectl create namespace argus
+#      kubectl -n argus create secret generic argus-secrets \
+#        --from-literal=ACCESS_CODE=<a long random string> \
+#        --from-literal=WEBHOOK_TOKEN=<another one>
+#    Add --from-literal=OPENAI_API_KEY=... (with LLM_PROVIDER=openai below) for
+#    diagnoses by a model, and TELEGRAM_BOT_TOKEN / NOTIFY_SLACK_WEBHOOK_URL for
+#    messages. Without the Secret Argus still starts: read-only, rules only.
+#
+# 2. The namespaces Argus watches, and only those: list them in
+#    WATCHED_NAMESPACES below and let Argus into each one:
+#      kubectl -n <namespace> create rolebinding argus-agent \
+#        --clusterrole=argus-agent --serviceaccount=argus:argus-agent
+#
+# Argus starts in dry run: it reads, diagnoses and says what it would do, and
+# changes nothing. Live fixes need DRY_RUN "false" and ACCESS_CODE in the Secret.
+# Every setting: backend/.env.example.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argus-settings
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+data:
+  # The cluster Argus runs in, through its own service account.
+  KUBERNETES_MODE: "real"
+  WATCHED_NAMESPACES: "default"
+  DRY_RUN: "true"
+  # kube-prometheus-stack's Prometheus, if you run it: metrics make the
+  # evidence richer, and Argus works without them.
+  PROMETHEUS_URL: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
+  # Where Alertmanager calls Argus: this Service.
+  ALERTMANAGER_BASE_URL: "http://argus.argus.svc.cluster.local:8000"
+  # Where people open the dashboard (links in messages lead there). With
+  # `kubectl -n argus port-forward svc/argus 8000` it is this address.
+  PUBLIC_BASE_URL: "http://localhost:8000"
+  # "fake" diagnoses with the built-in rules only; "openai" needs OPENAI_API_KEY.
+  LLM_PROVIDER: "fake"
+---
+# The SQLite database: incidents, their events and the paused investigations.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: argus-data
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: argus
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+spec:
+  # One writer for SQLite: one replica, and the old pod stops before the new one
+  # starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argus-agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: argus-agent
+    spec:
+      serviceAccountName: argus-agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: argus
+          image: ghcr.io/devtayyabsajjad/argus-agent:0.1.0
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: argus-settings
+            - secretRef:
+                name: argus-secrets
+                optional: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: argus-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: argus
+  namespace: argus
+  labels:
+    app.kubernetes.io/name: argus-agent
+spec:
+  selector:
+    app.kubernetes.io/name: argus-agent
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

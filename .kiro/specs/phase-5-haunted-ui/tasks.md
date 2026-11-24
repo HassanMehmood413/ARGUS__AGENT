@@ -70,6 +70,11 @@ A task is done when the backend gate (ruff, mypy, pytest) and `make frontend-che
     real bug, fixed with it: the request's database session stayed open through
     its background investigation, and the sixteenth concurrent request failed.
   - README and `docs/KIRO-notes.md` (Phase 5).
+    Done (2026-11-24): the README says how to run Argus with Docker and how to install
+    it in a cluster; the notes have Phase 5. The demo through the UI also ran with
+    Argus installed inside a fresh kind cluster (`make cluster-install`): every fixable
+    app reached "Fixed", approvals from the dashboard. An approval from Telegram in that
+    setup is still to be shown.
 
   *Covers: R4.4, R5.4*
 
