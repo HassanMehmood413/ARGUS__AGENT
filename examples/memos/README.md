@@ -1,5 +1,9 @@
 # Integrate Argus with a real Memos app
 
+For **scratch setup → connect your own Telegram bot → automatic repair → Telegram
+approval**, use the [two-command Telegram demo](TELEGRAM-DEMO.md). You create and
+connect the bot yourself; the two commands only inject the controlled problems.
+
 To record **website on → app on → connect → failure → recovery**, use the
 [fresh recording flow](FRESH-RECORDING.md). It starts a separate app at port 8089
 with no Argus installation until you apply your downloaded file. The walkthrough

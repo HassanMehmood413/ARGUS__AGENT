@@ -222,6 +222,10 @@ cut before it is sent.
 
 ### Telegram
 
+For the **scratch setup and two-command Telegram recording**, follow
+[this demo guide](examples/memos/TELEGRAM-DEMO.md): the first problem is repaired
+automatically; the second waits for your Telegram Approve button before rollback.
+
 1. In Telegram, talk to **@BotFather**, send `/newbot`, and follow its two questions.
    Put the token it gives you in `backend/.env` as `TELEGRAM_BOT_TOKEN=...` (never in a
    chat, an issue or a commit).

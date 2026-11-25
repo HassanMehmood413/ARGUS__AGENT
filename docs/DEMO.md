@@ -1,5 +1,11 @@
 # Argus demo recording script
 
+The primary recording is now **Telegram-first**: use the
+[scratch setup and two commands](../examples/memos/TELEGRAM-DEMO.md). Connect your
+own new bot, show an unresponsive Memos recovering automatically with a Telegram
+result, then show a bad release waiting for your Telegram Approve button before
+rollback and the follow-up result. The dashboard is optional supporting evidence.
+
 For an actual **start app → download → install → connect** recording, begin with
 the [fresh setup](../examples/memos/FRESH-RECORDING.md). It deliberately leaves
 Argus uninstalled until you apply the downloaded file yourself.
@@ -18,13 +24,12 @@ submission video. Record the release that will be available to judges.
 | Time | Screen | Narration |
 | --- | --- | --- |
 | 0:00 to 0:15 | Landing pitch | "Your cluster breaks at three in the morning. A small platform team needs evidence, a safe decision and proof of recovery. Argus takes the first call." |
-| 0:15 to 0:32 | Memos at port 8088; save a note | "This is Memos, an independent notes application. It runs unchanged in a real Kubernetes cluster. Here is a customer's saved note before Argus does anything." |
-| 0:32 to 0:52 | Connect choices and install command | "I choose the app's namespace, a diagnosis provider and one optional notification channel. Connect downloads a private install file. Applying it installs the business's own Argus instance with scoped permissions." |
-| 0:52 to 1:05 | Memos's Argus dashboard at port 8020 | "One app: memos in memos-demo. Argus watches Kubernetes directly. This installation needs neither a Memos SDK nor Prometheus." |
-| 1:05 to 1:20 | Run Break-Memos.ps1; refresh Memos | "I am deliberately deploying an unavailable image. The real app is now offline. This failure is caused by a deployment, not an injected incident." |
-| 1:20 to 1:42 | Case file after a labelled time cut | "Argus detected the pull failure. Here are the Kubernetes events, failing image and proposed rollback. A rollback is medium risk, so it always waits for a person." |
-| 1:42 to 2:05 | Approve, changes and verification | "I review and approve. Argus restores the previous release through its guarded patch path and checks that the replacement pod stays ready. The case file records the decision, actual change and verified result." |
-| 2:05 to 2:22 | Refresh Memos; open the original note; save another | "The same app is back, the original note survived, and a new note saves successfully. This is application recovery with persistent data." |
+| 0:15 to 0:40 | Memos at 8090, a saved note, Connect with Telegram and the real install | "This is Memos, an independent notes app. I connect my own Telegram bot and install Argus to watch this app's namespace. Credentials stay private." |
+| 0:40 to 0:55 | First command: Start-MemosIssue.ps1 -Issue unresponsive | "I deliberately freeze the server process. Memos is really unavailable. The command only introduces the problem; Argus must detect and repair it." |
+| 0:55 to 1:15 | Labelled time cut, Telegram recovery message, working Memos | "Argus identifies a hung process and performs a low-risk restart automatically. Telegram tells me what happened, what it changed and that recovery was verified. My note is still here." |
+| 1:15 to 1:30 | Second command: Start-MemosIssue.ps1 -Issue bad-release | "Now I ship an unavailable image. This needs a rollback, which changes the release and always requires human approval." |
+| 1:30 to 2:00 | Labelled time cut, Telegram Approve / Reject, press Approve | "Argus asks here in Telegram. I review and approve. It acknowledges the decision, records my Telegram identity and restores the previous release." |
+| 2:00 to 2:22 | Telegram verified result, original note and a newly saved note | "The result follows in the same incident thread. Memos is back, the original note survived, and a new note saves. I did not open a dashboard to approve or run a manual repair." |
 | 2:22 to 2:45 | Kiro spec, safety steering, hook and property test | "Kiro generated our foundation and monitoring specs and built the first ten foundation tasks. Steering made safety rules persistent. Hooks define our gates. Property tests and real-cluster checks caught problems that became explicit guards." |
 | 2:45 to 2:50 | Working app beside Argus | "Argus fixes what is safe, asks before risk, and checks the result." |
 

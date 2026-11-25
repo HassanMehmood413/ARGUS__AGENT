@@ -1,0 +1,4 @@
+[
+  {"op": "remove", "path": "/spec/template/spec/containers/0/livenessProbe"},
+  {"op": "add", "path": "/spec/template/spec/terminationGracePeriodSeconds", "value": 5}
+]

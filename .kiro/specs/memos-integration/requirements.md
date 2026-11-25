@@ -50,3 +50,19 @@ The application and its namespace must be separate from the five built-in victim
    choices, then the connection, failure, approval and recovery sequence.
 3. The break script SHALL accept only the two named local example contexts and
    retain its Deployment annotation, image and availability guards.
+
+### R6 Record automatic and approved recovery through Telegram
+
+1. The operator SHALL create and connect their own new bot from scratch.
+2. One command SHALL make only the isolated Memos process unresponsive. The
+   command SHALL neither open an incident nor repair the app. With the fresh
+   rules-based configuration, Argus SHALL restart and verify it without a decision.
+3. A second command SHALL deploy a bad image. Argus SHALL pause and request
+   Telegram approval before rollback, then send the verified result after approval.
+4. The fault helper SHALL preserve approval and cooldown policy, require a healthy
+   app and no active case, and refuse contexts outside the explicit local allowlist.
+5. The demo probe overlay SHALL make Argus responsible for hang recovery while
+   retaining readiness detection. The app image and saved notes SHALL be preserved.
+6. Live bot delivery and a real Telegram button press SHALL be reported separately
+   from API or transport verification; a scripted approval SHALL not count as a
+   recorded Telegram decision.

@@ -55,7 +55,33 @@ The final backend gate passes Ruff, strict mypy and 1,924 tests. The frontend ga
 passes TypeScript, 223 tests and the production build. The Kiro structure, steering,
 hook definitions and local documentation links validate successfully.
 
-## Verification limits and recording
+## Two-command Telegram scenario — November 25, 2026
+
+The new helper was exercised against an isolated `argus-tg-check` cluster using
+`-DashboardOnly`, without connecting an existing bot or changing the owner's
+recording app. A private test note was saved before both faults.
+
+- `unresponsive` stopped the validated upstream Memos server process. The real
+  readiness probe failed. Argus's watcher diagnosed it and applied exactly one
+  `restart_deployment` automatically, with no decision or approver recorded.
+  Recovery was verified healthy 30.1 seconds after the patch.
+- `bad-release` changed the image and produced a second watcher incident. It
+  paused at `awaiting_approval` with no actions. A clearly labelled verification
+  approval through the normal protected HTTP API allowed exactly one rollback.
+  Recovery was verified healthy 25.1 seconds after the patch.
+- The original note was intact and a new note could be saved after recovery.
+  Unknown contexts, missing Telegram setup and a subsequent automatic test during
+  cooldown were refused. The approval policy and cooldown were not disabled.
+- Ruff, strict mypy and all 1,924 backend tests pass, including the existing
+  Telegram formatting, callback authorization, acknowledgement and thread tests.
+
+The temporary test cluster was removed after collecting results. This check proves
+the real fault-to-recovery paths and preserves the distinction between automatic
+and approved fixes. It does **not** claim a live Telegram delivery or button press.
+The owner creates and connects their own new bot for that recording; follow
+[TELEGRAM-DEMO.md](TELEGRAM-DEMO.md).
+
+## Other verification limits and recording
 
 A separate fresh recording environment has also been staged with
 `recording-kind.yaml`: Memos responds at port 8089 in `argus-recording`, and the
