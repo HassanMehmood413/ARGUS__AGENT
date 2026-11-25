@@ -20,14 +20,6 @@
 </p>
 
 <p align="center">
-  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
-  <a href="examples/memos/TELEGRAM-DEMO.md">Real-app demo</a> &nbsp;·&nbsp;
-  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
-  <a href="docs/KIRO.md">Built with Kiro</a> &nbsp;·&nbsp;
-  <a href="https://github.com/devtayyabsajjad/Argus-Agent/actions/workflows/ci.yml">CI checks</a>
-</p>
-
-<p align="center">
   <picture>
     <source type="image/avif" srcset="docs/images/hero-cluster.avif" />
     <img src="docs/images/hero-cluster.gif" width="584" alt="Customer traffic flows through the ingress. A payments pod stops responding, requests wait, and Argus restores service." />
@@ -36,6 +28,14 @@
 
 <p align="center">
   <sub>Traffic flows. A pod freezes. Argus investigates, restarts and verifies.</sub>
+</p>
+
+<p align="center">
+  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="examples/memos/TELEGRAM-DEMO.md">Real-app demo</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="docs/KIRO.md">Built with Kiro</a> &nbsp;·&nbsp;
+  <a href="https://github.com/devtayyabsajjad/Argus-Agent/actions/workflows/ci.yml">CI checks</a>
 </p>
 
 ---
