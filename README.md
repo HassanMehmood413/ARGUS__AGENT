@@ -34,8 +34,7 @@
 </p>
 
 <p align="center">
-  <sub>Traffic flows. A pod freezes. Argus investigates, restarts and verifies.<br />
-  Recorded from the landing-page illustration. <a href="video/20261125-0728-42.3603611.mp4">Open the original video</a>.</sub>
+  <sub>Traffic flows. A pod freezes. Argus investigates, restarts and verifies.</sub>
 </p>
 
 ---
