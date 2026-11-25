@@ -104,10 +104,6 @@ The dashboard is a haunted graveyard with a practical purpose. Every app shows i
 state in plain words. Each case brings together the affected **namespace,
 Deployment and pod**, the diagnosis, approval, applied change and verification.
 
-<p align="center">
-  <img src="docs/images/dashboard.png" width="960" alt="Argus dashboard running against a real local cluster, with application states and incident evidence" />
-</p>
-
 Each business runs its own Argus, dashboard and database. Icons and labels explain
 state without relying on color; reduced-motion preferences are respected.
 
