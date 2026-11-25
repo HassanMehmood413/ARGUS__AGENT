@@ -6,6 +6,8 @@
 - [x] M3 Prove failure, approval, actual rollback, verification and note persistence
   through the normal product path (R3).
 - [x] M4 Document exact recording steps and verification limits; pass gates (R4).
+- [x] M5 Stage a separate fresh app before integration, load the local image without
+  installing Argus, and document the user-performed Connect step (R5).
 
 Evidence and limitations: `examples/memos/VERIFICATION.md`. The rehearsal uses real
 HTTP and Kubernetes APIs; browser capture and a live paid-model call are not claimed.

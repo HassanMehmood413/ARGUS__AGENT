@@ -1,5 +1,10 @@
 # Integrate Argus with a real Memos app
 
+To record **website on → app on → connect → failure → recovery**, use the
+[fresh recording flow](FRESH-RECORDING.md). It starts a separate app at port 8089
+with no Argus installation until you apply your downloaded file. The walkthrough
+below also supports the existing prepared rehearsal at ports 8088 / 8020.
+
 This example uses [Memos](https://github.com/usememos/memos), an independent notes
 application, as the customer's app. It is not an Argus-built application. Its
 official image runs without source changes, an Argus SDK or special victim labels.
@@ -82,7 +87,8 @@ them before recording, never show them in the video, and never commit them.
 ## 3. Record the failure and recovery
 
 Keep two browser tabs visible: Memos at **8088** and its own Argus dashboard at
-**8020**. The dashboard on **5173** belongs to the older demo environment.
+**8020**. The development dashboard on **5173** uses its configured backend;
+**8020** unambiguously identifies this prepared instance.
 
 1. Show Memos working and open the note. Explain that it is an upstream notes app
    and that Argus was installed to watch its namespace.

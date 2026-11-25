@@ -1,9 +1,12 @@
 # Deliberately fail this local example's next release. Never an Argus action.
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('kind-argus-memos', 'kind-argus-recording')]
+    [string]$Context = 'kind-argus-memos'
+)
 
 $ErrorActionPreference = 'Stop'
-$demoContext = 'kind-argus-memos'
+$demoContext = $Context
 $appNamespace = 'memos-demo'
 $goodImage = 'neosmemo/memos:26.11.2'
 $brokenImage = 'registry.invalid/argus-example/memos:missing-release'
@@ -22,7 +25,7 @@ if ($deployment.status.availableReplicas -ne 1) {
     throw 'Wait for Memos to become healthy before starting a new rehearsal.'
 }
 
-Write-Host 'Deploying a deliberately unavailable image to Memos in kind-argus-memos.'
+Write-Host "Deploying a deliberately unavailable image to Memos in $demoContext."
 Write-Host 'The app will go offline. Argus must detect it and ask you before rollback.'
 & kubectl --context $demoContext -n $appNamespace set image deployment/memos "memos=$brokenImage"
 if ($LASTEXITCODE -ne 0) { throw 'The example release could not be changed.' }

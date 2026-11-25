@@ -31,7 +31,7 @@ flowchart LR
 - `src/lib/install.ts`: typed choices, validation, random codes and YAML generation.
   JSON-quoted strings are valid YAML double-quoted scalars.
 - `src/components/landing/ConnectSection.tsx`: form, errors, download, masked code
-  and a four-step manual guide as the last landing section.
+  and a four-step manual guide before the final call to action and footer.
 - `src/Root.tsx`: lazy landing route outside the incident provider; `/connect`
   redirects to `/#connect`.
 - `app/integrations/llm.py`: provider-key/endpoint checks and the existing guarded
@@ -75,7 +75,7 @@ instance's namespace, Deployment and pod.
 | Only one notification channel is installed | R3.2 | Generator rejection and channel-switch component tests |
 | Native keys reach only the intended endpoint | R3.7 | Generator validation, backend startup checks and actual SDK transport tests with a mock HTTP server |
 | Guide commands use validated context and port | R3.8 | Component tests, including shell punctuation and occupied-port alternative |
-| Connect ends the landing page and legacy links resolve | R4.4 | Landing and root-route regressions |
+| Connect precedes the final call to action and legacy links resolve | R4.4 | Landing and root-route regressions |
 
 ## Error handling
 

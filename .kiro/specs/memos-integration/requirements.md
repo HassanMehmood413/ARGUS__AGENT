@@ -40,3 +40,13 @@ The application and its namespace must be separate from the five built-in victim
 2. It SHALL distinguish Memos's authorship, Argus's integration, intentional failure,
    rules versus paid model diagnosis, and local verification versus hosted access.
 3. Credentials SHALL stay outside source control and out of recordings.
+
+### R5 Stage a fresh customer recording
+
+1. A separate `argus-recording` cluster SHALL run Memos at loopback port 8089.
+   Preparation SHALL leave Argus uninstalled until the operator applies the
+   downloaded installer through Connect.
+2. The guide SHALL provide the exact context, namespace, image and port 8021
+   choices, then the connection, failure, approval and recovery sequence.
+3. The break script SHALL accept only the two named local example contexts and
+   retain its Deployment annotation, image and availability guards.

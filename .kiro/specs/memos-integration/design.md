@@ -2,11 +2,17 @@
 
 ## Architecture
 
-An isolated kind cluster, `argus-memos`, contains one Memos Deployment in
+The prepared kind cluster, `argus-memos`, contains one Memos Deployment in
 `memos-demo` and one Argus installation in `argus`. Memos uses the official pinned
 image and a SQLite volume. Recreate avoids concurrent writers to its volume.
 The Service's NodePort has a loopback host mapping, so the app's address survives
 rollbacks. Argus's normal customer file is generated separately by Connect.
+
+The fresh recording variant, `argus-recording`, exposes an independent Memos at
+8089 and initially has no `argus` namespace. The operator uses the Connect form
+and applies the downloaded file, then opens its dashboard on port 8021. The local
+image is built and loaded ahead of time without installing the agent. Existing
+rehearsal data is preserved in the other cluster.
 
 The integration is Kubernetes-native: Argus's service account reads pods, events,
 logs and Deployment history in `memos-demo`. It has no Memos account or database
@@ -14,7 +20,8 @@ access. The namespace allowlist and RoleBinding establish ownership.
 
 ## Failure and recovery
 
-`Break-Memos.ps1` hardcodes the local example's context and namespace. Before its
+`Break-Memos.ps1` accepts only the two named local example contexts and fixes the
+namespace to `memos-demo`. Before its
 single image change, it checks the example annotation, expected container/image
 and availability. A missing image is a real bad release; it has no application
 logs because the container cannot start, so Kubernetes events are primary evidence.

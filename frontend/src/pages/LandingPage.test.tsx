@@ -41,10 +41,13 @@ describe("The landing page", () => {
     expect(screen.getByText(PITCH.summary)).toBeVisible();
   });
 
-  it("ends with the private installer and links to it on the same page", () => {
+  it("places the private installer before the final call to action and footer", () => {
     const { container } = renderLanding();
     const connect = screen.getByRole("region", { name: /Give your cluster/ });
-    expect(container.querySelector("main")?.lastElementChild).toBe(connect);
+    const cta = screen.getByRole("region", { name: /Let Argus take/ });
+    expect(connect.nextElementSibling).toBe(cta);
+    expect(container.querySelector("main")?.lastElementChild).toBe(cta);
+    expect(container.querySelector("main")?.nextElementSibling?.tagName).toBe("FOOTER");
     for (const name of ["OpenAI", "OpenRouter", "Claude", "Gemini", "Grok"]) {
       expect(within(connect).getByRole("radio", { name })).toBeInTheDocument();
     }

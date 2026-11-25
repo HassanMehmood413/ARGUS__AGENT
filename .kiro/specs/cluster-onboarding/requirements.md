@@ -79,5 +79,6 @@ continuation spec describes the watcher and existing deployment manifests.
    reduced motion on or off.
 3. It SHALL load separately from dashboard incident state and be reachable from
    landing-page and dashboard navigation.
-4. Connect SHALL be the last section in the landing page's main content, before
-   the footer. Landing links SHALL scroll there; the legacy route SHALL redirect.
+4. Connect SHALL precede the final "Let Argus take the first call" section, which
+   SHALL sit directly above the footer. Landing links SHALL scroll to Connect;
+   the legacy route SHALL redirect.

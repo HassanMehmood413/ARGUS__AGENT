@@ -16,8 +16,8 @@ One long page that tells one story, in the order a visitor asks the questions
 | 7 | One incident | What exactly happens? (the log) | Terminal, AnimatedSpan, TypingAnimation |
 | 8 | Safety | Why can I let it touch my cluster? | none; six rules in a grid whose lines are signal orange, like the tiles of "How it works" (the owner's choice) |
 | 9 | Built with | What is it made of? | Marquee |
-| 10 | Call to action | What now? | ShimmerButton (link), GridPattern |
-| 11 | Connect your cluster | How do I install my own instance? | private form and manual guide; no animation |
+| 10 | Connect your cluster | How do I install my own instance? | private form and manual guide; no animation |
+| 11 | Call to action | What now? | ShimmerButton (link), GridPattern |
 | 12 | Footer | Who, licence, source | none |
 
 **The problem** (R2.4) is the page's answer to "which pain?". 3 AM is only the pitch

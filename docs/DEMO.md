@@ -1,5 +1,9 @@
 # Argus demo recording script
 
+For an actual **start app → download → install → connect** recording, begin with
+the [fresh setup](../examples/memos/FRESH-RECORDING.md). It deliberately leaves
+Argus uninstalled until you apply the downloaded file yourself.
+
 For a customer-style integration with one independent app, use the
 [Memos walkthrough](../examples/memos/README.md): show a saved note, the Connect
 installer watching `memos-demo`, a deliberately broken Memos release, Argus's

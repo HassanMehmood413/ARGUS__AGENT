@@ -1,0 +1,11 @@
+# Fresh customer journey: Memos first, Argus only after applying the Connect file.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: argus-recording
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8089
+        listenAddress: "127.0.0.1"
+        protocol: TCP

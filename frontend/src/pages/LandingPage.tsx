@@ -49,8 +49,8 @@ export default function LandingPage() {
           <IncidentLog />
           <Safety />
           <BuiltWith />
-          <FinalCta />
           <ConnectSection />
+          <FinalCta />
         </main>
         <LandingFooter />
       </div>

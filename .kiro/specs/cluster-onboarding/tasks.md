@@ -18,6 +18,8 @@
   channel at a time (R3.2, R4.4).
 - [x] C9 Provide a validated, copyable four-step manual installation guide with
   clear ownership of the business's dashboard and apps (R3.8, R3.9).
+- [x] C10 Place the final call to action below Connect and directly above the
+  footer; update the existing landing-order regression (R4.4).
 
 Hosted access, repository publication and the public YouTube video remain separate
 submission requirements. Local checks do not complete them.
