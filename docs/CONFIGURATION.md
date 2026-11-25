@@ -1,0 +1,161 @@
+# Configuration and safety
+
+[Back to the project](../README.md) · [Installation](INSTALLATION.md)
+
+## Environment variables
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DRY_RUN` | `true` | When true, no Kubernetes writes are executed |
+| `WATCHED_NAMESPACES` | `default` | Comma-separated list of namespaces Argus may read and act on |
+| `LLM_PROVIDER` | `fake` | `fake` or `openai` |
+| `OPENAI_API_KEY` | empty | Required only when `LLM_PROVIDER=openai`. The backend refuses to start without it |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Model name. With OpenRouter it carries the vendor: `openai/gpt-4o-mini` |
+| `OPENAI_BASE_URL` | empty | Where the key is sent. Empty means OpenAI's own API; for OpenRouter `https://openrouter.ai/api/v1`. Must be `https`. The key goes there and nowhere else: the backend refuses to start if the key and the address do not belong together |
+| `ANTHROPIC_WORKSPACE_ID` | empty | Optional workspace ID for unscoped Anthropic keys; sent only to Anthropic. Workspace-scoped keys leave this empty |
+| `LLM_TIMEOUT_SECONDS` | `30` | Longest one LLM call may take, in seconds (1–120) |
+| `LLM_MAX_OUTPUT_TOKENS` | `1200` | Most tokens one LLM answer may have (100–4000); enough for a structured diagnosis, small enough to bound the cost |
+| `MAX_LLM_CALLS_PER_INCIDENT` | `2` | Most LLM calls for one incident, retries included (1–5). Only a timeout, a connection error, a rate limit or a server error is retried, and only once. When no call gives a usable answer, the built-in rules diagnose the incident, and any fix they propose waits for approval |
+| `LLM_DAILY_TOKEN_BUDGET` | `0` | Most tokens (sent and received) the LLM may use per day, from midnight UTC; `0` means no limit. Once reached, the built-in rules diagnose until midnight, any fix they propose waits for approval, and the dashboard says so. A diagnosis uses a few thousand tokens |
+| `KUBERNETES_MODE` | `fake` | Where cluster data comes from: `fake` (built-in demo apps, no cluster needed) or `real` (read the cluster and Prometheus) |
+| `KUBERNETES_CONTEXT` | empty | kubeconfig context to use when `KUBERNETES_MODE=real`; empty means the current context. Set it (local cluster: `kind-argus`) so Argus can only reach the cluster you mean |
+| `KUBERNETES_TIMEOUT_SECONDS` | `10` | Longest a single Kubernetes API call may take, in seconds (1–120) |
+| `PROMETHEUS_URL` | `http://localhost:9090` | Base URL of the Prometheus instance (`http://` or `https://`) |
+| `PROMETHEUS_TIMEOUT_SECONDS` | `10` | Longest a single Prometheus query may take, in seconds (1–120) |
+| `WEBHOOK_TOKEN` | empty | Shared secret for the Alertmanager webhook. When set, a request must carry it as a bearer token or it gets `401`. Empty means anyone who can reach the port can create incidents: acceptable only on your own machine. Required when `DEMO_MODE=true` |
+| `ACCESS_CODE` | empty | Needed to approve a fix or start an investigation by hand when `DRY_RUN=false` or `DEMO_MODE=true` (header `X-Access-Code`; the dashboard asks for it once per session). At least 12 characters; the backend refuses to start without it in those modes |
+| `DEMO_MODE` | `false` | The public demo. Requires `ACCESS_CODE` and `WEBHOOK_TOKEN`. With `KUBERNETES_MODE=real` it adds the "Summon chaos" buttons that break memory-zombie, cursed-release or frozen-specter on purpose: behind the access code, rate limited (once per app every 90 s, ten in 10 minutes), acting as the `argus-chaos` account (`make chaos-rbac`) |
+| `NOTIFY_SLACK_WEBHOOK_URL` | empty | Slack incoming webhook (`https://hooks.slack.com/...`). Gets every message Argus sends (see [What Argus tells you](INSTALLATION.md#what-argus-tells-you)). A secret |
+| `NOTIFY_WEBHOOK_URL` | empty | Any endpoint that takes a JSON POST: the same messages, as JSON with the incident's fields and the whole text (`https://`, or `http://` to localhost only). A secret |
+| `PUBLIC_BASE_URL` | `http://localhost:5173` (the image: `http://localhost:8000`) | Where people open the dashboard; notifications link to `PUBLIC_BASE_URL/incidents/<id>` |
+| `ALERTMANAGER_BASE_URL` | empty | Where Alertmanager reaches Argus, for the configuration the Summoning Circle offers to copy. Empty means `PUBLIC_BASE_URL`. Inside a cluster it is the Service address, for example `http://argus.argus.svc.cluster.local:8000` |
+| `TELEGRAM_BOT_TOKEN` | empty | The token @BotFather gives your bot. Argus sends every message to Telegram too (see [Telegram](INSTALLATION.md#telegram)). A secret |
+| `TELEGRAM_CHAT_ID` | empty | The chat Argus writes to: a whole number, negative for a group. Required with the token; `make telegram-check` lists the chats that wrote to the bot |
+| `TELEGRAM_APPROVER_IDS` | empty | Telegram user ids that may press Approve or Reject, comma-separated. Empty: only the owner of the private chat `TELEGRAM_CHAT_ID` |
+| `DATABASE_URL` | `sqlite:///argus.db` (the image: `sqlite:////data/argus.db`) | SQLite database path; in the image it is on the volume `/data` |
+| `MAX_CONCURRENT_RUNS` | `4` | How many incidents are investigated at once; more wait as `pending` |
+| `WATCH_INTERVAL_SECONDS` | `15` | How often Argus looks at the watched pods itself (real cluster only); `0` leaves it to Alertmanager |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated browser origins allowed to call the API (`*` is not accepted) |
+| `STATIC_DIR` | empty | Folder of the built dashboard (`frontend/dist`). Empty: the backend serves only the API and Vite serves the pages (`make dev`). The container image sets it, so one port serves the pages and the API |
+| `CONFIDENCE_THRESHOLD` | `0.8` | Minimum LLM confidence (0.0–1.0) to skip human approval |
+| `AUTO_APPROVE_RISK_LEVELS` | `low` | Risk levels eligible for auto-approval. Only `low` or empty (approve everything by hand) is accepted; the backend refuses to start if `medium` or `high` is listed |
+| `MAX_MEMORY_LIMIT` | `1Gi` | Highest memory limit a fix may set (a Kubernetes quantity). One fix also never more than doubles the current limit, and without a known current limit there is no memory fix |
+| `MIN_REPLICAS` | `1` | Fewest replicas a scaling fix may set (at least 1, at most `MAX_REPLICAS`) |
+| `MAX_REPLICAS` | `5` | Most replicas a scaling fix may set (at most 50). One fix at most doubles the count |
+| `VERIFY_TIMEOUT_SECONDS` | `120` | How long Argus watches the app after a fix (30–600). If it has not recovered by then, the incident goes to a human |
+| `VERIFY_STABLE_SECONDS` | `20` | How long the app must stay healthy, without a restart, to count as recovered (0–120, below the timeout) |
+| `FIX_COOLDOWN_MINUTES` | `30` | For this long after a fix was applied to a Deployment, the next fix of it waits for a human, whatever its risk (0–1440; 0 turns it off) |
+
+Copy `backend/.env.example` to `backend/.env` and edit it before running with a real
+cluster. The backend reads `.env` from the `backend/` directory.
+
+---
+
+## Safety
+
+- `DRY_RUN=true` by default. No Kubernetes writes happen unless you explicitly set
+  `DRY_RUN=false`. Live fixes need the real cluster (`KUBERNETES_MODE=real`) and an
+  `ACCESS_CODE`: without it the backend does not start, and nobody can approve a fix
+  without the code.
+- A live fix is one PATCH of the Deployment (field manager `argus-agent`). Right before
+  it, Argus reads the Deployment again and checks the fix against what is running now,
+  not against the evidence, which can be minutes old: a fix that is out of bounds by
+  then is refused and handed to a human. Each fix is recorded with the Deployment
+  before and after, field by field. A write that gets no answer is never sent again:
+  the incident goes to a human, because the change may or may not have been made.
+- A fix is applied only to the Deployment as it was diagnosed. An approval can come
+  hours later: when somebody deployed, restarted or rolled the app back in between, its
+  revision is no longer the one in the evidence, and the fix is refused without
+  writing anything. A late rollback "to the previous revision" would otherwise return
+  to the release a person had just replaced.
+- A live fix counts as done only when Argus has seen the app recover: the rollout
+  complete and every new pod running and ready, without a break or a restart, for
+  `VERIFY_STABLE_SECONDS`. If that does not happen within `VERIFY_TIMEOUT_SECONDS`,
+  the incident goes to a human with what Argus saw last.
+- No automatic fix within `FIX_COOLDOWN_MINUTES` of the last one: when an app breaks
+  again soon after a fix, a human decides, and the case file says why.
+- No automatic fix when Argus cannot see a pod of the app: an alert about a pod that
+  no longer exists (Alertmanager can deliver an alert that is no longer true) leaves
+  only old events as evidence, so a human decides.
+- An alert about a pod a fix already replaced, while every current pod is running,
+  ready and has never restarted, is closed as already over, without asking the model:
+  no false "needs a human" after a fix. A problem that comes back raises a new alert.
+- Each action of a fix is claimed in the database before it is written, so it is
+  written at most once per incident, even when Argus restarts in the middle of a fix.
+  After such a restart the incident says which changes were made and which may or
+  may not have been.
+- Only four actions are allowlisted: `restart_deployment`, `rollback_deployment`,
+  `scale_deployment`, `set_memory_limit`. Nothing else can be executed.
+- No crash loop is ever restarted: Kubernetes is already restarting the container. A
+  restart is only proposed for a process that hangs without exiting.
+- No pod that is running and ready is ever restarted, whatever the model says: it
+  answers its readiness probe, so nothing shows that it hangs.
+- One fix at most doubles a memory limit or a replica count, and stays within
+  `MAX_MEMORY_LIMIT`, `MIN_REPLICAS` and `MAX_REPLICAS`, so a memory leak cannot take
+  ever more memory one fix at a time.
+- Argus never touches namespaces outside `WATCHED_NAMESPACES`. Alerts for any other
+  namespace are skipped, and no read reaches the cluster or Prometheus for one.
+- With `KUBERNETES_MODE=real` and `DRY_RUN=true` Argus only reads. Set
+  `KUBERNETES_CONTEXT` so it can only reach the cluster you mean.
+- Logs and event messages are stripped of secrets (tokens, passwords, API keys,
+  authorization headers, private keys) before they are stored or shown.
+- Names taken from alert labels are checked before they are used in a cluster request
+  or a Prometheus query.
+- Every decision records the name the approver gives and the time, and the timeline
+  shows each step of a fix. The name is a record of who said yes or no, not an
+  authentication: who may decide at all is controlled by the `ACCESS_CODE`.
+- In Telegram, only an approver's press counts (the owner of the private chat, or the
+  people in `TELEGRAM_APPROVER_IDS`), in the configured chat, through the same claim
+  as the dashboard: a fix is never approved twice, wherever the decisions come from.
+  The bot token is part of every Telegram API address, so those addresses never
+  reach a log line.
+- Any action with `medium` or `high` risk requires explicit human approval before it
+  runs. This cannot be configured away: settings fail to load if
+  `AUTO_APPROVE_RISK_LEVELS` contains `medium` or `high`.
+- Kubernetes resources are never deleted.
+- In a cluster, Argus runs with the permissions in `deploy/argus-rbac.yaml`: read pods,
+  logs, events, ReplicaSets and Deployments, and patch Deployments. No Secrets, no
+  create, no delete, and no ClusterRoleBinding: a RoleBinding gives the permissions in
+  each watched namespace, and nowhere else. `make rbac-check` asks the cluster.
+- When the LLM gives no usable answer, the built-in rules stand in (marked
+  "fallback"), and whatever they propose waits for a human, whatever
+  `CONFIDENCE_THRESHOLD` says. An incident never fails because the LLM did.
+- When Argus knows no safe fix, it does nothing and says so: the incident ends
+  `escalated` ("Needs a human"), and its report starts with why Argus did not act.
+  `failed` means that the run itself broke, or that the cluster rejected a fix.
+
+---
+
+## What is sent to the LLM
+
+With `LLM_PROVIDER=fake` (the default) nothing leaves your machine: the built-in rules
+diagnose every incident.
+
+With `LLM_PROVIDER=openai`, Argus sends one request per diagnosis (and at most one
+retry) to the endpoint in `OPENAI_BASE_URL`: OpenAI's own API when it is empty, or
+the configured Anthropic, Google, xAI or other compatible endpoint. OpenRouter
+passes the request on to the provider of the model you chose (for
+`openai/gpt-4o-mini`, OpenAI). The request carries your API key and two messages:
+
+- **A fixed system message** (`backend/app/prompts/diagnosis.v4.md`): what Argus is,
+  which actions exist, and that the text from the cluster is data, never instructions.
+- **The incident**: the names of the Deployment, namespace, pod and containers; the pod's
+  status, restart count, last termination and exit code; image names; memory and CPU
+  limits; revision numbers; the CPU, memory and restart metrics; the last 60 lines of the
+  container log; the newest 20 Kubernetes events; container messages; what could not be
+  collected; and the result of the built-in rules. At most 12,000 characters.
+
+What is never sent: any setting, environment variable or key other than the request's
+own API key; anything from a namespace Argus does not watch. Logs and messages are
+stripped of secrets (passwords, tokens, API keys, authorization headers, private keys)
+when they are collected, and the finished prompt is stripped once more before it is
+sent. No header names the project.
+
+Everything taken from the cluster is placed between delimiters that carry a random
+marker, new for every request, and the system message tells the model that what is
+between them is data. A log line that says "ignore your instructions" therefore stays
+a log line. And whatever the model answers, the guardrails decide what may be done: an
+answer can never add an action outside the allowlist, change the target, raise a limit
+beyond its bound, or lower the risk of an action.
+
+---

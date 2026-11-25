@@ -15,7 +15,8 @@ For a customer-style integration with one independent app, use the
 installer watching `memos-demo`, a deliberately broken Memos release, Argus's
 approval and actual rollback, and the same note after recovery. Memos is upstream
 software; the integration and recovery are Argus's work. The older five-victim
-environment remains documented separately in the repository README.
+environment remains documented separately in the
+[development guide](DEVELOPMENT.md#local-cluster-with-the-demo-victims).
 
 Target length: **2 minutes 50 seconds**. Show the real cluster and use your own
 narration. The local rollback recording is rehearsal footage, not the final public
