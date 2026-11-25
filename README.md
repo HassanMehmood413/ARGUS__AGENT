@@ -28,9 +28,10 @@
 </p>
 
 <p align="center">
-  <a href="video/20261125-0728-42.3603611.mp4">
-    <img src="docs/images/hero-cluster.gif" width="474" alt="Customer traffic flows through the ingress. A payments pod stops responding, requests wait, and Argus restores service." />
-  </a>
+  <picture>
+    <source type="image/avif" srcset="docs/images/hero-cluster.avif" />
+    <img src="docs/images/hero-cluster.gif" width="584" alt="Customer traffic flows through the ingress. A payments pod stops responding, requests wait, and Argus restores service." />
+  </picture>
 </p>
 
 <p align="center">
