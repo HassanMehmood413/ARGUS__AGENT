@@ -32,7 +32,7 @@ if ($health.status -ne 'ok' -or $health.kubernetesMode -ne 'real' -or $health.dr
     'memos-demo' -notin @($health.watchedNamespaces)) {
     throw 'Argus must be healthy, in live mode, and watching memos-demo.'
 }
-$channels = (Invoke-RestMethod "$api/health/components" -TimeoutSec 15).channels
+$channels = (Invoke-RestMethod "$api/health/components" -TimeoutSec 15).notifications
 if (-not $DashboardOnly -and (-not $channels.telegram -or -not $channels.telegramApprovals)) {
     throw 'Connect Telegram with private-chat approvals before starting the recording.'
 }

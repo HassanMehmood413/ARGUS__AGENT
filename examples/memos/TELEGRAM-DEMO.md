@@ -60,6 +60,24 @@ discover chats and send a setup message using `backend/.env`. Run discovery befo
 installing a bot reader, and never put the token in chat, a recording or a commit.
 Only one reader may poll the same bot at a time.
 
+### Confirm the connection on camera
+
+Prepare the Connect choices and private chat ID before recording, leaving only
+the bot token empty. Keep that same landing-page tab open; refreshing it resets
+the form. Paste the masked token during the take, download and apply the file.
+
+Leave the port-forward running in its own terminal. Open a new PowerShell tab at
+the repository root and run this read-only check:
+
+```powershell
+.\examples\memos\Test-MemosConnection.ps1
+```
+
+It prints **CONNECTED SUCCESSFULLY** only when Argus is live with built-in rules,
+can read Memos through Kubernetes, the labelled app is available, and Telegram
+approvals are configured. It never sends a notification or injects a failure;
+the following incident messages prove delivery through your bot.
+
 ## Command one: automatic recovery
 
 In a separate PowerShell window at the repository root:

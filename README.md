@@ -1,17 +1,38 @@
 # Argus Agent 🦉
 
-An AI on-call agent for Kubernetes. When an app breaks (killed for using too much
-memory, a release whose image cannot be pulled, a crash loop, a process that stops
+**Production breaks at midnight. Argus takes the first call.**
+
+A payments pod stops responding. Customers wait at checkout or time out. An engineer
+must become available, investigate, choose a safe fix, restore the application and
+verify recovery. Every extra minute prolongs the disruption.
+
+Argus is an always-on teammate for your Kubernetes production team. When an app
+breaks (killed for using too much memory, a release whose image cannot be pulled,
+a crash loop, a process that stops
 answering), Argus gathers the evidence, finds the root cause, fixes what is safe by
-itself, asks you in Telegram or Slack before anything risky, and checks that every fix
-really worked.
+itself, asks before risky changes, checks the result, and tells your engineer what
+happened and what it did. Approve directly in Telegram, or follow a Slack message
+to your private dashboard.
+
+[![Argus hero animation: traffic flows, a payments pod stops responding, requests wait, and Argus restores service](docs/images/hero-cluster.gif)](video/20261125-0728-42.3603611.mp4)
+
+Recorded from the landing-page animation. [Original MP4](video/20261125-0728-42.3603611.mp4).
+
+The hero illustrates a production incident. The
+[real-app Telegram walkthrough](examples/memos/TELEGRAM-DEMO.md) installs Argus beside
+an independent Memos app: one failure recovers automatically; the next waits for
+your approval before rollback. The saved note survives, and a new save proves
+requests can succeed after recovery.
 
 A fix is one of four bounded actions (restart, roll back, scale up, raise a memory
 limit), written as one patch to the Deployment, at most once. Argus starts in dry run:
 it says what it would do and changes nothing until you let it. The diagnosis comes from
 a model (OpenAI, OpenRouter, Claude, Gemini, Grok or another OpenAI-compatible API
-over https), checked by
-rules in code, or from the rules alone.
+over HTTPS), checked by rules in code, or from the rules alone.
+
+Argus supports bounded recovery actions; failures it cannot safely fix need a
+person. Its verifier checks workload health. Applications still own request
+retries, idempotency and reconciliation of timed-out orders or payments.
 
 The dashboard is a haunted graveyard: each app is a grave that says in plain words how
 it is, and approving a fix is sealing the ritual.
