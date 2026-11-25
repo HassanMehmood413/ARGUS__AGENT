@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <sub>Traffic flows. A pod freezes. Argus investigates, restarts and verifies.</sub>
+  <sub>Traffic flows. A pod freezes. Argus investigates, fixes and verifies.</sub>
 </p>
 
 <p align="center">
