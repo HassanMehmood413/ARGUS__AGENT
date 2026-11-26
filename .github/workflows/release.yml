@@ -22,12 +22,11 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Build
-        env:
-          BUILDX_GIT_INFO: "0"
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/argus-agent"
           version="${GITHUB_REF_NAME#v}"
           docker build \
+            --provenance=false \
             --tag "$image:$version" --tag "$image:latest" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$version" \
