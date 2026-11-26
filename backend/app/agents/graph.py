@@ -77,9 +77,13 @@ from functools import partial
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from psycopg import AsyncConnection
+from psycopg.rows import dict_row
+from sqlalchemy import make_url
 
 from app.actions.registry import may_auto_apply
 from app.agents.nodes.analyze import analyze
@@ -156,21 +160,28 @@ def route_after_decision(state: AgentState) -> str:
 
 
 @asynccontextmanager
-async def open_checkpointer(settings: Settings) -> AsyncIterator[AsyncSqliteSaver]:
-    """Open an AsyncSqliteSaver for the given settings and yield it.
-
-    ``AsyncSqliteSaver.from_conn_string`` is an async context manager;
-    this wrapper makes it easy to use in both the agent runner and tests.
-
-    Usage::
-
-        async with open_checkpointer(settings) as cp:
-            graph = build_graph(settings, cp)
-            await graph.ainvoke(state, config={"configurable": {"thread_id": id}})
-    """
+async def open_checkpointer(
+    settings: Settings,
+) -> AsyncIterator[AsyncSqliteSaver | AsyncPostgresSaver]:
+    """Open the LangGraph saver on the same database as the incident records."""
+    url = make_url(settings.database_url)
+    if url.drivername in {"postgres", "postgresql", "postgresql+psycopg"}:
+        dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
+        async with await AsyncConnection.connect(
+            dsn, autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=10
+        ) as connection:
+            yield AsyncPostgresSaver(connection)
+        return
     db_path = settings.database_url.removeprefix("sqlite:///")
     async with AsyncSqliteSaver.from_conn_string(db_path) as saver:
         yield saver
+
+
+async def prepare_postgres_checkpointer(settings: Settings) -> None:
+    if make_url(settings.database_url).get_backend_name() in {"postgres", "postgresql"}:
+        async with open_checkpointer(settings) as saver:
+            if isinstance(saver, AsyncPostgresSaver):
+                await saver.setup()
 
 
 # ── Graph factory ─────────────────────────────────────────────────────────────

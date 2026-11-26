@@ -1,22 +1,19 @@
-import { ArrowRight, ShieldAlert, Stamp } from "lucide-react";
+import { Radio, ShieldAlert, Stamp } from "lucide-react";
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
 
+import { formatTime } from "../../lib/format";
 import { usePageTitle } from "../../lib/usePageTitle";
 import { cn } from "../../lib/utils";
 import { useIncidents } from "../../state/IncidentsProvider";
 import { useApps } from "../../state/useApps";
-import type { AppGrave, NamespaceProblem } from "../../types/apps";
+import type { AppGrave, AppsResponse, NamespaceProblem } from "../../types/apps";
 import type { Health } from "../../types/incident";
-import { CaseFileList } from "./CaseFileList";
 import { ChaosPanel } from "./ChaosPanel";
 import { Grave } from "./Grave";
 import { type GraveGroup, groupOf } from "./graveLook";
+import { IncidentActivity } from "./IncidentActivity";
 import { Legend } from "./Legend";
 import { BUTTON_PRIMARY } from "./ui";
-
-/** How many case files the graveyard lists under the graves. */
-const LATEST_CASE_FILES = 6;
 
 type Counts = Record<GraveGroup, number>;
 
@@ -38,16 +35,15 @@ function verdict(counts: Counts, total: number): string {
     return "No apps to watch yet.";
   }
   if (counts.needsYou > 0) {
-    return `${apps(counts.needsYou)} ${counts.needsYou === 1 ? "needs" : "need"} you.`;
+    return `${apps(counts.needsYou)} ${counts.needsYou === 1 ? "needs" : "need"} your attention.`;
   }
   if (counts.atWork > 0) {
-    return `Argus is working on ${apps(counts.atWork)}. Nothing needs you.`;
+    return `Argus is working on ${apps(counts.atWork)}.`;
   }
   if (counts.broken > 0) {
-    const them = counts.broken === 1 ? "it" : "them";
-    return `${apps(counts.broken)} ${counts.broken === 1 ? "is" : "are"} broken. No alert about ${them} has reached Argus yet.`;
+    return `${apps(counts.broken)} ${counts.broken === 1 ? "is" : "are"} unhealthy.`;
   }
-  return "All quiet: every app is healthy.";
+  return "No app needs attention.";
 }
 
 /** Where the data comes from, in words. */
@@ -68,9 +64,9 @@ function context(health: Health | null): string | null {
 function Summary({ counts, total }: { counts: Counts; total: number }) {
   const items = [
     { label: "Apps", value: total, signal: false },
-    { label: "Need you", value: counts.needsYou, signal: counts.needsYou > 0 },
-    { label: "Argus at work", value: counts.atWork, signal: false },
-    { label: "Broken", value: counts.broken, signal: false },
+    { label: "Needs attention", value: counts.needsYou, signal: counts.needsYou > 0 },
+    { label: "In progress", value: counts.atWork, signal: false },
+    { label: "Unhealthy", value: counts.broken, signal: false },
   ];
   return (
     <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-border bg-border sm:grid-cols-4">
@@ -88,6 +84,35 @@ function Summary({ counts, total }: { counts: Counts; total: number }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function ClusterStatus({ data, error }: { data: AppsResponse; error: string | null }) {
+  const ready = data.apps.reduce((sum, app) => sum + app.readyReplicas, 0);
+  const desired = data.apps.reduce((sum, app) => sum + app.replicas, 0);
+  const healthy = data.apps.filter((app) =>
+    (app.state === "healthy" || app.state === "resolved") && app.replicas > 0 && app.readyReplicas >= app.replicas,
+  ).length;
+  const title = error ? "Showing last cluster check" : data.problems.length > 0
+    ? "Some namespaces could not be checked"
+    : "Argus connected";
+
+  return (
+    <section aria-labelledby="cluster-status-heading" className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-border bg-card px-4 py-3">
+      <div>
+        <h2 id="cluster-status-heading" className="flex items-center gap-2 text-sm font-semibold">
+          <Radio aria-hidden="true" className="size-4 text-signal-ink" />
+          {title}
+        </h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Last cluster check <time dateTime={data.checkedAt}>{formatTime(data.checkedAt)}</time>
+        </p>
+      </div>
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        <span><strong className="text-foreground">{healthy} of {data.apps.length}</strong> apps healthy</span>
+        <span><strong className="text-foreground">{ready} / {desired}</strong> ready replicas</span>
+      </p>
+    </section>
   );
 }
 
@@ -213,12 +238,12 @@ function Placeholders() {
  */
 export function Graveyard() {
   const { data, error, loading } = useApps();
-  const { incidents, error: caseFilesError, openApproval, health } = useIncidents();
+  const { incidents, error: caseFilesError, loading: activityLoading, openApproval, health } = useIncidents();
 
   const graves = data?.apps ?? [];
   const counts = useMemo(() => countGroups(graves), [graves]);
   // A waiting approval shows in the tab, like an unread count.
-  usePageTitle(counts.needsYou > 0 ? `(${counts.needsYou}) The graveyard` : "The graveyard");
+  usePageTitle(counts.needsYou > 0 ? `(${counts.needsYou}) Applications` : "Applications");
   const waiting = graves.filter((app) => app.state === "awaiting_approval" && app.incident);
   const problems = data?.problems ?? [];
   const where = context(health);
@@ -226,12 +251,12 @@ export function Graveyard() {
   return (
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-2">
-        <h1 className="font-serif text-4xl tracking-tight italic sm:text-5xl">The graveyard</h1>
+        <h1 className="font-serif text-4xl tracking-tight italic sm:text-5xl">Applications</h1>
         <p role="status" className="text-lg text-foreground">
           {data === null
             ? loading
               ? "Reading the cluster…"
-              : "The graveyard could not be read."
+              : "Applications could not be loaded."
             : verdict(counts, graves.length)}
         </p>
         {where && <p className="text-sm text-faint">{where}</p>}
@@ -239,19 +264,23 @@ export function Graveyard() {
 
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="flex min-w-0 flex-col gap-8">
-          {data !== null && <Summary counts={counts} total={graves.length} />}
+          <div className="flex flex-col gap-3">
+            {data && health?.kubernetesMode === "real" && <ClusterStatus data={data} error={error} />}
+            {data && <Summary counts={counts} total={graves.length} />}
+          </div>
 
           {error && (
             <p role="alert" className="rounded-2xl border border-foreground/20 bg-card p-4 text-sm">
               {data === null
-                ? `The graveyard could not be read: ${error}. Argus tries again every 10 seconds.`
-                : `Could not refresh the graveyard: ${error}. These graves are from the last good read.`}
+                ? `Applications could not be loaded: ${error}. Argus tries again every 10 seconds.`
+                : `Could not refresh applications: ${error}. Showing the last available data.`}
             </p>
           )}
 
           {waiting.length > 0 && <ApprovalStrip waiting={waiting} onReview={openApproval} />}
           {health?.demoMode && health.kubernetesMode === "real" && <ChaosPanel />}
           {problems.length > 0 && <Problems problems={problems} />}
+          <IncidentActivity incidents={incidents} error={caseFilesError} loading={activityLoading} />
 
           {data === null && loading && <Placeholders />}
           {data !== null && graves.length === 0 && problems.length === 0 && (
@@ -261,44 +290,6 @@ export function Graveyard() {
             </p>
           )}
           <GraveRows graves={graves} onReview={openApproval} />
-
-          <section aria-labelledby="latest-heading" className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="latest-heading" className="text-lg font-semibold">
-                Latest case files
-              </h2>
-              <Link
-                to="/incidents"
-                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-signal-ink hover:underline"
-              >
-                All case files <ArrowRight aria-hidden="true" className="size-4" />
-              </Link>
-            </div>
-            {caseFilesError && (
-              <p
-                role="alert"
-                className="rounded-2xl border border-foreground/20 bg-card p-4 text-sm"
-              >
-                The case files could not be read: {caseFilesError}.
-              </p>
-            )}
-            {incidents.length > 0 ? (
-              <div className="rounded-2xl border border-border bg-card p-2">
-                <CaseFileList incidents={incidents.slice(0, LATEST_CASE_FILES)} />
-              </div>
-            ) : (
-              !caseFilesError && (
-                <p className="text-muted-foreground">
-                  No case files yet. When an alert reaches Argus, its investigation is written up
-                  here. To see one now,{" "}
-                  <Link to="/setup" className="font-medium text-signal-ink hover:underline">
-                    test Argus in the Summoning Circle
-                  </Link>
-                  .
-                </p>
-              )
-            )}
-          </section>
         </div>
 
         <Legend className="lg:sticky lg:top-24 lg:self-start" />

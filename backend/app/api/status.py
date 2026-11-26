@@ -70,7 +70,11 @@ def alertmanager_snippet(settings: Settings) -> str:
     """
     namespaces = namespaces_pattern(settings)
     # Where Alertmanager reaches Argus: in a cluster the Service, not the public address.
-    base = settings.alertmanager_base_url or settings.public_base_url
+    base = (
+        settings.alertmanager_base_url
+        or settings.public_base_url
+        or "http://argus.argus.svc.cluster.local:8000"
+    )
     url = f"{without_credentials(base)}{WEBHOOK_PATH}"
     lines = [
         "route:",

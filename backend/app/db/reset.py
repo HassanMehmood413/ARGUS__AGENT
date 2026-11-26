@@ -24,7 +24,7 @@ def main() -> int:
         for path in deleted:
             print(f"Deleted {path}")
     else:
-        print(f"Nothing to delete for {settings.database_url}.")
+        print("No local SQLite database file to delete.")
     return 0
 
 

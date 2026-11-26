@@ -31,12 +31,12 @@
 </p>
 
 <p align="center">
-  <a href="https://argus-agent-five.vercel.app">Live site</a> &nbsp;·&nbsp;
+  <a href="https://argusagent.vercel.app">Live site</a> &nbsp;·&nbsp;
   <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
   <a href="examples/memos/TELEGRAM-DEMO.md">Real-app demo</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="docs/KIRO.md">Built with Kiro</a> &nbsp;·&nbsp;
-  <a href="https://github.com/devtayyabsajjad/Argus-Agent/actions/workflows/ci.yml">CI checks</a>
+  <a href=".github/workflows/ci.yml">CI workflow</a>
 </p>
 
 ---
@@ -105,16 +105,27 @@ The dashboard is a haunted graveyard with a practical purpose. Every app shows i
 state in plain words. Each case brings together the affected **namespace,
 Deployment and pod**, the diagnosis, approval, applied change and verification.
 
-Each business runs its own Argus, dashboard and database. Icons and labels explain
-state without relying on color; reduced-motion preferences are respected.
+The agent runs in your Kubernetes cluster. Your hosted workspace shows connected
+clusters, application health and reported incidents. An independent dashboard
+and database are also available for self-hosted installations.
+
+## Connect your cluster
+
+1. Open the [Argus website](https://argusagent.vercel.app) and sign in.
+2. In **Dashboard → Connect a cluster**, name the cluster and enter the Kubernetes namespaces your apps use.
+3. Create and download `argus-install.yaml`, then follow the dashboard's commands to make the image available and apply the file.
+4. Return to the dashboard. When Argus checks in, the cluster shows its applications and recent incidents.
+
+Start in dry run. Choose Telegram if you want to approve risky fixes from chat.
+Keep the installation file private because it contains cluster credentials.
+[Hosted and self-hosted installation details](docs/INSTALLATION.md)
 
 ## Quickstart
 
 **Explore the product with Docker. No cluster or model key is needed for the built-in demo.**
+Run this from the root of your clone:
 
 ```bash
-git clone https://github.com/devtayyabsajjad/Argus-Agent.git
-cd Argus-Agent
 docker compose up --build
 ```
 
@@ -166,7 +177,8 @@ do not need a public webhook URL.
 
 The file includes Argus's namespace, service account, scoped RoleBindings,
 configuration, a private Secret, persistent storage and the application Service
-and Deployment. Its generated access code protects live decisions. It reads and
+and Deployment. Clerk organization membership protects dashboard access, and
+organization administrators can approve fixes. Argus reads and
 acts only in the namespaces you selected.
 
 [Full installation guide](docs/INSTALLATION.md) ·
@@ -225,7 +237,7 @@ Tailwind CSS · three.js · Kubernetes.
 Backend checks run Ruff, strict mypy and pytest, including Hypothesis properties.
 Frontend checks run TypeScript, Vitest and a production build. CI also builds and
 starts the container and scans Git history for secrets.
-[View the quality gates](https://github.com/devtayyabsajjad/Argus-Agent/actions/workflows/ci.yml).
+[View the quality gates](.github/workflows/ci.yml).
 
 ---
 

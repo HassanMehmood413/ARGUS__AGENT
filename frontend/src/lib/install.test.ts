@@ -24,7 +24,13 @@ const OPENAI_KEY = "sk-proj-not-a-real-key-0123456789";
 const TELEGRAM_TOKEN = "123:made-up-test-token-with-thirty-characters";
 
 function choices(overrides: Partial<InstallChoices> = {}): InstallChoices {
-  return { ...DEFAULT_CHOICES, ...overrides };
+  return {
+    ...DEFAULT_CHOICES,
+    clerkPublishableKey: `pk_test_${btoa("example.clerk.accounts.dev$")}`.replace(/=+$/, ""),
+    clerkOrganizationId: "org_example",
+    databaseUrl: "postgresql://example:example@ep-example.neon.tech/argus?sslmode=require",
+    ...overrides,
+  };
 }
 
 /** The documents of a YAML file, without comments, blank lines or the separators. */
@@ -49,7 +55,18 @@ function kindOf(doc: string): string {
 }
 
 describe("the install file", () => {
-  const made = documents(installFile(choices(), SECRETS));
+  const made = documents(installFile(DEFAULT_CHOICES, SECRETS));
+
+  it("binds a hosted install to its cloud workspace without database or Clerk credentials", () => {
+    const hostedChoices = { ...DEFAULT_CHOICES, namespaces: "memos-demo" };
+    const connection = { syncUrl: "https://argus.example.test/api/v1/cluster-sync", token: "local-test-token" };
+    expect(checkChoices(hostedChoices, true)).toEqual({});
+    const file = installFile(hostedChoices, SECRETS, connection);
+    const docs = documents(file);
+    expect(docs.find((doc) => kindOf(doc) === "Secret")).toContain('HOSTED_SYNC_TOKEN: "local-test-token"');
+    expect(docs.find((doc) => kindOf(doc) === "ConfigMap")).toContain(`HOSTED_SYNC_URL: "${connection.syncUrl}"`);
+    expect(file).not.toMatch(/CLERK_PUBLISHABLE_KEY|CLERK_ORGANIZATION_ID|DATABASE_URL/);
+  });
 
   it("holds every document of deploy/ as it is", () => {
     const deployDocs = [...documents(rbacYaml), ...documents(argusYaml)];
@@ -102,6 +119,14 @@ describe("the install file", () => {
     expect(installFile(choices({ liveFixes: true }), SECRETS)).toContain(
       'DRY_RUN: "false"',
     );
+  });
+
+  it("requires dashboard authentication and leaves its public URL empty by default", () => {
+    expect(installFile(choices(), SECRETS)).toContain('DASHBOARD_AUTH_REQUIRED: "true"');
+    expect(installFile(choices(), SECRETS)).toContain('PUBLIC_BASE_URL: ""');
+    expect(
+      installFile(choices({ dashboardUrl: "https://argus.example.com/" }), SECRETS),
+    ).toContain('PUBLIC_BASE_URL: "https://argus.example.com"');
   });
 
   it("sends the key to OpenAI, or to OpenRouter with its address", () => {
@@ -200,7 +225,7 @@ describe("the install file", () => {
     expect(file).not.toMatch(/^kind: ClusterRoleBinding/m);
   });
 
-  it("uses the published image unless another is named", () => {
+  it("uses the local image unless another is named", () => {
     expect(installFile(choices(), SECRETS)).toContain(
       `image: ${DEFAULT_IMAGE}`,
     );
@@ -278,6 +303,9 @@ describe("checking the choices", () => {
   it.each([
     "http://",
     "ftp://example.com",
+    "https:argus.example.com",
+    "http://argus.example.com",
+    "https://example.com/dashboard",
     "https://user:password@example.com",
     "https://example.com?token=x",
     "https://example.com/#section",

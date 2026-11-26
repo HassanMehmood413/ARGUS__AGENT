@@ -83,7 +83,7 @@ export const Grave = memo(function Grave({ app, onReview }: GraveProps) {
             </button>
           )}
           <Link to={`/incidents/${incident.id}`} className={BUTTON_QUIET}>
-            Case file <span className="sr-only">of {app.name}</span>
+            View incident <span className="sr-only">for {app.name}</span>
           </Link>
         </div>
       )}

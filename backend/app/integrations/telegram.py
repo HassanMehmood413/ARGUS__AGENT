@@ -135,7 +135,7 @@ def _escape(text: str) -> str:
     return html.escape(text, quote=False)
 
 
-def telegram_text(message: Message, link: str, ask: str | None = None) -> str:
+def telegram_text(message: Message, link: str | None, ask: str | None = None) -> str:
     """The message in Telegram's HTML: the headline and labels in bold, then
     *ask* (for a message that asks without buttons), then the link.
 
@@ -148,7 +148,8 @@ def telegram_text(message: Message, link: str, ask: str | None = None) -> str:
         lines.append(f"<b>{_escape(line.label)}:</b> {text}" if line.label else text)
     if ask:
         lines.append(_escape(ask))
-    lines += ["", f"Case file: {_escape(link)}"]
+    if link:
+        lines += ["", f"Case file: {_escape(link)}"]
     # Last, as on every channel; a replacement holds no character of the markup.
     return redact_secrets("\n".join(lines))
 

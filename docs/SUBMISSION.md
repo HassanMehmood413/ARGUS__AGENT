@@ -79,15 +79,16 @@ and add new actions only when they can meet the same approval and verification r
 
 ## Required publishing fields
 
-- Link to the [public GitHub repository](https://github.com/devtayyabsajjad/Argus-Agent).
-  Verify the full-history secret scan before switching the repository to public.
+- Link to the public GitHub repository after verifying the full-history secret scan.
 - Include the Vercel landing page, the
   [Memos test build instructions](../examples/memos/README.md#judge-test-build),
-  and the public YouTube recording. The judge walkthrough generates an access code
-  per installation and uses built-in rules, dashboard-only notifications and dry run.
+  and the public YouTube recording. Provide judges with a Clerk invitation for the
+  test installation's organization and access to that installation. The walkthrough
+  uses built-in rules, dashboard-only notifications and dry run.
 - Publish `v0.1.0` with the version-tag workflow, set the GHCR package to public, and
-  verify that a fresh cluster can pull the default installer image without registry
-  credentials. Verify the landing page, repository and test guide in a signed-out browser.
+  verify that a fresh cluster can pull the release image selected in **Advanced**
+  without registry credentials. Verify the landing page, repository and test guide
+  in a signed-out browser.
 
 The entry also needs the owner's eligibility confirmation and team details. Claim
 student, startup, previous-participant or Crew bonuses only with the required proof.

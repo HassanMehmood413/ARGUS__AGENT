@@ -4,7 +4,6 @@ import { makeIncident } from "../test/fixtures";
 import type { AgentEvent } from "../types/incident";
 import {
   ApiError,
-  getApproverName,
   getIncidentEvents,
   listApps,
   listIncidents,
@@ -95,17 +94,12 @@ describe("REST calls", () => {
     expect(JSON.parse(String(lastCall().init.body))).toEqual({ approved: false, approver: "Ada" });
   });
 
-  it("offers the approver's name again after a decision, in this session only", async () => {
+  it("leaves identity to the server for a signed-in decision", async () => {
     window.sessionStorage.clear();
-    expect(getApproverName()).toBe("");
-
-    fetchMock.mockResolvedValue(jsonResponse({ detail: "Cannot record a decision." }, 409));
-    await postDecision("inc-1", true, "Grace").catch(() => undefined);
-    expect(getApproverName()).toBe("");
-
     fetchMock.mockResolvedValue(jsonResponse(makeIncident()));
-    await postDecision("inc-1", true, " Ada ");
-    expect(getApproverName()).toBe("Ada");
+    await postDecision("inc-1", true);
+    expect(JSON.parse(String(lastCall().init.body))).toEqual({ approved: true });
+    expect(window.sessionStorage.getItem("argus.approver")).toBeNull();
   });
 
   it("throws ApiError with the status and the backend's detail", async () => {

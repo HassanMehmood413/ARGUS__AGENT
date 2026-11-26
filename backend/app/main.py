@@ -5,16 +5,19 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.agents.graph import prepare_postgres_checkpointer
 from app.api.agent import recover_interrupted_incidents
 from app.api.apps import ClusterReads
 from app.api.apps import router as apps_router
+from app.api.auth import router as auth_router
 from app.api.chaos import router as chaos_router
+from app.api.deps import DashboardAuthDep
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.status import ComponentChecks
@@ -30,6 +33,7 @@ from app.config import (
 )
 from app.db.session import init_db
 from app.demo.chaos import build_chaos
+from app.hosted_sync import run_hosted_sync
 from app.integrations.clients import build_clients
 from app.integrations.llm import validate_llm_settings
 from app.watcher import start_watcher
@@ -55,7 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logger.info("Argus Agent starting up - db=%s", resolved.database_url)
+        logger.info("Argus Agent starting up")
         # Live fixes and a public demo need an access code (and the demo a
         # webhook token); without them the application does not start.
         for warning in validate_safety_settings(resolved):
@@ -67,6 +71,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Fails here, before any request is served, if the database file was
         # created by a different schema version.
         init_db(resolved)
+        await prepare_postgres_checkpointer(resolved)
         # A missing API key, or a key that does not belong to the configured
         # endpoint, stops the application here, before any request is served
         # and before the key can be sent anywhere.
@@ -96,12 +101,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Argus looks at the watched namespaces itself, so it needs no
         # Prometheus or Alertmanager (WATCH_INTERVAL_SECONDS; real cluster only).
         watcher = start_watcher(resolved, app.state.clients, app.state.run_slots)
-        yield
-        logger.info("Argus Agent shutting down")
-        if watcher is not None:
-            await watcher.stop()
-        if approvals is not None:
-            await approvals.stop()
+        sync = None
+        if resolved.hosted_sync_url:
+            sync = asyncio.create_task(
+                run_hosted_sync(resolved, app.state.clients, app.state.cluster_reads)
+            )
+        try:
+            yield
+        finally:
+            logger.info("Argus Agent shutting down")
+            if sync is not None:
+                sync.cancel()
+                with suppress(asyncio.CancelledError):
+                    await sync
+            if watcher is not None:
+                await watcher.stop()
+            if approvals is not None:
+                await approvals.stop()
 
     app = FastAPI(
         title="Argus Agent",
@@ -129,13 +145,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
-    app.include_router(health_router)
-    app.include_router(status_router)
-    app.include_router(apps_router)
-    app.include_router(chaos_router)
-    app.include_router(incidents_router)
+    app.include_router(auth_router)
+    for dashboard_router in (
+        health_router, status_router, apps_router, chaos_router, incidents_router, stream_router
+    ):
+        app.include_router(dashboard_router, dependencies=[DashboardAuthDep])
     app.include_router(webhooks_router)
-    app.include_router(stream_router)
 
     # The built dashboard, where there is one (the container image): one address
     # serves the pages and the API.  Last, because the page answers whatever

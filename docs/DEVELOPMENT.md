@@ -27,12 +27,9 @@ Only for the local cluster (not needed for the quickstart):
 
 ## Quickstart
 
-```bash
-# 1. Clone and enter the repo
-git clone https://github.com/devtayyabsajjad/Argus-Agent.git
-cd Argus-Agent
+Run this from the root of your clone:
 
-# 2. Start backend + frontend in watch mode
+```bash
 make dev
 ```
 

@@ -3,17 +3,18 @@
 ## Judge test build
 
 Use a fresh local cluster with Docker running Linux containers, kind, and kubectl.
-This walkthrough uses public container images and built-in rules. Ports 8088 and
-8020 must be free.
+This walkthrough uses built-in rules, a Clerk development organization and a
+dedicated Neon database. Ports 8088 and 8020 must be free.
 
 1. Clone the public repository and start Memos from its root.
 
    ```bash
-   git clone https://github.com/devtayyabsajjad/Argus-Agent.git
-   cd Argus-Agent
+   # Run from the root of your clone of Argus.
    kind create cluster --config examples/memos/kind.yaml --wait 120s
    kubectl --context kind-argus-memos apply -f examples/memos/app.yaml
    kubectl --context kind-argus-memos -n memos-demo rollout status deployment/memos --timeout=180s
+   docker build -t argus-agent:local .
+   kind load docker-image argus-agent:local --name argus-memos
    ```
 
 2. Open **Connect your cluster** on the Argus website linked from the Devpost
@@ -24,13 +25,14 @@ This walkthrough uses public container images and built-in rules. Ports 8088 and
    | Watched namespaces | `memos-demo` |
    | Mode | **Dry run** |
    | Diagnosis | **Built-in rules** |
-   | Notifications | **Dashboard only** |
-   | Advanced: dashboard address | `http://localhost:8020` |
-   | Advanced: container image | Keep the default `ghcr.io/devtayyabsajjad/argus-agent:0.1.0` |
+   | External alerts | **No external alerts** |
+   | Dashboard access and data | Development Clerk publishable key, organization ID and direct Neon connection string |
+   | Advanced: dashboard address | Leave blank for port-forwarding |
+   | Advanced: container image | `argus-agent:local` |
 
    Click **Create my install file**, then **Download argus-install.yaml**. Keep
-   the generated file private because it includes your installation's access
-   code and webhook token. This setup requires zero API keys or Telegram accounts.
+   the generated file private because it includes the database connection and
+   webhook token. Built-in rules require zero model API keys or Telegram accounts.
 
 3. Open a terminal in the download folder, apply the file, and forward Argus's port.
 
@@ -104,7 +106,7 @@ development: **http://localhost:5173/#connect**) and choose:
 | Watched namespaces | `memos-demo` |
 | Mode | `Live fixes` for the approved rollback recording |
 | Diagnosis | Built-in rules for a reproducible no-key run; or your chosen model with your own API key |
-| Notifications | Dashboard only, or exactly one of Telegram / Slack |
+| External alerts | No external alerts, Telegram or Slack |
 | Advanced: dashboard address | `http://localhost:8020` |
 | Advanced: container image | `argus-agent:local` |
 

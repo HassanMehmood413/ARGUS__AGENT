@@ -273,7 +273,7 @@ function Checks({ components }: { components: Components }) {
  * configuration to copy, and "Test Argus".
  */
 export function SummoningCircle() {
-  usePageTitle("The Summoning Circle");
+  usePageTitle("Setup");
   const { health, refresh } = useIncidents();
   const { data, error, loading, reload } = useLiveResource(getComponents, COMPONENTS_POLL_MS);
 
@@ -281,9 +281,9 @@ export function SummoningCircle() {
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-2">
         <h1 className="font-serif text-4xl tracking-tight italic sm:text-5xl">
-          The Summoning Circle
+          Setup
         </h1>
-        <p className="text-lg">Is Argus connected to everything it needs?</p>
+        <p className="text-lg">Check the cluster connection and configure alerts.</p>
       </header>
 
       {error && (

@@ -2,20 +2,62 @@
 
 [Back to the project](../README.md) · [Telegram demo](../examples/memos/TELEGRAM-DEMO.md)
 
-## Install it in a cluster
+## Configure the hosted workspace
+
+The Argus operator configures one Clerk application. Enable sign-up in Clerk.
+If Organizations are enabled, allow personal accounts so a customer can sign up
+with their own email. The hosted workspace uses the verified Clerk user ID.
+
+For a local check, save these variables in the ignored `frontend/.env.development.local` file:
+
+```dotenv
+VITE_ARGUS_PUBLIC_SITE=1
+VITE_CLERK_PUBLISHABLE_KEY=
+CLERK_SECRET_KEY=
+ARGUS_APP_ORIGIN=http://localhost:5175
+DATABASE_URL=
+```
+
+Fill the two keys from the same Clerk Development instance. Set `DATABASE_URL`
+to a pooled Neon connection string for the `argus_runtime` database role on a
+development branch. Apply the SQL files in `frontend/server/migrations/` in order
+as the database owner over a direct connection, then enable login and assign a
+password to `argus_runtime` through your database administration tools. Use a
+different runtime password on each branch. Run
+`npm run dev -- --host localhost --port 5175 --strictPort` from `frontend` and open
+`http://localhost:5175/sign-up`. After signing in, `/dashboard` checks the Clerk
+session and opens the workspace for that user's verified identity. Choose
+**Connect a cluster**, download the linked install file, and apply it with the
+commands shown on screen. The agent reports over HTTPS and keeps its full incident
+history in its Kubernetes volume. The hosted workspace shows current apps and up
+to 50 recent incident summaries. Telegram approvals are performed by the agent.
+
+On Vercel, set the two keys, `ARGUS_APP_ORIGIN` and `DATABASE_URL` in the deployment
+environment. Use the production branch's restricted role for production traffic.
+For a Clerk Development demo on Vercel, set `ARGUS_DEMO_DATABASE_URL` to a separate
+Neon branch's pooled runtime connection. `VITE_ARGUS_AGENT_IMAGE` can point to a
+release image that customers' clusters can pull.
+Keep `CLERK_SECRET_KEY` and `DATABASE_URL` server-side. Use the exact origin of the
+deployed site, including `https://`, and a Clerk Production instance and an owned
+domain for live customer authentication. Vercel's `vercel.app` address can use a Clerk
+Development instance for a test. [Clerk's Vercel guide](https://clerk.com/docs/guides/development/deployment/vercel)
+
+## Install a self-hosted dashboard
 
 The landing page ends with **Connect your cluster** at `/#connect`; the dashboard's
 Connect link leads there too. The old `/connect` address redirects to this section.
-Choose namespaces, a diagnosis provider and one notification channel (Telegram or
-Slack), or dashboard only, then download `argus-install.yaml`. The page
-creates the file on your device; it makes no API requests and stores no credentials
-in browser storage. It includes a generated access code, webhook token and one
-RoleBinding per watched namespace. Keep the file private; it is ignored by Git.
+Choose namespaces, a diagnosis provider, and an optional notification channel.
+Supply your Clerk publishable key, the ID of your Clerk organization, and the
+direct connection string for a dedicated Neon database. Sign-in uses Clerk's
+version 2 session tokens and organization membership. Use a development Clerk
+instance for local port-forwarding. Use a production Clerk instance with the
+dashboard's HTTPS domain for remote access.
 
-Use an image your cluster can pull, or build this repository and choose your image
-under **Advanced**. The default release image is usable only after it has been
-published with public pull access. Each app namespace must already exist and the
-cluster needs a default storage class for the SQLite volume. Replace `<your-context>`
+Download `argus-install.yaml`. The page generates it on your device. The database
+URL and notification credentials go into the Kubernetes Secret. Keep the file
+private. Connect defaults to `argus-agent:local`. Build it from the repository and
+load it into a kind cluster, or choose an image your cluster can pull under
+**Advanced**. Each watched namespace must already exist. Replace `<your-context>`
 with the intended context from `kubectl config get-contexts`:
 
 ```bash
@@ -29,15 +71,22 @@ the rollout, opening the dashboard and checking your apps. It supplies copyable
 commands and explains common image, storage and permission failures. Choose a
 different local port, such as 8001, if 8000 is occupied.
 
-Open **http://localhost:8000/dashboard**. Each business installs its own Argus with
-its own dashboard and database. Case files identify the affected namespace,
-Deployment and pod; this is how you tell which app a log or fix belongs to. The
+For a local install, open **http://localhost:8000/dashboard** after starting the
+port-forward. For remote access, route an HTTPS domain to this installation and
+enter that origin in Connect. Leave it blank if using a port-forward. Notifications
+omit dashboard links when the field is blank.
+
+Sign in and select your Clerk organization. Each installation watches its
+configured namespaces and uses a dedicated database. Members can view applications
+and cases. Organization admins can approve dashboard actions. Each case identifies
+its namespace, Deployment and pod. The
 public demo does not collect customers' incidents. Start in dry run. To enable real fixes,
 change `DRY_RUN` to `"false"` in the file, apply it again and run
 `kubectl --context <your-context> -n argus rollout restart deployment/argus`.
 Persistent problems that were only simulated are investigated afresh; their previous
-approvals never carry over. Copy the downloaded access code into **Unlock** to decide
-on live fixes. For links from a phone, use a dashboard address the phone can reach.
+approvals never carry over. Existing SQLite databases keep their local history.
+Treat a new Neon connection as a fresh installation until incident history and
+paused runs have been migrated and verified.
 
 ### Diagnosis providers
 
@@ -115,8 +164,8 @@ SQLite deployment.
 
 Pushing a version tag (`v0.1.0`) runs `.github/workflows/release.yml`: it builds the
 image, checks that it starts and serves, and publishes it as
-`ghcr.io/devtayyabsajjad/argus-agent:<version>`, the name `deploy/kustomization.yaml`
-already uses; step 0 is then not needed. For installs without registry credentials,
+`ghcr.io/<repository-owner>/argus-agent:<version>`. Select that image under
+**Advanced** if you prefer to pull it. For installs without registry credentials,
 configure public access for the container package and verify an anonymous pull.
 Check the package's own [access and visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 before sharing the default installer.

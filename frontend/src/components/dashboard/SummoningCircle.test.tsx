@@ -99,7 +99,7 @@ describe("the Summoning Circle (spec phase-5-haunted-ui R3)", () => {
     await renderSetup();
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "The Summoning Circle" }),
+      await screen.findByRole("heading", { level: 1, name: "Setup" }),
     ).toBeVisible();
     // The page's heading shows before the checks arrive (the page itself loads lazily).
     await screen.findByRole("heading", { level: 3, name: "Kubernetes" });
@@ -182,11 +182,11 @@ describe("the Summoning Circle (spec phase-5-haunted-ui R3)", () => {
 
   it("is a page of the dashboard", async () => {
     await renderSetup();
-    expect(screen.getByRole("link", { name: "Summoning Circle" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Setup" })).toHaveAttribute(
       "href",
       "/setup",
     );
-    await waitFor(() => expect(document.title).toBe("The Summoning Circle · Argus Agent"));
+    await waitFor(() => expect(document.title).toBe("Setup · Argus Agent"));
   });
 
   it("says on every page when today's model budget is used up", async () => {

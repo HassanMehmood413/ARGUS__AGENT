@@ -12,12 +12,14 @@ import asyncio
 import hashlib
 import secrets
 from typing import Annotated
+from urllib.parse import urlsplit
 
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request, Response
 from sqlmodel import Session
 
 from app.config import Settings, access_code_required, get_settings
 from app.db.session import get_session
+from app.integrations.clerk import DashboardIdentity, verify_session
 from app.integrations.clients import Clients
 
 
@@ -51,10 +53,65 @@ SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 
 ACCESS_CODE_HEADER = "X-Access-Code"
 ACCESS_CODE_REFUSED = "A valid access code is required for this action."
+SESSION_COOKIE = "__session"
 
 
 def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode("utf-8")).digest()
+
+
+def require_dashboard_origin(request: Request, settings: Settings) -> None:
+    """Check the browser Origin on credential and cookie-authenticated writes."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        if request.headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
+            raise HTTPException(
+                status_code=403, detail="Open your dashboard to complete this action."
+            )
+        return
+    public_url = urlsplit(settings.public_base_url)
+    allowed = {
+        f"{request.url.scheme}://{request.url.netloc}",
+        *settings.cors_origins,
+    }
+    if public_url.scheme and public_url.netloc:
+        allowed.add(f"{public_url.scheme}://{public_url.netloc}")
+    if origin not in allowed:
+        raise HTTPException(status_code=403, detail="Open your dashboard to complete this action.")
+
+
+def require_dashboard_session(
+    request: Request,
+    response: Response,
+    settings: SettingsDep,
+) -> DashboardIdentity | None:
+    """Require an authenticated browser session on the dashboard's private API."""
+    if settings.hosted_sync_url:
+        raise HTTPException(status_code=404, detail="Open your Argus cloud dashboard.")
+    if not settings.dashboard_auth_required:
+        return None
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        require_dashboard_origin(request, settings)
+    scheme, _, authorization = request.headers.get("authorization", "").partition(" ")
+    token = authorization if scheme.lower() == "bearer" else request.cookies.get(SESSION_COOKIE, "")
+    identity = verify_session(
+        token,
+        settings.clerk_publishable_key,
+        settings.clerk_organization_id,
+        settings.public_base_url,
+    )
+    if identity is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Sign in to your Argus dashboard.",
+            headers={"Cache-Control": "no-store"},
+        )
+    response.headers["Cache-Control"] = "no-store"
+    return identity
+
+
+DashboardIdentityDep = Annotated[DashboardIdentity | None, Depends(require_dashboard_session)]
+DashboardAuthDep = Depends(require_dashboard_session)
 
 
 def require_access_code(
@@ -75,6 +132,19 @@ def require_access_code(
         raise HTTPException(status_code=401, detail=ACCESS_CODE_REFUSED)
 
 
-AccessCodeDep = Depends(require_access_code)
+def require_dashboard_mutation(
+    settings: SettingsDep,
+    identity: DashboardIdentityDep,
+    x_access_code: Annotated[str | None, Header(alias=ACCESS_CODE_HEADER)] = None,
+) -> None:
+    if identity is None:
+        require_access_code(settings, x_access_code)
+    elif not identity.is_admin:
+        raise HTTPException(
+            status_code=403, detail="A cluster administrator must approve this action."
+        )
+
+
+AccessCodeDep = Depends(require_dashboard_mutation)
 RunSlotsDep = Annotated[asyncio.Semaphore | None, Depends(get_run_slots)]
 ClientsDep = Annotated[Clients | None, Depends(get_clients)]

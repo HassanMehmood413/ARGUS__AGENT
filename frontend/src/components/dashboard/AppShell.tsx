@@ -1,4 +1,5 @@
 import { Lock, LockOpen } from "lucide-react";
+import { OrganizationSwitcher, SignOutButton } from "@clerk/react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 
@@ -8,11 +9,12 @@ import { useIncidents } from "../../state/IncidentsProvider";
 import type { Health } from "../../types/incident";
 import { AccessCodeField } from "../AccessCodeField";
 import { OwlMark } from "../OwlMark";
+import { useDashboardAccount } from "./DashboardAuth";
 
 const PAGES = [
-  { to: "/dashboard", label: "Graveyard" },
-  { to: "/incidents", label: "Case files" },
-  { to: "/setup", label: "Summoning Circle" },
+  { to: "/dashboard", label: "Applications" },
+  { to: "/incidents", label: "Issues and fixes" },
+  { to: "/setup", label: "Setup" },
   { to: "/#connect", label: "Connect a cluster" },
 ];
 
@@ -168,6 +170,7 @@ function Unlock() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { connected, health } = useIncidents();
+  const account = useDashboardAccount();
 
   return (
     <div data-theme="night" className="flex min-h-dvh flex-col">
@@ -191,9 +194,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {health && <Mode health={health} />}
             <LiveDot connected={connected} />
-            {health?.accessCodeRequired && <Unlock />}
+            {account ? (
+              <SignOutButton>
+                <button type="button" className="min-h-11 rounded-full border border-border px-3 text-sm font-medium whitespace-nowrap hover:bg-foreground/5">
+                  Sign out
+                </button>
+              </SignOutButton>
+            ) : health?.accessCodeRequired && <Unlock />}
           </div>
         </div>
+        {account && (
+          <div className="mx-auto flex max-w-6xl items-center gap-2 px-4 pb-2">
+            <OrganizationSwitcher hidePersonal />
+            <span className="text-xs text-muted-foreground">{account.canApprove ? "Administrator" : "Read only"}</span>
+          </div>
+        )}
         {health?.llmBudgetReached && (
           <p
             role="status"

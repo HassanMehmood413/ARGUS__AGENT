@@ -142,8 +142,8 @@ class Notifier:
             found.append("telegram")
         return found
 
-    def link(self, incident_id: str) -> str:
-        return f"{self._base_url}/incidents/{incident_id}"
+    def link(self, incident_id: str) -> str | None:
+        return f"{self._base_url}/incidents/{incident_id}" if self._base_url else None
 
     def slack_body(self, message: Message) -> dict[str, Any]:
         lines = [f"*{_slack_escape(message.headline)}*"]
@@ -152,7 +152,8 @@ class Notifier:
             lines.append(f"*{_slack_escape(line.label)}:* {text}" if line.label else text)
         if message.asks:
             lines.append(ASK)
-        lines.append(f"<{self.link(message.incident_id)}|Open the case file>")
+        if link := self.link(message.incident_id):
+            lines.append(f"<{link}|Open the case file>")
         return {"text": redact_secrets("\n".join(lines))}
 
     def webhook_body(self, message: Message) -> dict[str, Any]:

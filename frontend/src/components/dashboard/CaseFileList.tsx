@@ -1,31 +1,28 @@
 import { ChevronRight } from "lucide-react";
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import { Link } from "react-router-dom";
 
-import { STATUS_LABEL, targetName, timeAgo } from "../../lib/format";
+import { actionLabel, formatTime, incidentActivityAt, STATUS_LABEL, targetName } from "../../lib/format";
 import { cn } from "../../lib/utils";
 import type { Incident } from "../../types/incident";
 import { STATUS_LOOK, TONE_ICON } from "./graveLook";
 
-/** The time, moved on once a minute, so "now" becomes "1 minute ago" by itself. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  return now;
-}
-
 const CaseFileRow = memo(function CaseFileRow({
   incident,
-  now,
+  showActivity,
 }: {
   incident: Incident;
-  now: number;
+  showActivity: boolean;
 }) {
   const look = STATUS_LOOK[incident.status];
   const Icon = look.icon;
+  const dryRun = incident.status === "resolved" && incident.actions.length > 0 &&
+    incident.actions.every((action) => action.status === "dry_run");
+  const verified = incident.status === "resolved" && incident.verification?.outcome === "healthy";
+  const timestamp = showActivity ? incidentActivityAt(incident) : incident.createdAt;
+  const action = incident.status === "awaiting_approval"
+    ? incident.proposedAction
+    : incident.actions.find((item) => item.status === "applied")?.name;
   return (
     <li>
       <Link
@@ -40,13 +37,32 @@ const CaseFileRow = memo(function CaseFileRow({
         <span className="min-w-0">
           <span className="block font-medium">{targetName(incident)}</span>
           <span className="block text-sm text-muted-foreground">
-            {STATUS_LABEL[incident.status]}
+            {dryRun ? "Dry run complete" : verified ? "Fix verified" : STATUS_LABEL[incident.status]}
             <span aria-hidden="true"> · </span>
             <span className="sr-only">, in namespace</span> {incident.namespace}
           </span>
+          {showActivity && (
+            <>
+              {incident.diagnosis?.rootCause && (
+                <span className="mt-1 block line-clamp-2 text-sm text-muted-foreground">
+                  {incident.diagnosis.rootCause}
+                </span>
+              )}
+              {action && (
+                <span className="mt-1 block text-sm font-medium">
+                  {incident.status === "awaiting_approval" ? "Proposed fix" : "Applied fix"} · {actionLabel(action)}
+                </span>
+              )}
+              {incident.decision && incident.decidedBy?.endsWith(" (Telegram)") && (
+                <span className="mt-1 block text-sm font-medium">
+                  {incident.decision === "approved" ? "Approved" : "Rejected"} via Telegram
+                </span>
+              )}
+            </>
+          )}
         </span>
-        <time dateTime={incident.createdAt} className="col-start-2 row-start-2 text-sm text-faint sm:col-start-3 sm:row-start-1">
-          {timeAgo(incident.createdAt, now)}
+        <time dateTime={timestamp} className="col-start-2 row-start-2 text-sm text-faint sm:col-start-3 sm:row-start-1">
+          {formatTime(timestamp)}
         </time>
         <ChevronRight aria-hidden="true" className="col-start-3 row-span-2 row-start-1 size-4 text-faint sm:col-start-4 sm:row-span-1" />
       </Link>
@@ -55,12 +71,17 @@ const CaseFileRow = memo(function CaseFileRow({
 });
 
 /** Case files, newest first: each a link to the full story of one incident. */
-export function CaseFileList({ incidents }: { incidents: Incident[] }) {
-  const now = useMinuteClock();
+export function CaseFileList({
+  incidents,
+  showActivity = false,
+}: {
+  incidents: Incident[];
+  showActivity?: boolean;
+}) {
   return (
     <ul className="flex flex-col divide-y divide-border">
       {incidents.map((incident) => (
-        <CaseFileRow key={incident.id} incident={incident} now={now} />
+        <CaseFileRow key={incident.id} incident={incident} showActivity={showActivity} />
       ))}
     </ul>
   );

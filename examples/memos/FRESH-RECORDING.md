@@ -52,7 +52,7 @@ Open **http://localhost:5173/#connect**. Choose:
 | Watched namespaces | `memos-demo` |
 | Mode | `Live fixes` |
 | Diagnosis | Your chosen provider and valid key for an AI recording; built-in rules for a no-key rehearsal |
-| Notifications | Dashboard only, or one of Telegram / Slack |
+| External alerts | No external alerts, Telegram or Slack |
 | Advanced: dashboard address | `http://localhost:8021` |
 | Advanced: container image | `argus-agent:recording` |
 

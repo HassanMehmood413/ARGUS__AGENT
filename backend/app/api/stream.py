@@ -33,11 +33,14 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import APIRouter
 from sse_starlette.sse import EventSourceResponse
+
+from app.api.deps import DashboardIdentityDep
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +122,9 @@ broadcaster = Broadcaster()
 # ── SSE endpoint ──────────────────────────────────────────────────────────────
 
 
-async def event_source(source: Broadcaster) -> AsyncIterator[dict[str, str]]:
+async def event_source(
+    source: Broadcaster, expires_at: int | None = None
+) -> AsyncIterator[dict[str, str]]:
     """Yield SSE messages for one client until it disconnects.
 
     The client is subscribed before the handshake is sent, so no event
@@ -129,17 +134,29 @@ async def event_source(source: Broadcaster) -> AsyncIterator[dict[str, str]]:
     try:
         yield {"event": "connected", "data": json.dumps({"status": "connected"})}
         while True:
-            event = await q.get()
-            yield {"data": event.to_json()}
+            try:
+                remaining = None if expires_at is None else expires_at - time.time()
+                if remaining is not None and remaining <= 0:
+                    break
+                async with asyncio.timeout(remaining):
+                    event = await q.get()
+            except TimeoutError:
+                break
+            if expires_at is None or time.time() < expires_at:
+                yield {"data": event.to_json()}
     finally:
         source.unsubscribe(q)
 
 
 @router.get("/stream")
-async def stream_events() -> EventSourceResponse:
+async def stream_events(identity: DashboardIdentityDep) -> EventSourceResponse:
     """Stream agent events as Server-Sent Events.
 
     Each message's data field is a JSON string matching the AgentEvent schema.
     The stream stays open until the client disconnects.
     """
-    return EventSourceResponse(event_source(broadcaster), ping=PING_INTERVAL_SECONDS)
+    return EventSourceResponse(
+        event_source(broadcaster, identity.expires_at if identity else None),
+        ping=PING_INTERVAL_SECONDS,
+        headers={"Cache-Control": "no-store"},
+    )

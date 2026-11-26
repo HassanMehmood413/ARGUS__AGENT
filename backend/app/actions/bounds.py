@@ -49,8 +49,13 @@ def as_int(value: Any) -> int | None:
         return value
     if isinstance(value, float) and value.is_integer():
         return int(value)
-    if isinstance(value, str) and value.strip().isdigit():
-        return int(value.strip())
+    if isinstance(value, str):
+        digits = value.strip()
+        if digits.isdecimal():
+            try:
+                return int(digits)
+            except ValueError:
+                return None
     return None
 
 

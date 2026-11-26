@@ -123,12 +123,14 @@ class Message:
     follow_up: bool = False
     """It follows a human decision: in Telegram, a reply to the first message."""
 
-    def plain(self, link: str) -> str:
-        """The whole message as plain text, with the link to the case file."""
+    def plain(self, link: str | None) -> str:
+        """The whole message as plain text, with a case file link when configured."""
         lines = [line.plain() for line in self.lines]
         if self.asks:
             lines.append(ASK)
-        text = f"{self.headline}\n\n" + "\n".join(lines) + f"\n\nCase file: {link}"
+        text = f"{self.headline}\n\n" + "\n".join(lines)
+        if link:
+            text += f"\n\nCase file: {link}"
         return redact_secrets(text)
 
 

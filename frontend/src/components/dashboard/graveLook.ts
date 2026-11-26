@@ -59,14 +59,14 @@ export const GRAVE_LOOK: Record<GraveState, GraveLook> = {
 export type GraveGroup = "needsYou" | "atWork" | "broken" | "calm";
 
 export const GROUPS: { group: GraveGroup; title: string; states: GraveState[] }[] = [
-  { group: "needsYou", title: "Needs you", states: ["awaiting_approval", "needs_human"] },
-  { group: "atWork", title: "Argus at work", states: ["investigating", "fixing", "verifying"] },
+  { group: "needsYou", title: "Needs attention", states: ["awaiting_approval", "needs_human"] },
+  { group: "atWork", title: "In progress", states: ["investigating", "fixing", "verifying"] },
   {
     group: "broken",
-    title: "Broken",
+    title: "Unhealthy",
     states: ["crash_loop", "out_of_memory", "bad_release", "not_responding", "unhealthy"],
   },
-  { group: "calm", title: "Calm", states: ["healthy", "resolved", "starting"] },
+  { group: "calm", title: "Normal", states: ["healthy", "resolved", "starting"] },
 ];
 
 const GROUP_OF = new Map<GraveState, GraveGroup>(

@@ -22,6 +22,7 @@ import {
   checkChoices,
   AI_PROVIDERS,
   DEFAULT_CHOICES,
+  DEFAULT_IMAGE,
   DEFAULT_MODEL,
   FILE_NAME,
   type AiChoice,
@@ -221,7 +222,6 @@ function Ready({
   onEdit: () => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [showCode, setShowCode] = useState(false);
   const [context, setContext] = useState("");
   const [port, setPort] = useState("8000");
   useEffect(() => heading.current?.focus(), []);
@@ -229,6 +229,10 @@ function Ready({
   const contextValid = new RegExp(
     "^[A-Za-z0-9][A-Za-z0-9._:@/+~-]{0,252}$",
   ).test(contextName);
+  const kindCluster = /^kind-([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(contextName)?.[1];
+  const localImage = prepared.choices.image.trim() === DEFAULT_IMAGE;
+  const needsRegistryImage = localImage && contextValid && !kindCluster;
+  const dashboardUrl = prepared.choices.dashboardUrl.trim();
   const portNumber = Number(port);
   const portValid =
     /^\d+$/.test(port) &&
@@ -238,6 +242,11 @@ function Ready({
   const kubectl = `kubectl --context=${contextName}`;
   const installCommand = `${kubectl} apply -f ${FILE_NAME}\n${kubectl} -n argus rollout status deployment/argus --timeout=180s`;
   const forwardCommand = `${kubectl} -n argus port-forward svc/argus ${portNumber}:8000`;
+  const dashboardLink = dashboardUrl
+    ? `${new URL(dashboardUrl).origin}/dashboard`
+    : contextValid && portValid
+      ? `http://localhost:${portNumber}/dashboard`
+      : null;
   function command(text: string, label: string, enabled = contextValid) {
     return enabled ? (
       <div className="flex flex-col gap-3">
@@ -256,7 +265,7 @@ function Ready({
     ? "Telegram"
     : prepared.choices.slackWebhookUrl.trim()
       ? "Slack"
-      : "Dashboard only";
+      : "Off";
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <section className="rounded-2xl border border-signal/40 bg-signal-soft p-4 sm:p-8">
@@ -277,7 +286,7 @@ function Ready({
             {namespacesOf(prepared.choices.namespaces).join(", ")}
           </strong>{" "}
           in {prepared.choices.liveFixes ? "live mode" : "dry run"}.
-          Notifications: {notifications}. Your keys stay on this device. Keep
+          External alerts: {notifications}. Your keys stay on this device. Keep
           the downloaded file private.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
@@ -297,18 +306,8 @@ function Ready({
         <p className="mt-5 text-xs leading-relaxed text-muted-foreground">
           Before starting: have kubectl installed, access to the intended
           Kubernetes cluster, and permission to install Argus's resources. Your
-          app namespaces must exist. The cluster needs a default storage class
-          and access to the image{" "}
-          <code className="break-all">{prepared.choices.image}</code>.
-        </p>
-        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          If the release image is unavailable, build the repository, push the
-          image to your registry and choose it under Advanced. For a local kind
-          cluster, load your image with{" "}
-          <code>
-            kind load docker-image &lt;image&gt; --name &lt;cluster&gt;
-          </code>
-          .
+          app namespaces must exist and the cluster needs a default storage
+          class. Follow the image instructions below before applying the file.
         </p>
       </section>
       <Step
@@ -356,9 +355,38 @@ function Ready({
       <Step
         number="02"
         title="Install Argus and wait until it is ready"
-        intro="Open your terminal in the folder holding the downloaded file, usually Downloads. Run these commands one at a time."
+        intro="Make the Argus image available to your cluster, then apply your downloaded file."
       >
-        {command(installCommand, "install commands")}
+        {localImage && kindCluster && (
+          <>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              In your Argus source folder, use Docker to build the image and load it into kind.
+            </p>
+            {command(
+              `docker build -t ${DEFAULT_IMAGE} .\nkind load docker-image ${DEFAULT_IMAGE} --name ${kindCluster}`,
+              "build and load image commands",
+            )}
+          </>
+        )}
+        {needsRegistryImage ? (
+          <>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              The local image is for kind. Choose an image that this cluster can pull
+              from your registry under Advanced, then download the updated file.
+            </p>
+            <button type="button" onClick={onEdit} className={cn(QUIET, "self-start")}>
+              Choose a registry image
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              Open a terminal in the folder holding your download, usually Downloads.
+              Run these commands one at a time.
+            </p>
+            {command(installCommand, "install commands")}
+          </>
+        )}
         <p className="text-sm leading-relaxed text-muted-foreground">
           Success looks like{" "}
           <code>deployment "argus" successfully rolled out</code>. Your own
@@ -385,81 +413,63 @@ function Ready({
       <Step
         number="03"
         title="Open your business's dashboard"
-        intro="Run the port-forward and leave that terminal open while using the dashboard."
+        intro={
+          dashboardUrl
+            ? "Open the HTTPS address you configured after your ingress or reverse proxy points to the Argus service."
+            : "To open Argus on this computer, run the port-forward and leave its terminal open while you use the dashboard."
+        }
       >
-        <label htmlFor="install-port" className="text-sm font-medium">
-          Local dashboard port
-        </label>
-        <input
-          id="install-port"
-          type="number"
-          min={1024}
-          max={65535}
-          value={port}
-          onChange={(event) => setPort(event.target.value)}
-          aria-invalid={!portValid}
-          aria-describedby="install-port-hint"
-          className={INPUT}
-        />
-        <p id="install-port-hint" className="text-xs text-muted-foreground">
-          Use 8000, or 8001 if another app already uses 8000.
-        </p>
-        {!portValid && (
-          <p role="alert" className="text-sm text-signal-ink">
-            Choose a whole-number port from 1024 to 65535.
-          </p>
+        {!dashboardUrl && (
+          <>
+            <label htmlFor="install-port" className="text-sm font-medium">
+              Local dashboard port
+            </label>
+            <input
+              id="install-port"
+              type="number"
+              min={1024}
+              max={65535}
+              value={port}
+              onChange={(event) => setPort(event.target.value)}
+              aria-invalid={!portValid}
+              aria-describedby="install-port-hint"
+              className={INPUT}
+            />
+            <p id="install-port-hint" className="text-xs text-muted-foreground">
+              Use 8000, or 8001 if another app already uses 8000.
+            </p>
+            {!portValid && (
+              <p role="alert" className="text-sm text-signal-ink">
+                Choose a whole-number port from 1024 to 65535.
+              </p>
+            )}
+            {portValid && command(forwardCommand, "open dashboard command")}
+          </>
         )}
-        {portValid && command(forwardCommand, "open dashboard command")}
-        {portValid && (
+        {dashboardLink && (
           <a
-            href={`http://localhost:${portNumber}/dashboard`}
+            href={dashboardLink}
             target="_blank"
             rel="noreferrer"
             className="inline-flex min-h-11 min-w-0 items-center gap-2 font-medium text-signal-ink underline underline-offset-4"
           >
-            <span className="min-w-0 wrap-anywhere">Open localhost:{portNumber}/dashboard</span>
+            <span className="min-w-0 wrap-anywhere">Open my dashboard</span>
             <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
           </a>
         )}
         <p className="text-sm leading-relaxed text-muted-foreground">
-          This opens your installed instance, not the public demo. Its incidents
-          belong to your cluster and identify each affected namespace and app.
-          If the terminal closes, run the port-forward again.
+          Your installed dashboard shows the apps and incidents in the namespaces
+          you chose. {!dashboardUrl && "If the terminal closes, run the port-forward again."}
         </p>
       </Step>
       <Step
         number="04"
-        title="Check your apps and keep your access code"
-        intro={
-          prepared.choices.liveFixes
-            ? "Choose Unlock on your own dashboard and paste this code before approving live fixes."
-            : "Dry run needs no access code. Save this code for when you enable live fixes."
-        }
+        title="Sign in to your dashboard"
+        intro="Sign in with Clerk and select the organization for this installation. Members can view applications and issues. Administrators can approve fixes."
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor="install-access-code" className="sr-only">
-            Your access code
-          </label>
-          <input
-            id="install-access-code"
-            type={showCode ? "text" : "password"}
-            value={prepared.secrets.accessCode}
-            readOnly
-            className={cn(INPUT, "min-w-0 basis-full font-mono sm:flex-1")}
-          />
-          <button
-            type="button"
-            onClick={() => setShowCode((shown) => !shown)}
-            className={QUIET}
-            aria-pressed={showCode}
-          >
-            {showCode ? "Hide code" : "Show code"}
-          </button>
-          <CopyText text={prepared.secrets.accessCode} label="access code" />
-        </div>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Open Summoning Circle and check that Kubernetes can read each
-          namespace. Open Graveyard to see your apps. Argus checks pods every 15
+          Check your connections to confirm Kubernetes can read each
+          namespace. Then open your applications. Argus checks pods every 15
           seconds; a sustained problem becomes a case file after 30 seconds to 2
           minutes. Prometheus is optional.
         </p>
@@ -474,10 +484,7 @@ function Ready({
             "enable live mode commands",
           )}
         <p className="text-xs text-muted-foreground">
-          The access code is also in your downloaded file. Reloading this page
-          clears the form and code from this tab. Use a reachable private
-          dashboard address in Advanced for notification links you will open on
-          another device.
+          Keep your install file private. Reloading this page clears the form from this tab.
         </p>
       </Step>
     </div>
@@ -554,7 +561,7 @@ export function ConnectSection() {
       });
     } catch {
       setFailure(
-        "Your browser could not create a secure access code. Open this page over HTTPS or on localhost, then try again.",
+        "Your browser could not create a secure webhook token. Open this page over HTTPS, then try again.",
       );
     }
   }
@@ -768,15 +775,15 @@ export function ConnectSection() {
             </Step>
             <Step
               number="03"
-              title="Bring the conversation to you"
-              intro="Choose one notification channel, or use only your private dashboard. You can change this later."
+              title="External alerts (optional)"
+              intro="Your Argus dashboard always shows incidents and fixes. Add Telegram or Slack if you also want alerts there."
             >
               <fieldset>
-                <legend className="sr-only">Notification channel</legend>
+                <legend className="sr-only">External alert channel</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {(
                     [
-                      ["none", "Dashboard only"],
+                      ["none", "No external alerts"],
                       ["telegram", "Telegram"],
                       ["slack", "Slack"],
                     ] as const
@@ -825,18 +832,18 @@ export function ConnectSection() {
                   {field(
                     "slackWebhookUrl",
                     "Slack incoming webhook",
-                    "Slack sends messages with a link to the case file. Make the decision on the dashboard.",
+                    "Slack sends incident summaries. Add your dashboard's HTTPS address below to include case-file links. Review fixes on the dashboard.",
                     true,
                   )}
                 </div>
               )}
-              {channel === "none" && (
-                <p className="text-sm text-muted-foreground">
-                  Review incidents, approve fixes and read reports in your own
-                  Argus dashboard.
-                </p>
-              )}
             </Step>
+            <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:px-7">
+              <h3 className="text-lg font-semibold">Dashboard access and data</h3>
+              {field("clerkPublishableKey", "Clerk publishable key", "Use the key for your Clerk application.")}
+              {field("clerkOrganizationId", "Clerk organization ID", "Only members of this organization can open the dashboard.")}
+              {field("databaseUrl", "Neon connection string", "Use a dedicated database for this installation. This value goes into the downloaded Kubernetes Secret.", true)}
+            </section>
             <details className="rounded-2xl border border-border bg-card p-5 sm:px-7">
               <summary className="min-h-11 cursor-pointer content-center text-sm font-medium">
                 Advanced: dashboard address and image
@@ -844,13 +851,13 @@ export function ConnectSection() {
               <div className="mt-5 flex flex-col gap-5">
                 {field(
                   "dashboardUrl",
-                  "Dashboard address",
-                  "Used for links in notifications. localhost works on this computer; use a reachable HTTPS address to open links from your phone.",
+                  "Dashboard address (optional)",
+                  "Use the HTTPS address where you host Argus to open it from other devices and include links in notifications. Leave this blank to open the dashboard from the computer that runs kubectl.",
                 )}
                 {field(
                   "image",
                   "Container image",
-                  "Use a published Argus release your cluster can pull, or an image built from this repository in your own registry.",
+                  "The default is a local image for kind. For other clusters, enter an Argus image available from your registry.",
                 )}
               </div>
             </details>

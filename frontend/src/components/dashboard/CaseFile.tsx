@@ -239,7 +239,7 @@ export function CaseFile() {
   const [error, setError] = useState<string | null>(null);
 
   const incident = fromList ?? (fetched?.id === id ? fetched : null);
-  usePageTitle(incident ? `${targetName(incident)}: case file` : "Case file");
+  usePageTitle(incident ? `${targetName(incident)}: incident` : "Incident");
 
   // Read again whenever an event about this incident arrives.
   const eventTick = lastEvent?.incident_id === id ? lastEvent : null;
@@ -279,7 +279,7 @@ export function CaseFile() {
       className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground"
     >
       <ArrowLeft aria-hidden="true" className="size-4" />
-      Back to the graveyard
+      Back to applications
     </Link>
   );
 
@@ -302,7 +302,7 @@ export function CaseFile() {
           <p role="alert">{error}</p>
         ) : (
           <p role="status" className="text-muted-foreground">
-            Opening the case file…
+            Loading incident…
           </p>
         )}
       </div>

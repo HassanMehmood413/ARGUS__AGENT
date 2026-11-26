@@ -207,6 +207,11 @@ class Settings(BaseSettings):
 
     # ── Access ────────────────────────────────────────────────────────────────
 
+    dashboard_auth_required: bool = False
+    """Require Clerk sign-in to read or change the installed dashboard."""
+    clerk_publishable_key: str = ""
+    clerk_organization_id: str = ""
+
     access_code: SecretStr = SecretStr("")
     """Shared secret that approving a fix or starting an investigation by hand
     requires, when fixes are live (DRY_RUN=false) or the app is a public demo
@@ -231,7 +236,7 @@ class Settings(BaseSettings):
 
     public_base_url: str = "http://localhost:5173"
     """Where people open the dashboard; a notification links to
-    PUBLIC_BASE_URL/incidents/<id>."""
+    PUBLIC_BASE_URL/incidents/<id>. Empty: omit case file links."""
 
     alertmanager_base_url: str = ""
     """Where Alertmanager reaches Argus, for the configuration the Summoning
@@ -255,6 +260,9 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///argus.db"
     """SQLModel / SQLite connection string."""
+
+    hosted_sync_url: str = ""
+    hosted_sync_token: SecretStr = SecretStr("")
 
     # ── Runtime ───────────────────────────────────────────────────────────────
 
@@ -450,8 +458,8 @@ class Settings(BaseSettings):
     @classmethod
     def _base_url_valid(cls, v: str, info: ValidationInfo) -> str:
         url = v.strip().rstrip("/")
-        if not url and info.field_name == "alertmanager_base_url":
-            return ""  # the public address is used
+        if not url:
+            return ""
         parts = urlsplit(url)
         if parts.scheme not in {"http", "https"} or not parts.hostname:
             raise ValueError(f"{info.field_name} must start with http:// or https://, got '{v}'")
@@ -538,7 +546,25 @@ def validate_safety_settings(settings: Settings) -> list[str]:
             "DRY_RUN=false needs KUBERNETES_MODE=real: the built-in demo data cannot be "
             "changed, and a live fix on it would only pretend."
         )
-    if access_code_required(settings):
+    if settings.hosted_sync_url or settings.hosted_sync_token.get_secret_value():
+        endpoint = urlsplit(settings.hosted_sync_url)
+        local = endpoint.scheme == "http" and endpoint.hostname in {
+            "localhost", "127.0.0.1", "host.docker.internal",
+        }
+        if (not (endpoint.scheme == "https" or local) or not endpoint.hostname
+            or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment
+            or endpoint.path != "/api/v1/cluster-sync"
+            or len(settings.hosted_sync_token.get_secret_value()) != 43):
+            raise ValueError("Set a valid HOSTED_SYNC_URL and HOSTED_SYNC_TOKEN together.")
+        if settings.kubernetes_mode != "real" or not settings.webhook_token.get_secret_value():
+            raise ValueError("Hosted sync needs KUBERNETES_MODE=real and WEBHOOK_TOKEN.")
+    if settings.dashboard_auth_required:
+        from app.integrations.clerk import ORGANIZATION_ID, clerk_issuer
+
+        clerk_issuer(settings.clerk_publishable_key)
+        if not ORGANIZATION_ID.fullmatch(settings.clerk_organization_id):
+            raise ValueError("Set CLERK_ORGANIZATION_ID to this installation's Clerk organization.")
+    elif access_code_required(settings):
         code = settings.access_code.get_secret_value()
         if len(code) < MIN_ACCESS_CODE_LENGTH:
             mode = "DRY_RUN=false" if not settings.dry_run else "DEMO_MODE=true"
@@ -549,6 +575,10 @@ def validate_safety_settings(settings: Settings) -> list[str]:
             )
     warnings: list[str] = []
     if not settings.webhook_token.get_secret_value():
+        if settings.dashboard_auth_required:
+            raise ValueError(
+                "DASHBOARD_AUTH_REQUIRED=true needs WEBHOOK_TOKEN to protect Alertmanager ingress."
+            )
         if settings.demo_mode:
             raise ValueError(
                 "DEMO_MODE=true needs WEBHOOK_TOKEN: a public demo must not accept alerts "

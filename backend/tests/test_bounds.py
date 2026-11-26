@@ -202,7 +202,10 @@ class TestOther:
 
     @pytest.mark.parametrize(
         ("value", "expected"),
-        [(3, 3), (3.0, 3), (" 4 ", 4), ("04", 4), (True, None), (2.5, None), ("x", None)],
+        [
+            (3, 3), (3.0, 3), (" 4 ", 4), ("04", 4), ("\u0664", 4),
+            (True, None), (2.5, None), ("x", None), ("\u00b2", None),
+        ],
     )
     def test_as_int(self, value: Any, expected: int | None) -> None:
         assert as_int(value) == expected

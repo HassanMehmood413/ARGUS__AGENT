@@ -1,7 +1,8 @@
+import { useAuth } from "@clerk/react";
 import { Link } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
-import { CONNECT_PATH, isPublicSite } from "@/lib/site";
+import { CONNECT_PATH, hostedClerkKey, isInstallerSite } from "@/lib/site";
 
 const SECTIONS = [
   { href: "#problem", label: "The problem" },
@@ -10,9 +11,21 @@ const SECTIONS = [
   { href: "#safety", label: "Safety" },
 ];
 
+const ACTION_CLASS = "inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-stone-800";
+
+function AccountLink() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return <span aria-hidden="true" className="h-11 w-21" />;
+  return (
+    <Link to={isSignedIn ? "/dashboard" : "/sign-in"} className={ACTION_CLASS}>
+      {isSignedIn ? "Dashboard" : "Login"}
+    </Link>
+  );
+}
+
 /** The landing page's own navigation: sticky, translucent, one primary action. */
 export function LandingNav() {
-  const publicSite = isPublicSite();
+  const installerSite = isInstallerSite();
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-white/80 backdrop-blur-md">
       <nav
@@ -37,7 +50,7 @@ export function LandingNav() {
               </a>
             </li>
           ))}
-          {!publicSite && (
+          {!installerSite && (
             <li>
               <a href="#connect" className="transition-colors duration-200 hover:text-signal-ink">
                 Connect your cluster
@@ -45,12 +58,11 @@ export function LandingNav() {
             </li>
           )}
         </ul>
-        <Link
-          to={publicSite ? CONNECT_PATH : "/dashboard"}
-          className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-stone-800"
-        >
-          {publicSite ? "Connect your cluster" : "Open the dashboard"}
-        </Link>
+        {hostedClerkKey() ? <AccountLink /> : (
+          <Link to={installerSite ? CONNECT_PATH : "/dashboard"} className={ACTION_CLASS}>
+            {installerSite ? "Connect your cluster" : "Open the dashboard"}
+          </Link>
+        )}
       </nav>
     </header>
   );

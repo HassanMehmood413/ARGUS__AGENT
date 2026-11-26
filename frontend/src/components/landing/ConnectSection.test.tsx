@@ -7,11 +7,21 @@ import { DEFAULT_IMAGE, FILE_NAME } from "@/lib/install";
 import { ConnectSection } from "./ConnectSection";
 
 function openPage() {
-  return render(
+  const view = render(
     <MemoryRouter>
       <ConnectSection />
     </MemoryRouter>,
   );
+  fireEvent.change(screen.getByLabelText("Clerk publishable key"), {
+    target: { value: `pk_test_${btoa("example.clerk.accounts.dev$")}`.replace(/=+$/, "") },
+  });
+  fireEvent.change(screen.getByLabelText("Clerk organization ID"), {
+    target: { value: "org_example" },
+  });
+  fireEvent.change(screen.getByLabelText("Neon connection string"), {
+    target: { value: "postgresql://example:example@ep-example.neon.tech/argus?sslmode=require" },
+  });
+  return view;
 }
 
 function createFile() {
@@ -55,10 +65,10 @@ describe("Connect your cluster", () => {
     expect(screen.getByLabelText("Slack incoming webhook")).toHaveValue("");
     createFile();
     expect(screen.getByLabelText("Slack incoming webhook")).toHaveFocus();
-    fireEvent.click(screen.getByRole("radio", { name: "Dashboard only" }));
+    fireEvent.click(screen.getByRole("radio", { name: "No external alerts" }));
     createFile();
     expect(
-      screen.getByText(/Notifications: Dashboard only/),
+      screen.getByText(/External alerts: Off/),
     ).toBeInTheDocument();
   });
 
@@ -71,6 +81,9 @@ describe("Connect your cluster", () => {
     fireEvent.change(screen.getByLabelText("Kubernetes context"), {
       target: { value: "kind-company" },
     });
+    expect(screen.getByLabelText("build and load image commands")).toHaveTextContent(
+      `docker build -t ${DEFAULT_IMAGE} . kind load docker-image ${DEFAULT_IMAGE} --name company`,
+    );
     expect(
       screen.getAllByText(
         /kubectl --context=kind-company apply -f argus-install.yaml/,
@@ -80,7 +93,7 @@ describe("Connect your cluster", () => {
       target: { value: "8001" },
     });
     expect(
-      screen.getByRole("link", { name: /Open localhost:8001/ }),
+      screen.getByRole("link", { name: "Open my dashboard" }),
     ).toHaveAttribute("href", "http://localhost:8001/dashboard");
     expect(
       screen.getByText(
@@ -97,6 +110,34 @@ describe("Connect your cluster", () => {
     expect(
       screen.queryByRole("button", { name: "Copy install commands" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("guides a remote cluster toward a pullable image and uses its HTTPS dashboard address", () => {
+    openPage();
+    const address = screen.getByLabelText("Dashboard address (optional)");
+    expect(address).toHaveValue("");
+    fireEvent.change(address, { target: { value: "https://argus.example.com/" } });
+    createFile();
+    fireEvent.change(screen.getByLabelText("Kubernetes context"), {
+      target: { value: "prod-cluster" },
+    });
+    expect(screen.getByRole("button", { name: "Choose a registry image" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy install commands" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Local dashboard port")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open my dashboard" })).toHaveAttribute(
+      "href",
+      "https://argus.example.com/dashboard",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Choose a registry image" }));
+    fireEvent.change(screen.getByLabelText("Container image"), {
+      target: { value: "registry.example.com/argus:1" },
+    });
+    createFile();
+    fireEvent.change(screen.getByLabelText("Kubernetes context"), {
+      target: { value: "prod-cluster" },
+    });
+    expect(screen.getByRole("button", { name: "Copy install commands" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("build and load image commands")).not.toBeInTheDocument();
   });
 
   it("creates a private download without sending choices or saving credentials", async () => {
@@ -127,9 +168,6 @@ describe("Connect your cluster", () => {
     expect(
       screen.getByRole("heading", { name: "Your install file is ready." }),
     ).toHaveFocus();
-    const code = screen.getByLabelText("Your access code");
-    expect(code).toHaveAttribute("type", "password");
-    expect((code as HTMLInputElement).value).toMatch(/^[\w-]{32}$/);
     fireEvent.click(
       screen.getByRole("button", { name: `Download ${FILE_NAME}` }),
     );
@@ -144,6 +182,8 @@ describe("Connect your cluster", () => {
     });
     expect(file).toContain('WATCHED_NAMESPACES: "shop,payments"');
     expect(file).toContain('DRY_RUN: "true"');
+    expect(file).toContain('CLERK_ORGANIZATION_ID: "org_example"');
+    expect(file).toContain('DATABASE_URL: "postgresql://example:example@ep-example.neon.tech/argus?sslmode=require"');
     expect(file).toContain('OPENAI_API_KEY: "sk-proj-made-up"');
     expect(file).toContain(`image: ${DEFAULT_IMAGE}`);
     expect(fetch).not.toHaveBeenCalled();

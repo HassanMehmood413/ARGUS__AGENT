@@ -1,11 +1,12 @@
 import { Stamp, X } from "lucide-react";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
-import { ApiError, getApproverName, postDecision } from "../../api/client";
+import { ApiError, postDecision } from "../../api/client";
 import { actionLabel, diagnosisSource, targetName, withoutDashes } from "../../lib/format";
 import type { Incident } from "../../types/incident";
 import { RiskBadge } from "../Badges";
 import { ConfidenceMeter } from "./ConfidenceMeter";
+import { useDashboardAccount } from "./DashboardAuth";
 
 interface RitualDialogProps {
   incident: Incident;
@@ -38,7 +39,9 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
   const approverHintId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState("");
-  const [approver, setApprover] = useState(getApproverName);
+  const [approver, setApprover] = useState("");
+  const account = useDashboardAccount();
+  const readOnly = account?.canApprove === false;
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,14 +87,15 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
   }, [onClose]);
 
   async function decide(approved: boolean) {
-    if (!approver.trim()) {
+    if (readOnly) return;
+    if (!account && !approver.trim()) {
       setError("Please give your name: it is recorded with the decision.");
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await postDecision(incident.id, approved, approver, reason);
+      await postDecision(incident.id, approved, account ? undefined : approver, reason);
       onDecided();
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 409) {
@@ -189,7 +193,12 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
         </section>
 
         <form className="mt-6 flex flex-col gap-4" onSubmit={onSubmit}>
-          <div className="flex flex-col gap-1.5">
+          {readOnly && (
+            <p className="text-sm text-muted-foreground">
+              An organization administrator can approve or reject this fix.
+            </p>
+          )}
+          {!account && <div className="flex flex-col gap-1.5">
             <label htmlFor={approverId} className="text-sm font-medium">
               Your name
             </label>
@@ -206,7 +215,7 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
             <p id={approverHintId} className="text-xs text-faint">
               Recorded with the decision and shown in the timeline.
             </p>
-          </div>
+          </div>}
           <div className="flex flex-col gap-1.5">
             <label htmlFor={reasonId} className="text-sm font-medium">
               Reason (optional)
@@ -229,7 +238,7 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || readOnly}
               onClick={() => void decide(true)}
               className="flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-2xl bg-signal px-4 py-2.5 text-left text-background transition-colors duration-150 hover:bg-signal-ink disabled:cursor-wait disabled:opacity-60"
             >
@@ -238,7 +247,7 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
             </button>
             <button
               type="button"
-              disabled={submitting}
+              disabled={submitting || readOnly}
               onClick={() => void decide(false)}
               className="flex min-h-14 cursor-pointer flex-col items-start justify-center rounded-2xl border border-foreground/40 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-foreground/5 disabled:cursor-wait disabled:opacity-60"
             >

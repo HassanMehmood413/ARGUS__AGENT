@@ -6,6 +6,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/connect", "destination": "/index.html" },
+    { "source": "/sign-in", "destination": "/index.html" },
+    { "source": "/sign-up", "destination": "/index.html" },
     { "source": "/dashboard", "destination": "/index.html" },
     { "source": "/incidents", "destination": "/index.html" },
     { "source": "/incidents/:id", "destination": "/index.html" },

@@ -127,10 +127,9 @@ MAX_APPROVER_LENGTH = 80
 class DecisionRequest(BaseModel):
     approved: bool
     reason: str | None = None
-    approver: str = Field(min_length=1, max_length=MAX_APPROVER_LENGTH)
-    """Who decides, as they give their name: 1 to 80 printable characters,
-    trimmed.  Stored and shown with the decision; it is a record of who said
-    yes or no, not an authentication (the access code is)."""
+    approver: str | None = Field(default=None, min_length=1, max_length=MAX_APPROVER_LENGTH)
+    """Display name for legacy dashboards. Account-authenticated dashboards use
+    the identity from the current session."""
 
     @field_validator("approver", mode="before")
     @classmethod
@@ -139,8 +138,8 @@ class DecisionRequest(BaseModel):
 
     @field_validator("approver")
     @classmethod
-    def _printable(cls, value: str) -> str:
-        if not value.isprintable():
+    def _printable(cls, value: str | None) -> str | None:
+        if value is not None and not value.isprintable():
             raise ValueError("the approver's name must be printable text on one line")
         return value
 

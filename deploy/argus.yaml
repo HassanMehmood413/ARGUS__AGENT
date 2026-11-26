@@ -12,7 +12,7 @@
 #        --from-literal=WEBHOOK_TOKEN=<another one>
 #    Add --from-literal=OPENAI_API_KEY=... (with LLM_PROVIDER=openai below) for
 #    diagnoses by a model, and TELEGRAM_BOT_TOKEN / NOTIFY_SLACK_WEBHOOK_URL for
-#    messages. Without the Secret Argus still starts: read-only, rules only.
+#    messages. Supply DATABASE_URL in the Secret for a dedicated Neon database.
 #
 # 2. The namespaces Argus watches, and only those: list them in
 #    WATCHED_NAMESPACES below and let Argus into each one:
@@ -34,14 +34,16 @@ data:
   KUBERNETES_MODE: "real"
   WATCHED_NAMESPACES: "default"
   DRY_RUN: "true"
+  DASHBOARD_AUTH_REQUIRED: "true"
+  CLERK_PUBLISHABLE_KEY: ""
+  CLERK_ORGANIZATION_ID: ""
   # kube-prometheus-stack's Prometheus, if you run it: metrics make the
   # evidence richer, and Argus works without them.
   PROMETHEUS_URL: "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090"
   # Where Alertmanager calls Argus: this Service.
   ALERTMANAGER_BASE_URL: "http://argus.argus.svc.cluster.local:8000"
-  # Where people open the dashboard (links in messages lead there). With
-  # `kubectl -n argus port-forward svc/argus 8000` it is this address.
-  PUBLIC_BASE_URL: "http://localhost:8000"
+  # Optional HTTPS address already routed to this dashboard for notification links.
+  PUBLIC_BASE_URL: ""
   # "fake" diagnoses with the built-in rules only; "openai" needs OPENAI_API_KEY.
   LLM_PROVIDER: "fake"
 ---
@@ -90,7 +92,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: argus
-          image: ghcr.io/devtayyabsajjad/argus-agent:0.1.0
+          image: argus-agent:local
           ports:
             - name: http
               containerPort: 8000

@@ -189,10 +189,10 @@ describe("RitualDialog", () => {
     expect(postDecision).not.toHaveBeenCalled();
   });
 
-  it("offers the name given earlier in this session", () => {
+  it("does not put a previous person's name into a new decision", () => {
     window.sessionStorage.setItem("argus.approver", "Grace");
     renderModal();
-    expect(screen.getByLabelText("Your name")).toHaveValue("Grace");
+    expect(screen.getByLabelText("Your name")).toHaveValue("");
   });
 
   it("closes on Escape and on 'Decide later' without deciding", () => {

@@ -197,6 +197,12 @@ export function formatTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
+export function incidentActivityAt(incident: Incident): string {
+  return incident.decidedAt && Date.parse(incident.decidedAt) > Date.parse(incident.updatedAt)
+    ? incident.decidedAt
+    : incident.updatedAt;
+}
+
 /** The time of day to the second, for a timeline: `08:00:04`. */
 export function formatClock(iso: string): string {
   const date = new Date(iso);

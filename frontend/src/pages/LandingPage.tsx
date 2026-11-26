@@ -1,6 +1,6 @@
 import { MotionConfig } from "motion/react";
 import { useEffect } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { BuiltWith } from "@/components/landing/BuiltWith";
 import { ConnectSection } from "@/components/landing/ConnectSection";
@@ -13,6 +13,7 @@ import { Numbers } from "@/components/landing/Numbers";
 import { ProblemSection } from "@/components/landing/ProblemSection";
 import { Safety } from "@/components/landing/Safety";
 import { TelegramSection } from "@/components/landing/TelegramSection";
+import { hostedClerkKey } from "@/lib/site";
 
 /**
  * The landing page at / (spec phase-5-landing): the story of Argus, in the order a
@@ -49,7 +50,19 @@ export default function LandingPage() {
           <IncidentLog />
           <Safety />
           <BuiltWith />
-          <ConnectSection />
+          {hostedClerkKey() ? (
+            <section id="connect" aria-labelledby="hosted-connect-title" className="scroll-mt-24 border-t border-border px-4 py-16 sm:px-6 sm:py-24">
+              <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+                <div>
+                  <h2 id="hosted-connect-title" className="text-3xl font-semibold tracking-tight">Connect your cluster</h2>
+                  <p className="mt-2 text-muted-foreground">Sign in to open your Argus workspace.</p>
+                </div>
+                <Link to="/dashboard" className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-medium text-white hover:bg-stone-800">
+                  Open the dashboard
+                </Link>
+              </div>
+            </section>
+          ) : <ConnectSection />}
           <FinalCta />
         </main>
         <LandingFooter />

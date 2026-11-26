@@ -36,7 +36,7 @@ describe("a grave", () => {
     fireEvent.click(within(grave).getByRole("button", { name: "Review fix for memory-zombie" }));
 
     expect(onReview).toHaveBeenCalledWith("inc-1");
-    expect(within(grave).getByRole("link", { name: "Case file of memory-zombie" })).toHaveAttribute(
+    expect(within(grave).getByRole("link", { name: "View incident for memory-zombie" })).toHaveAttribute(
       "href",
       "/incidents/inc-1",
     );
@@ -57,7 +57,7 @@ describe("a grave", () => {
     expect(fog).toHaveAttribute("aria-hidden", "true");
     // Broken, not waiting for approval: only the case file is offered.
     expect(within(grave).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(grave).getByRole("link", { name: "Case file of memory-zombie" })).toBeVisible();
+    expect(within(grave).getByRole("link", { name: "View incident for memory-zombie" })).toBeVisible();
   });
 
   it("puts frost on a grave that does not respond", () => {

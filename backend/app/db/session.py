@@ -22,7 +22,7 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import Engine, event
+from sqlalchemy import Engine, event, make_url, text
 from sqlalchemy import inspect as sa_inspect
 from sqlmodel import Session, SQLModel, create_engine
 
@@ -75,7 +75,14 @@ def _sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
 
 
 def _make_engine(database_url: str) -> Engine:
-    """Build a SQLite engine for *database_url*."""
+    """Build the engine for the configured database."""
+    url = make_url(database_url)
+    if url.drivername in {"postgresql", "postgres", "postgresql+psycopg"}:
+        return create_engine(
+            url.set(drivername="postgresql+psycopg"),
+            pool_pre_ping=True,
+            connect_args={"prepare_threshold": None, "connect_timeout": 10},
+        )
     engine = create_engine(
         database_url,
         # echo=False keeps logs clean; set to True temporarily for SQL debugging.
@@ -93,7 +100,32 @@ def _make_engine(database_url: str) -> Engine:
 engine: Engine = _make_engine(get_settings().database_url)
 
 
-def create_schema(target: Engine) -> None:
+def _create_postgres_schema(target: Engine, organization_id: str) -> None:
+    with target.begin() as connection:
+        connection.exec_driver_sql("SELECT pg_advisory_xact_lock(1325472601)")
+        existing = sa_inspect(connection)
+        if existing.has_table("incident") and not existing.has_table("argus_schema"):
+            raise RuntimeError("Use a dedicated empty Postgres database for this installation.")
+        connection.exec_driver_sql(
+            "CREATE TABLE IF NOT EXISTS argus_schema ("
+            "id integer PRIMARY KEY CHECK (id = 1), version integer NOT NULL, "
+            "organization_id text NOT NULL)"
+        )
+        connection.execute(
+            text("INSERT INTO argus_schema VALUES (1, :version, :org) ON CONFLICT DO NOTHING"),
+            {"version": SCHEMA_VERSION, "org": organization_id},
+        )
+        version, stored_org = connection.exec_driver_sql(
+            "SELECT version, organization_id FROM argus_schema WHERE id = 1"
+        ).one()
+        if version != SCHEMA_VERSION:
+            raise RuntimeError("This Postgres database uses a different Argus schema version.")
+        if stored_org != organization_id:
+            raise RuntimeError("This Postgres database belongs to another Argus organization.")
+        SQLModel.metadata.create_all(connection)
+
+
+def create_schema(target: Engine, organization_id: str = "") -> None:
     """Create the tables in a fresh database, or verify an existing one.
 
     - No ``incident`` table yet: create everything and stamp SCHEMA_VERSION.
@@ -104,6 +136,10 @@ def create_schema(target: Engine) -> None:
     """
     # Import models so SQLModel's metadata is populated before create_all.
     import app.db.models  # noqa: F401
+
+    if target.dialect.name == "postgresql":
+        _create_postgres_schema(target, organization_id)
+        return
 
     with target.connect() as connection:
         has_tables = "incident" in sa_inspect(connection).get_table_names()
@@ -136,7 +172,7 @@ def init_db(settings: Settings | None = None) -> None:
     if settings is not None:
         engine.dispose()
         engine = _make_engine(settings.database_url)
-    create_schema(engine)
+    create_schema(engine, settings.clerk_organization_id if settings else "")
 
 
 def database_file(database_url: str) -> Path | None:

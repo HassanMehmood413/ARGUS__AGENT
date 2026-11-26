@@ -28,11 +28,11 @@ function NotFound() {
   usePageTitle("Not found");
   return (
     <div className="flex flex-col gap-3">
-      <h1 className="font-serif text-4xl italic">Nothing buried here</h1>
+      <h1 className="font-serif text-4xl italic">Page not found</h1>
       <p className="text-muted-foreground">
         This page does not exist.{" "}
         <Link to="/dashboard" className="font-medium text-signal-ink underline">
-          Back to the graveyard
+          Back to applications
         </Link>
       </p>
     </div>

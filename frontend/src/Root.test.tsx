@@ -1,12 +1,22 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as client from "./api/client";
 import { Root } from "./Root";
-import { CONNECT_PATH, JUDGE_GUIDE_URL } from "./lib/site";
+import { CONNECT_PATH } from "./lib/site";
 import { setReducedMotion } from "./test/browser";
 import { makeApp, makeGraveyard, makeIncident } from "./test/fixtures";
+
+const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn() }));
+vi.mock("@clerk/react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@clerk/react")>()),
+  ClerkProvider: ({ children }: { children: ReactNode }) => children,
+  SignIn: () => <p>Hosted Clerk sign-in</p>,
+  UserButton: () => <button type="button">Account</button>,
+  useAuth,
+}));
 
 vi.mock("./api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./api/client")>();
@@ -17,6 +27,7 @@ vi.mock("./api/client", async (importOriginal) => {
     getIncident: vi.fn(),
     getIncidentEvents: vi.fn(),
     getHealth: vi.fn(),
+    getDashboardAuthConfig: vi.fn(),
     openEventStream: vi.fn(),
   };
 });
@@ -45,6 +56,7 @@ describe("The routes (spec phase-5-landing R1)", () => {
   }, 30_000);
 
   beforeEach(() => {
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
     setReducedMotion(true);
     const incident = makeIncident();
     listIncidents.mockResolvedValue([incident]);
@@ -52,6 +64,11 @@ describe("The routes (spec phase-5-landing R1)", () => {
     getIncident.mockResolvedValue(incident);
     getIncidentEvents.mockResolvedValue([]);
     getHealth.mockRejectedValue(new Error("not needed"));
+    vi.mocked(client.getDashboardAuthConfig).mockResolvedValue({
+      required: false,
+      publishableKey: "",
+      organizationId: "",
+    });
     openEventStream.mockReturnValue(() => {});
   });
 
@@ -91,8 +108,30 @@ describe("The routes (spec phase-5-landing R1)", () => {
     renderAt("/incidents/inc-1");
     await waitFor(() => expect(getIncident).toHaveBeenCalledWith("inc-1"));
     expect(
-      await screen.findByRole("link", { name: /back to the graveyard/i }),
+      await screen.findByRole("link", { name: /back to applications/i }),
     ).toHaveAttribute("href", "/dashboard");
+  });
+
+  it.each([false, true])("keeps hosted navigation correct with a signed-in state of %s", async (isSignedIn) => {
+    vi.stubEnv("VITE_ARGUS_PUBLIC_SITE", "1");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "clerk-test-key");
+    useAuth.mockReturnValue({ isLoaded: true, isSignedIn, userId: "user_test", sessionId: "sess_test", getToken: async () => "test-token" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ userId: "user_test", workspace: { id: "workspace_test" } })));
+    renderAt("/");
+
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const navigation = within(screen.getByRole("navigation", { name: "Main" }));
+    expect(navigation.getByRole("link", { name: isSignedIn ? "Dashboard" : "Login" }))
+      .toHaveAttribute("href", isSignedIn ? "/dashboard" : "/sign-in");
+    const hero = within(heading.closest("section")!);
+    const dashboard = hero.getByRole("link", { name: "Open the dashboard" });
+    expect(dashboard).toHaveAttribute("href", "/dashboard");
+    fireEvent.click(dashboard);
+    if (isSignedIn) {
+      expect(await screen.findByRole("heading", { name: "Clusters" })).toBeVisible();
+    } else {
+      expect(await screen.findByText("Hosted Clerk sign-in")).toBeVisible();
+    }
   });
 
   it.each(["/", "/connect", "/dashboard", "/incidents", "/incidents/inc-1", "/setup"])(
@@ -106,10 +145,11 @@ describe("The routes (spec phase-5-landing R1)", () => {
       const connectLinks = screen.getAllByRole("link", { name: "Connect your cluster" });
       expect(connectLinks).toHaveLength(3);
       for (const link of connectLinks) expect(link).toHaveAttribute("href", CONNECT_PATH);
-      expect(screen.getByRole("link", { name: "Try the Memos demo" })).toHaveAttribute(
-        "href",
-        JUDGE_GUIDE_URL,
-      );
+      const sourceLinks = screen.getAllByRole("link", { name: /^(Source on )?GitHub$/ });
+      expect(sourceLinks).toHaveLength(3);
+      for (const link of sourceLinks) {
+        expect(link).toHaveAttribute("href", "https://github.com/HassanMehmood413/ARGUS__AGENT");
+      }
       expect(openEventStream).not.toHaveBeenCalled();
       expect(listIncidents).not.toHaveBeenCalled();
       expect(getIncident).not.toHaveBeenCalled();

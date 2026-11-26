@@ -11,10 +11,6 @@ kind: Kustomization
 resources:
   - ../../deploy
   - ../rbac
-images:
-  - name: ghcr.io/devtayyabsajjad/argus-agent
-    newName: argus-agent
-    newTag: local
 patches:
   - target:
       kind: ConfigMap

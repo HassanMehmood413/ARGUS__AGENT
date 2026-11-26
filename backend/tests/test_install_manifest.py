@@ -105,8 +105,8 @@ class TestKustomizations:
     def test_the_local_variant_changes_only_what_it_says(self) -> None:
         (local,) = _documents(LOCAL)
         assert local["resources"] == ["../../deploy", "../rbac"]
-        (image,) = local["images"]
-        assert (image["newName"], image["newTag"]) == ("argus-agent", "local")
+        assert "images" not in local
+        assert _container()["image"] == "argus-agent:local"
         (patch,) = local["patches"]
         changed = {op["path"]: op["value"] for op in yaml.safe_load(patch["patch"])}
         assert changed == {

@@ -18,7 +18,14 @@ from sqlmodel import Session, col, select
 
 from app.api.agent import resume_agent, run_agent
 from app.api.decisions import claim_decision
-from app.api.deps import AccessCodeDep, ClientsDep, RunSlotsDep, SessionDep, SettingsDep
+from app.api.deps import (
+    AccessCodeDep,
+    ClientsDep,
+    DashboardIdentityDep,
+    RunSlotsDep,
+    SessionDep,
+    SettingsDep,
+)
 from app.api.schemas import (
     DecisionRequest,
     IncidentEventResponse,
@@ -159,6 +166,7 @@ def post_decision(
     settings: SettingsDep,
     slots: RunSlotsDep,
     clients: ClientsDep,
+    identity: DashboardIdentityDep,
 ) -> IncidentResponse:
     """Record a human approval or rejection and resume the paused agent graph.
 
@@ -170,8 +178,11 @@ def post_decision(
     or concurrent request, from here or from Telegram, gets 409 and the fix
     can never be applied twice.
     """
+    approver = identity.user_id if identity else body.approver
+    if approver is None:
+        raise HTTPException(status_code=422, detail="Enter the approver's name.")
     decision = "approved" if body.approved else "rejected"
-    claim = claim_decision(session, incident_id, body.approved, body.approver, body.reason)
+    claim = claim_decision(session, incident_id, body.approved, approver, body.reason)
     inc = claim.incident
     if inc is None:
         raise HTTPException(status_code=404, detail=f"Incident '{incident_id}' not found")
@@ -189,7 +200,7 @@ def post_decision(
         "Decision recorded: incident_id=%s decision=%s approver=%r",
         incident_id,
         decision,
-        body.approver,
+        approver,
     )
 
     # Resume the graph in the background so the HTTP response returns immediately.
@@ -201,7 +212,7 @@ def post_decision(
         settings,
         slots,
         clients,
-        approver=body.approver,
+        approver=approver,
     )
 
     return IncidentResponse.model_validate(inc)

@@ -182,16 +182,16 @@ describe("loading and live updates", () => {
     listIncidents.mockRejectedValue(new Error("Backend unreachable"));
     await renderApp();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The case files could not be read: Backend unreachable.",
+      "Incidents could not be loaded: Backend unreachable.",
     );
-    expect(screen.queryByText(/no case files yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no incidents yet/i)).not.toBeInTheDocument();
   });
 
   it("shows an error when the graveyard cannot be read", async () => {
     listApps.mockRejectedValue(new Error("Service Unavailable"));
     await renderApp();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The graveyard could not be read: Service Unavailable.",
+      "Applications could not be loaded: Service Unavailable.",
     );
   });
 
@@ -801,7 +801,7 @@ describe("incident case file", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This incident does not exist.");
     // The incident list is at /dashboard since the landing page took / (phase-5-landing R1).
-    expect(screen.getByRole("link", { name: /back to the graveyard/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /back to applications/i })).toHaveAttribute(
       "href",
       "/dashboard",
     );

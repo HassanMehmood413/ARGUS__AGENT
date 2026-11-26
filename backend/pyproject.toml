@@ -17,6 +17,9 @@ dependencies = [
     "sse-starlette>=2.1.0",
     "openai>=1.30.0",
     "anyio>=4.4.0",
+    "pyjwt[crypto]>=2.10.1",
+    "psycopg[binary]>=3.2",
+    "langgraph-checkpoint-postgres>=2.0",
 ]
 
 # A dependency group (not an optional extra) so that a plain `uv sync` — which

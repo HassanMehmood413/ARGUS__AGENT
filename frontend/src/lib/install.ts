@@ -9,8 +9,7 @@
  * a change to deploy/ that is not made here fails it.
  */
 
-export const DEFAULT_IMAGE = "ghcr.io/devtayyabsajjad/argus-agent:0.1.0";
-export const DEFAULT_DASHBOARD_URL = "http://localhost:8000";
+export const DEFAULT_IMAGE = "argus-agent:local";
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export const FILE_NAME = "argus-install.yaml";
 
@@ -79,6 +78,9 @@ export interface InstallChoices {
   telegramToken: string;
   telegramChatId: string;
   slackWebhookUrl: string;
+  clerkPublishableKey: string;
+  clerkOrganizationId: string;
+  databaseUrl: string;
   dashboardUrl: string;
   image: string;
 }
@@ -93,14 +95,22 @@ export const DEFAULT_CHOICES: InstallChoices = {
   telegramToken: "",
   telegramChatId: "",
   slackWebhookUrl: "",
-  dashboardUrl: DEFAULT_DASHBOARD_URL,
+  clerkPublishableKey: "",
+  clerkOrganizationId: "",
+  databaseUrl: "",
+  dashboardUrl: "",
   image: DEFAULT_IMAGE,
 };
 
-/** Generated once per file: the dashboard's access code and the webhook token. */
+/** Generated once per file for compatibility with the install secret format. */
 export interface InstallSecrets {
   accessCode: string;
   webhookToken: string;
+}
+
+export interface HostedConnection {
+  syncUrl: string;
+  token: string;
 }
 
 export type ChoiceErrors = Partial<Record<keyof InstallChoices, string>>;
@@ -117,7 +127,7 @@ export function namespacesOf(text: string): string[] {
 }
 
 /** What is wrong with each field, in words; empty when the file can be made. */
-export function checkChoices(choices: InstallChoices): ChoiceErrors {
+export function checkChoices(choices: InstallChoices, hosted = false): ChoiceErrors {
   const errors: ChoiceErrors = {};
   const namespaces = namespacesOf(choices.namespaces);
   const wrong = namespaces.filter((name) => !NAMESPACE.test(name));
@@ -181,23 +191,51 @@ export function checkChoices(choices: InstallChoices): ChoiceErrors {
     errors.slackWebhookUrl = `A Slack incoming webhook starts with ${SLACK_WEBHOOK}`;
   }
 
-  let validDashboard = false;
-  try {
-    const address = new URL(choices.dashboardUrl.trim());
-    validDashboard =
-      ["http:", "https:"].includes(address.protocol) &&
-      Boolean(address.hostname) &&
-      !address.username &&
-      !address.password &&
-      !address.search &&
-      !address.hash &&
-      !/\s/.test(choices.dashboardUrl.trim());
-  } catch {
-    // An incomplete address is a field error, never a broken download.
+  if (!hosted && !/^pk_(test|live)_[A-Za-z0-9_-]{8,512}$/.test(choices.clerkPublishableKey.trim())) {
+    errors.clerkPublishableKey = "Enter a Clerk publishable key starting with pk_test_ or pk_live_.";
   }
-  if (!validDashboard) {
-    errors.dashboardUrl =
-      "Where people open the dashboard, starting with http:// or https://.";
+  if (!hosted && !/^org_[A-Za-z0-9]{3,80}$/.test(choices.clerkOrganizationId.trim())) {
+    errors.clerkOrganizationId = "Enter the Clerk organization ID for this installation.";
+  }
+  if (!hosted) {
+    try {
+      const database = new URL(choices.databaseUrl.trim());
+      if (
+        !["postgres:", "postgresql:"].includes(database.protocol) ||
+        !database.hostname ||
+        !database.username ||
+        !database.password ||
+        database.pathname.length <= 1 ||
+        !["require", "verify-ca", "verify-full"].includes(database.searchParams.get("sslmode") ?? "")
+      ) {
+        throw new Error("Invalid PostgreSQL connection string");
+      }
+    } catch {
+      errors.databaseUrl = "Enter a Neon PostgreSQL connection string with SSL enabled.";
+    }
+  }
+
+  const dashboardUrl = choices.dashboardUrl.trim();
+  if (dashboardUrl) {
+    let validDashboard = false;
+    try {
+      const address = new URL(dashboardUrl);
+      validDashboard =
+        /^https:\/\//i.test(dashboardUrl) &&
+        address.protocol === "https:" &&
+        Boolean(address.hostname) &&
+        address.pathname === "/" &&
+        !address.username &&
+        !address.password &&
+        !address.search &&
+        !address.hash &&
+        !/\s/.test(dashboardUrl);
+    } catch {
+      // An incomplete address is a field error, never a broken download.
+    }
+    if (!validDashboard) {
+      errors.dashboardUrl = "Enter the dashboard's HTTPS origin or leave this blank.";
+    }
   }
   if (!IMAGE.test(choices.image.trim())) {
     errors.image = "An image name, such as ghcr.io/you/argus-agent:0.1.0.";
@@ -387,17 +425,24 @@ spec:
 
 // ── Made from the choices ───────────────────────────────────────────────────
 
-function settingsDoc(choices: InstallChoices): string {
+function settingsDoc(choices: InstallChoices, hosted?: HostedConnection): string {
+  const dashboardUrl = choices.dashboardUrl.trim();
+  const authSettings: [string, string][] = hosted
+    ? [["HOSTED_SYNC_URL", hosted.syncUrl]]
+    : [["CLERK_PUBLISHABLE_KEY", choices.clerkPublishableKey.trim()],
+       ["CLERK_ORGANIZATION_ID", choices.clerkOrganizationId.trim()]];
   const data: [string, string][] = [
     ["KUBERNETES_MODE", "real"],
     ["WATCHED_NAMESPACES", namespacesOf(choices.namespaces).join(",")],
     ["DRY_RUN", choices.liveFixes ? "false" : "true"],
+    ["DASHBOARD_AUTH_REQUIRED", hosted ? "false" : "true"],
+    ...authSettings,
     [
       "PROMETHEUS_URL",
       "http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090",
     ],
     ["ALERTMANAGER_BASE_URL", "http://argus.argus.svc.cluster.local:8000"],
-    ["PUBLIC_BASE_URL", choices.dashboardUrl.trim().replace(/\/+$/, "")],
+    ["PUBLIC_BASE_URL", dashboardUrl ? new URL(dashboardUrl).origin : ""],
     ["LLM_PROVIDER", choices.ai === "rules" ? "fake" : "openai"],
   ];
   if (choices.ai !== "rules") {
@@ -426,11 +471,12 @@ data:
 ${data.map(([name, value]) => `  ${name}: ${q(value)}`).join("\n")}`;
 }
 
-function secretDoc(choices: InstallChoices, secrets: InstallSecrets): string {
+function secretDoc(choices: InstallChoices, secrets: InstallSecrets, hosted?: HostedConnection): string {
   const data: [string, string][] = [
     ["ACCESS_CODE", secrets.accessCode],
     ["WEBHOOK_TOKEN", secrets.webhookToken],
   ];
+  data.push(hosted ? ["HOSTED_SYNC_TOKEN", hosted.token] : ["DATABASE_URL", choices.databaseUrl.trim()]);
   if (choices.ai !== "rules")
     data.push(["OPENAI_API_KEY", choices.apiKey.trim()]);
   if (choices.telegramToken.trim()) {
@@ -439,7 +485,7 @@ function secretDoc(choices: InstallChoices, secrets: InstallSecrets): string {
   if (choices.slackWebhookUrl.trim()) {
     data.push(["NOTIFY_SLACK_WEBHOOK_URL", choices.slackWebhookUrl.trim()]);
   }
-  return `# Your keys, and the access code that approves fixes on the dashboard.
+  return `# Private Argus installation credentials.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -455,6 +501,7 @@ ${data.map(([name, value]) => `  ${name}: ${q(value)}`).join("\n")}`;
 export function installFile(
   choices: InstallChoices,
   secrets: InstallSecrets,
+  hosted?: HostedConnection,
 ): string {
   if (choices.telegramToken.trim() && choices.slackWebhookUrl.trim()) {
     throw new Error(
@@ -464,20 +511,21 @@ export function installFile(
   const namespaces = namespacesOf(choices.namespaces);
   const header = `# Argus Agent for ${namespaces.join(", ")}, made on the Connect page.
 #
-#   kubectl apply -f ${FILE_NAME}
-#   kubectl -n argus port-forward svc/argus 8000:8000
+# Follow the Connect page instructions to make the image available to your cluster.
+# Then apply ${FILE_NAME} using the intended kubectl context. The watched
+# namespaces must already exist.
 #
-# then open http://localhost:8000/dashboard. Each namespace below must exist.
+# ${hosted ? "Return to your Argus account to see the cluster connect." : "Open your dashboard at its configured HTTPS address or through kubectl port-forward."}
 #
-# This file holds your keys and your access code. Keep it private: do not
+# This file holds private installation credentials. Do not
 # commit it or send it to anyone.`;
   const docs = [
     NAMESPACE_DOC,
     SERVICE_ACCOUNT_DOC,
     CLUSTER_ROLE_DOC,
     ...namespaces.map(roleBindingDoc),
-    secretDoc(choices, secrets),
-    settingsDoc(choices),
+    secretDoc(choices, secrets, hosted),
+    settingsDoc(choices, hosted),
     VOLUME_DOC,
     deploymentDoc(choices.image.trim()),
     SERVICE_DOC,

@@ -12,7 +12,7 @@ export function Legend({ className }: { className?: string }) {
       className={cn("rounded-2xl border border-border bg-paper p-5", className)}
     >
       <h2 id="legend-heading" className="text-sm font-semibold">
-        What the graves say
+        Application status guide
       </h2>
       <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-1">
         {GROUPS.map(({ group, title, states }) => (

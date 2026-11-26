@@ -11,6 +11,11 @@ import type { AgentEvent, Health, Incident, IncidentEvent, Scenario } from "../t
 import type { Components } from "../types/status";
 
 const API = "/api/v1";
+export interface DashboardAuthConfig {
+  required: boolean;
+  publishableKey: string;
+  organizationId: string;
+}
 
 /** A response that was not 2xx. `status` is the HTTP status code. */
 export class ApiError extends Error {
@@ -74,25 +79,6 @@ export function setAccessCode(code: string | null): void {
   }
 }
 
-const APPROVER_KEY = "argus.approver";
-
-/** The name given with the last decision in this browser session, to offer again. */
-export function getApproverName(): string {
-  try {
-    return window.sessionStorage.getItem(APPROVER_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function rememberApproverName(name: string): void {
-  try {
-    window.sessionStorage.setItem(APPROVER_KEY, name);
-  } catch {
-    // Nothing to do: the name is typed again next time.
-  }
-}
-
 function postJson<T>(path: string, body: unknown, protectedCall = false): Promise<T> {
   const code = protectedCall ? getAccessCode() : null;
   return request<T>(path, {
@@ -103,6 +89,17 @@ function postJson<T>(path: string, body: unknown, protectedCall = false): Promis
     },
     body: JSON.stringify(body),
   });
+}
+
+export async function getDashboardAuthConfig(signal?: AbortSignal): Promise<DashboardAuthConfig> {
+  try {
+    return await request<DashboardAuthConfig>("/auth/status", { signal, cache: "no-store" });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return { required: false, publishableKey: "", organizationId: "" };
+    }
+    throw error;
+  }
 }
 
 /** How many incidents the dashboard keeps; the case files page asks for more. */
@@ -131,29 +128,23 @@ export function summonIncident(scenario: Scenario): Promise<Incident> {
   return postJson<Incident>("/incidents", { scenario }, true);
 }
 
-/**
- * Approve or reject a fix. The approver's name is recorded with the decision
- * (it is a record, not an authentication) and offered again in this session.
- */
-export async function postDecision(
+/** Approve or reject a fix. Authenticated installs attribute it to the signed-in account. */
+export function postDecision(
   id: string,
   approved: boolean,
-  approver: string,
+  approver?: string,
   reason?: string,
 ): Promise<Incident> {
   const trimmed = reason?.trim();
-  const name = approver.trim();
-  const incident = await postJson<Incident>(
+  return postJson<Incident>(
     `/incidents/${encodeURIComponent(id)}/decision`,
     {
       approved,
-      approver: name,
+      ...(approver === undefined ? {} : { approver: approver.trim() }),
       ...(trimmed ? { reason: trimmed } : {}),
     },
     true,
   );
-  rememberApproverName(name);
-  return incident;
 }
 
 export function getHealth(): Promise<Health> {

@@ -9,6 +9,9 @@
 !frontend/index.html
 !frontend/tsconfig.json
 !frontend/vite.config.ts
+!frontend/server/clerkSession.ts
+!frontend/server/workspace.ts
+!frontend/server/clusters.ts
 !frontend/public/
 !frontend/src/
 
