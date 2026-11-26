@@ -16,6 +16,10 @@ function accountGridWeight(x: number, y: number): number {
   return Math.max(0, 1 - Math.hypot((x - 0.24) / 0.76, y / 0.8));
 }
 
+const accountCardOpen = "inset(-20% -4rem -20% -4rem)";
+const accountCardClosed = "inset(50% -4rem 50% -4rem)";
+const accountCardStyle = "rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9";
+
 const accountAppearance = {
   options: {
     elevation: "flush" as const,
@@ -105,18 +109,23 @@ function AccountLayout() {
           </section>
           <motion.section
             aria-label="Account access"
-            layout={!reducedMotion}
+            layout={reducedMotion ? false : "position"}
             transition={{ layout: { duration: 0.2, ease: "easeOut" } }}
-            className="mx-auto w-full min-w-0 max-w-[29rem] rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9"
+            className="mx-auto w-full min-w-0 max-w-[29rem]"
           >
-            {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : (
+            {!isLoaded ? (
+              <div className={accountCardStyle}>
+                <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p>
+              </div>
+            ) : (
               <AnimatePresence initial={false} mode="wait">
                 <motion.div
                   key={signUp ? "sign-up" : "sign-in"}
-                  initial={reducedMotion ? false : { opacity: 0, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.09 } }}
-                  transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+                  className={accountCardStyle}
+                  initial={reducedMotion ? false : { clipPath: accountCardClosed }}
+                  animate={{ clipPath: accountCardOpen }}
+                  exit={reducedMotion ? undefined : { clipPath: accountCardClosed, transition: { duration: 0.24, ease: "easeInOut" } }}
+                  transition={{ duration: reducedMotion ? 0 : 0.3, ease: "easeInOut" }}
                 >
                   {form}
                 </motion.div>
