@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/v2", "destination": "/api/registry" },
+    { "source": "/v2/", "destination": "/api/registry" },
     { "source": "/v2/argus-agent/manifests/:ref", "destination": "/api/registry?resource=manifests&ref=:ref" },
     { "source": "/v2/argus-agent/blobs/:ref", "destination": "/api/registry?resource=blobs&ref=:ref" },
     { "source": "/connect", "destination": "/index.html" },
