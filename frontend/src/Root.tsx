@@ -1,6 +1,6 @@
 import { ClerkProvider } from "@clerk/react";
 import { lazy, Suspense } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 
 import { App } from "./App";
 import { DashboardAuth } from "./components/dashboard/DashboardAuth";
@@ -17,6 +17,7 @@ const HostedAuth = lazy(() => import("./components/dashboard/HostedAuth"));
  */
 export function Root() {
   const clerkKey = hostedClerkKey();
+  const navigate = useNavigate();
   const routes = (
     <Routes>
       <Route
@@ -50,7 +51,14 @@ export function Root() {
   );
 
   return clerkKey ? (
-    <ClerkProvider publishableKey={clerkKey} signInUrl="/sign-in" signUpUrl="/sign-up" afterSignOutUrl="/">
+    <ClerkProvider
+      publishableKey={clerkKey}
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      afterSignOutUrl="/"
+      routerPush={(to) => navigate(to)}
+      routerReplace={(to) => navigate(to, { replace: true })}
+    >
       {routes}
     </ClerkProvider>
   ) : routes;

@@ -1,11 +1,13 @@
 import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
 import { ArrowLeft } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useMatch, useOutlet } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
 import { ClusterHero } from "@/components/landing/cluster/ClusterHero";
 import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
+import { useReducedMotion } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { usePageTitle } from "@/lib/usePageTitle";
 import HostedClusters from "./HostedClusters";
@@ -58,9 +60,12 @@ function HostedFrame({ children, account = false }: { children: ReactNode; accou
   );
 }
 
-function AccountForm({ signUp = false }: { signUp?: boolean }) {
+function AccountLayout() {
   const { isLoaded, isSignedIn } = useAuth();
   const showCluster = useMediaQuery("(min-width: 1024px)");
+  const reducedMotion = useReducedMotion();
+  const signUp = useMatch("/sign-up");
+  const form = useOutlet();
   const title = signUp ? "Create your Argus account" : "Sign in to Argus";
   usePageTitle(title);
   if (isSignedIn) return <Navigate to="/dashboard" replace />;
@@ -98,13 +103,26 @@ function AccountForm({ signUp = false }: { signUp?: boolean }) {
             </p>
             {showCluster && <ClusterHero className="mt-8 max-w-[31rem]" showCaption={false} />}
           </section>
-          <section aria-label="Account access" className="mx-auto w-full min-w-0 max-w-[29rem] rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9">
-            {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : signUp ? (
-              <SignUp routing="hash" signInUrl="/sign-in" forceRedirectUrl="/dashboard" appearance={accountAppearance} />
-            ) : (
-              <SignIn routing="hash" signUpUrl="/sign-up" forceRedirectUrl="/dashboard" appearance={accountAppearance} />
+          <motion.section
+            aria-label="Account access"
+            layout={!reducedMotion}
+            transition={{ layout: { duration: 0.2, ease: "easeOut" } }}
+            className="mx-auto w-full min-w-0 max-w-[29rem] rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9"
+          >
+            {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : (
+              <AnimatePresence initial={false} mode="wait">
+                <motion.div
+                  key={signUp ? "sign-up" : "sign-in"}
+                  initial={reducedMotion ? false : { opacity: 0, y: 5 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 0.09 } }}
+                  transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
+                >
+                  {form}
+                </motion.div>
+              </AnimatePresence>
             )}
-          </section>
+          </motion.section>
         </div>
       </main>
     </div>
@@ -162,8 +180,10 @@ function HostedWorkspace() {
 export default function HostedAuth() {
   return (
     <Routes>
-      <Route path="/sign-in" element={<AccountForm />} />
-      <Route path="/sign-up" element={<AccountForm signUp />} />
+      <Route element={<AccountLayout />}>
+        <Route path="/sign-in" element={<SignIn routing="hash" signUpUrl="/sign-up" forceRedirectUrl="/dashboard" appearance={accountAppearance} />} />
+        <Route path="/sign-up" element={<SignUp routing="hash" signInUrl="/sign-in" forceRedirectUrl="/dashboard" appearance={accountAppearance} />} />
+      </Route>
       <Route path="/dashboard" element={<HostedWorkspace />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

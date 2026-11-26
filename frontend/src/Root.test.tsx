@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as client from "./api/client";
@@ -13,7 +13,8 @@ const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn() }));
 vi.mock("@clerk/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@clerk/react")>()),
   ClerkProvider: ({ children }: { children: ReactNode }) => children,
-  SignIn: () => <p>Hosted Clerk sign-in</p>,
+  SignIn: () => <><p>Hosted Clerk sign-in</p><Link to="/sign-up">Sign up</Link></>,
+  SignUp: () => <><p>Hosted Clerk sign-up</p><Link to="/sign-in">Sign in</Link></>,
   UserButton: () => <button type="button">Account</button>,
   useAuth,
 }));
@@ -132,6 +133,24 @@ describe("The routes (spec phase-5-landing R1)", () => {
     } else {
       expect(await screen.findByText("Hosted Clerk sign-in")).toBeVisible();
     }
+  });
+
+  it("swaps account forms inside the same page and card", async () => {
+    vi.stubEnv("VITE_ARGUS_PUBLIC_SITE", "1");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "clerk-test-key");
+    useAuth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+    renderAt("/sign-in");
+
+    await screen.findByText("Hosted Clerk sign-in");
+    const page = screen.getByRole("main");
+    const card = screen.getByRole("region", { name: "Account access" });
+    fireEvent.click(within(card).getByRole("link", { name: "Sign up" }));
+    expect(await within(card).findByText("Hosted Clerk sign-up")).toBeVisible();
+    expect(screen.getByRole("main")).toBe(page);
+
+    fireEvent.click(within(card).getByRole("link", { name: "Sign in" }));
+    expect(await within(card).findByText("Hosted Clerk sign-in")).toBeVisible();
+    expect(screen.getByRole("main")).toBe(page);
   });
 
   it.each(["/", "/connect", "/dashboard", "/incidents", "/incidents/inc-1", "/setup"])(
