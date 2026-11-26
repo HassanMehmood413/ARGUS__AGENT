@@ -30,25 +30,25 @@ const CaseFileRow = memo(function CaseFileRow({
     <li>
       <Link
         to={`/incidents/${incident.id}`}
-        className="flex min-h-14 items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-150 hover:bg-foreground/5"
+        className="grid min-h-14 grid-cols-[2rem_minmax(0,1fr)_1rem] items-center gap-x-3 gap-y-1 rounded-lg px-3 py-2 transition-colors duration-150 hover:bg-foreground/5 sm:grid-cols-[2rem_minmax(0,1fr)_auto_1rem]"
       >
         <span
-          className={cn("grid size-8 shrink-0 place-items-center rounded-full", TONE_ICON[look.tone])}
+          className={cn("row-span-2 grid size-8 place-items-center rounded-full sm:row-span-1", TONE_ICON[look.tone])}
         >
           <Icon aria-hidden="true" className="size-4" strokeWidth={1.75} />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{targetName(incident)}</span>
-          <span className="block truncate text-sm text-muted-foreground">
+        <span className="min-w-0">
+          <span className="block font-medium">{targetName(incident)}</span>
+          <span className="block text-sm text-muted-foreground">
             {STATUS_LABEL[incident.status]}
             <span aria-hidden="true"> · </span>
             <span className="sr-only">, in namespace</span> {incident.namespace}
           </span>
         </span>
-        <time dateTime={incident.createdAt} className="shrink-0 text-sm text-faint">
+        <time dateTime={incident.createdAt} className="col-start-2 row-start-2 text-sm text-faint sm:col-start-3 sm:row-start-1">
           {timeAgo(incident.createdAt, now)}
         </time>
-        <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-faint" />
+        <ChevronRight aria-hidden="true" className="col-start-3 row-span-2 row-start-1 size-4 text-faint sm:col-start-4 sm:row-span-1" />
       </Link>
     </li>
   );

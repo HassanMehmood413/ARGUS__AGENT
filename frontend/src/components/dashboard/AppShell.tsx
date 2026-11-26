@@ -18,15 +18,15 @@ const PAGES = [
 
 function Navigation({ className }: { className?: string }) {
   return (
-    <nav aria-label="Dashboard" className={cn("overflow-x-auto", className)}>
-      <ul className="flex gap-1">
+    <nav aria-label="Dashboard" className={className}>
+      <ul className="grid grid-cols-2 gap-1 sm:flex sm:flex-wrap">
         {PAGES.map((page) => (
-          <li key={page.to} className="shrink-0">
+          <li key={page.to} className="min-w-0">
             <NavLink
               to={page.to}
               className={({ isActive }) =>
                 cn(
-                  "inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap transition-colors duration-150 sm:px-3.5",
+                  "flex h-full min-h-11 items-center justify-center rounded-full px-2 text-center text-sm font-medium transition-colors duration-150 sm:px-3.5",
                   isActive
                     ? "bg-foreground/10 text-foreground"
                     : "text-muted-foreground hover:text-foreground",
@@ -177,7 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+      <header className="relative z-30 border-b border-border bg-background/85 backdrop-blur-md sm:sticky sm:top-0">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
           <Link
             to="/"
@@ -187,7 +187,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <OwlMark className="size-7" eyes="var(--color-signal)" />
             Argus <span className="sr-only">Agent</span>
           </Link>
-          <Navigation className="order-last w-full sm:order-none sm:w-auto" />
+          <Navigation className="order-last w-full lg:order-none lg:w-auto" />
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {health && <Mode health={health} />}
             <LiveDot connected={connected} />
@@ -206,7 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <main
         id="main"
-        className="mx-auto w-full max-w-6xl flex-1 px-4 py-8 sm:py-10"
+        className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 wrap-anywhere sm:py-10"
       >
         {children}
       </main>

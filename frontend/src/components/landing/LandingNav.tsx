@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
+import { CONNECT_PATH, isPublicSite } from "@/lib/site";
 
 const SECTIONS = [
   { href: "#problem", label: "The problem" },
@@ -11,11 +12,12 @@ const SECTIONS = [
 
 /** The landing page's own navigation: sticky, translucent, one primary action. */
 export function LandingNav() {
+  const publicSite = isPublicSite();
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-white/80 backdrop-blur-md">
       <nav
         aria-label="Main"
-        className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
+        className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 py-3 sm:gap-4 sm:px-6"
       >
         <a
           href="#top"
@@ -35,20 +37,19 @@ export function LandingNav() {
               </a>
             </li>
           ))}
-          <li>
-            <a
-              href="#connect"
-              className="transition-colors duration-200 hover:text-signal-ink"
-            >
-              Connect your cluster
-            </a>
-          </li>
+          {!publicSite && (
+            <li>
+              <a href="#connect" className="transition-colors duration-200 hover:text-signal-ink">
+                Connect your cluster
+              </a>
+            </li>
+          )}
         </ul>
         <Link
-          to="/dashboard"
+          to={publicSite ? CONNECT_PATH : "/dashboard"}
           className="inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-stone-800"
         >
-          Open the dashboard
+          {publicSite ? "Connect your cluster" : "Open the dashboard"}
         </Link>
       </nav>
     </header>

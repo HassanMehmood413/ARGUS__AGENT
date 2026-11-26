@@ -3,11 +3,13 @@ import { ArrowRight, Code } from "lucide-react";
 import { GridPattern } from "@/components/magicui/grid-pattern";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
 import { OwlMark } from "@/components/OwlMark";
+import { CONNECT_PATH, isPublicSite } from "@/lib/site";
 
 const SOURCE = "https://github.com/devtayyabsajjad/Argus-Agent";
 
 /** The last word, in ink: what to do now. */
 export function FinalCta() {
+  const publicSite = isPublicSite();
   return (
     <section
       aria-labelledby="cta-title"
@@ -36,18 +38,19 @@ export function FinalCta() {
           </span>
         </h2>
         <p className="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-stone-300">
-          Open the dashboard and watch it investigate, fix and verify, or read every line of
-          how it does it.
+          {publicSite
+            ? "Download your install file and open Argus’s dashboard in your own cluster."
+            : "Open the dashboard and watch it investigate, fix and verify, or read every line of how it does it."}
         </p>
         <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
           <ShimmerLink
-            to="/dashboard"
+            to={publicSite ? CONNECT_PATH : "/dashboard"}
             background="#ffffff"
             shimmerColor="#ea580c"
             borderRadius="12px"
             className="min-h-12 gap-2 border-white px-6 text-[15px] font-medium text-foreground"
           >
-            Open the dashboard
+            {publicSite ? "Connect your cluster" : "Open the dashboard"}
             <ArrowRight aria-hidden="true" className="size-4" />
           </ShimmerLink>
           <a

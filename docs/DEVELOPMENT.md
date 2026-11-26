@@ -2,8 +2,8 @@
 
 [Back to the project](../README.md) · [How we used Kiro](KIRO.md)
 
-Everything below is for changing Argus itself: running it from source, the local
-cluster with apps that break on purpose, the make targets and the tests.
+This guide covers running Argus from source, publishing the public installer,
+and testing it on a local cluster.
 
 ## Prerequisites
 
@@ -47,6 +47,32 @@ work.
 
 Both use `DRY_RUN=true`, `LLM_PROVIDER=fake` and `KUBERNETES_MODE=fake` by default: no
 API key or cluster needed to see the dashboard in action.
+
+## Host the public installer on Vercel
+
+Import the Argus GitHub repository as a Vercel project with these settings.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Root Directory | `frontend` |
+| Framework Preset | Vite |
+| Node.js Version | `24.x` |
+| Install Command | `npm ci` |
+| Build Command | `VITE_ARGUS_PUBLIC_SITE=1 npm run build` |
+| Output Directory | `dist` |
+
+Keep the Build Command override off so
+[`frontend/vercel.json`](../frontend/vercel.json) sets the public-site flag for
+both Preview and Production builds. The site uses the generated `vercel.app`
+address and generates the installation file in the browser. Set provider and
+notification credentials in each user's install file when they choose to use them.
+
+Open the preview on a phone and a desktop. Open `/connect` directly, download the
+installer, and confirm that the site makes zero requests to the Argus API.
+Check the production address signed out and run
+[the judge test build](../examples/memos/README.md#judge-test-build) to verify the
+install path.
 
 ---
 

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { App } from "./App";
+import { CONNECT_PATH, isPublicSite } from "./lib/site";
 import { IncidentsProvider } from "./state/IncidentsProvider";
 
 // Its own chunk: the dashboard does not load the landing page (spec R4.5).
@@ -22,13 +23,17 @@ export function Root() {
           </Suspense>
         }
       />
-      <Route path="/connect" element={<Navigate to="/#connect" replace />} />
+      <Route path="/connect" element={<Navigate to={CONNECT_PATH} replace />} />
       <Route
         path="*"
         element={
-          <IncidentsProvider>
-            <App />
-          </IncidentsProvider>
+          isPublicSite() ? (
+            <Navigate to={CONNECT_PATH} replace />
+          ) : (
+            <IncidentsProvider>
+              <App />
+            </IncidentsProvider>
+          )
         }
       />
     </Routes>

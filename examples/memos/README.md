@@ -1,5 +1,52 @@
 # Integrate Argus with a real Memos app
 
+## Judge test build
+
+Use a fresh local cluster with Docker running Linux containers, kind, and kubectl.
+This walkthrough uses public container images and built-in rules. Ports 8088 and
+8020 must be free.
+
+1. Clone the public repository and start Memos from its root.
+
+   ```bash
+   git clone https://github.com/devtayyabsajjad/Argus-Agent.git
+   cd Argus-Agent
+   kind create cluster --config examples/memos/kind.yaml --wait 120s
+   kubectl --context kind-argus-memos apply -f examples/memos/app.yaml
+   kubectl --context kind-argus-memos -n memos-demo rollout status deployment/memos --timeout=180s
+   ```
+
+2. Open **Connect your cluster** on the Argus website linked from the Devpost
+   entry. Use these settings.
+
+   | Field | Value |
+   | --- | --- |
+   | Watched namespaces | `memos-demo` |
+   | Mode | **Dry run** |
+   | Diagnosis | **Built-in rules** |
+   | Notifications | **Dashboard only** |
+   | Advanced: dashboard address | `http://localhost:8020` |
+   | Advanced: container image | Keep the default `ghcr.io/devtayyabsajjad/argus-agent:0.1.0` |
+
+   Click **Create my install file**, then **Download argus-install.yaml**. Keep
+   the generated file private because it includes your installation's access
+   code and webhook token. This setup requires zero API keys or Telegram accounts.
+
+3. Open a terminal in the download folder, apply the file, and forward Argus's port.
+
+   ```bash
+   kubectl --context kind-argus-memos apply -f argus-install.yaml
+   kubectl --context kind-argus-memos -n argus rollout status deployment/argus --timeout=180s
+   kubectl --context kind-argus-memos -n argus port-forward svc/argus 8020:8000 --address localhost
+   ```
+
+4. Leave the port-forward running and open your [Argus dashboard](http://localhost:8020/dashboard).
+   Verify that **Dry run** is on and Argus shows **Apps: 1** with **memos** in
+   **memos-demo**. The [Memos app](http://localhost:8088) runs alongside Argus in
+   the same local cluster.
+
+## Record the local integration
+
 For **scratch setup → connect your own Telegram bot → automatic repair → Telegram
 approval**, use the [two-command Telegram demo](TELEGRAM-DEMO.md). You create and
 connect the bot yourself; the two commands only inject the controlled problems.
@@ -42,7 +89,7 @@ explicit listen port and disabled service-link injection.
 
 ## 2. Download and install Argus for this app
 
-Until the public Argus image is released, build and load the local image:
+For the local recording, build and load the image from your checkout:
 
 ```powershell
 docker build -t argus-agent:local .
@@ -140,8 +187,8 @@ verification and incident history. State whether the diagnosis used rules or a
 paid model; do not label a rules-only run as an LLM call. Keep sign-in credentials,
 provider keys and the Argus access code out of the video.
 
-This is local integration. Hosting the landing page alone does not host either
-application's Kubernetes runtime. A public judge environment still needs its own
-working cluster, persistent data, HTTPS routes and private testing credentials.
+The live recording uses a separate local installation. The
+[judge test build](#judge-test-build) uses the public installer and a fresh
+cluster on the tester's machine.
 
 The completed local checks and their limits are in [VERIFICATION.md](VERIFICATION.md).

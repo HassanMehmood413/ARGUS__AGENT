@@ -56,7 +56,7 @@ function ActionResult({ record }: { record: ActionRecord }) {
       </p>
       <p className="text-sm text-muted-foreground">{record.message}</p>
       {record.changes.length > 0 && (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto wrap-normal">
           <table className="w-full text-left text-sm" aria-label={`Changes made by ${label}`}>
             <thead className="text-xs text-faint">
               <tr>
@@ -316,7 +316,7 @@ export function CaseFile() {
       <header className="flex flex-col gap-3">
         {back}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 className="font-serif text-4xl tracking-tight break-all italic sm:text-5xl">
+          <h1 className="min-w-0 font-serif text-4xl tracking-tight italic sm:text-5xl">
             {targetName(incident)}
           </h1>
           <StatusBadge status={incident.status} />

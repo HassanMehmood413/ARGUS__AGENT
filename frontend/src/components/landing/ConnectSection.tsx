@@ -35,7 +35,9 @@ import {
 import { cn } from "@/lib/utils";
 
 const INPUT =
-  "min-h-12 w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-faint focus:border-signal aria-invalid:border-signal-ink";
+  "min-h-12 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground placeholder:text-faint focus:border-signal aria-invalid:border-signal-ink sm:text-sm";
+const COMMAND =
+  "max-w-full overflow-x-auto rounded-xl border border-border bg-paper p-4 font-mono text-xs leading-7";
 const PRIMARY =
   "inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl bg-foreground px-5 text-sm font-medium text-background transition-colors hover:bg-stone-800";
 const QUIET =
@@ -106,7 +108,7 @@ function Field({
         {hint}
       </p>
       {error && (
-        <p id={`${name}-error`} className="text-sm text-signal-ink">
+        <p id={`${name}-error`} className="text-sm wrap-anywhere text-signal-ink">
           {error}
         </p>
       )}
@@ -128,7 +130,7 @@ function Step({
   return (
     <section
       aria-labelledby={`step-${number}`}
-      className="rounded-2xl border border-border bg-card p-5 sm:p-7"
+      className="min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-7"
     >
       <div className="mb-6 flex items-start gap-4">
         <span
@@ -239,7 +241,7 @@ function Ready({
   function command(text: string, label: string, enabled = contextValid) {
     return enabled ? (
       <div className="flex flex-col gap-3">
-        <pre className="overflow-x-auto rounded-xl border border-border bg-paper p-4 font-mono text-xs leading-7">
+        <pre tabIndex={0} aria-label={label} className={COMMAND}>
           {text}
         </pre>
         <CopyText text={text} label={label} />
@@ -257,7 +259,7 @@ function Ready({
       : "Dashboard only";
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <section className="rounded-2xl border border-signal/40 bg-signal-soft p-6 sm:p-8">
+      <section className="rounded-2xl border border-signal/40 bg-signal-soft p-4 sm:p-8">
         <ShieldCheck
           aria-hidden="true"
           className="mb-4 size-8 text-signal-ink"
@@ -271,7 +273,7 @@ function Ready({
         </h3>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           It watches{" "}
-          <strong className="font-mono text-foreground">
+          <strong className="font-mono wrap-anywhere text-foreground">
             {namespacesOf(prepared.choices.namespaces).join(", ")}
           </strong>{" "}
           in {prepared.choices.liveFixes ? "live mode" : "dry run"}.
@@ -314,7 +316,7 @@ function Ready({
         title="Choose the correct Kubernetes cluster"
         intro="Open a terminal on your computer and list the cluster contexts you can access."
       >
-        <pre className="overflow-x-auto rounded-xl border border-border bg-paper p-4 font-mono text-xs leading-7">
+        <pre tabIndex={0} aria-label="List cluster contexts" className={COMMAND}>
           kubectl config get-contexts
         </pre>
         <CopyText
@@ -413,10 +415,10 @@ function Ready({
             href={`http://localhost:${portNumber}/dashboard`}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-11 items-center gap-2 font-medium text-signal-ink underline underline-offset-4"
+            className="inline-flex min-h-11 min-w-0 items-center gap-2 font-medium text-signal-ink underline underline-offset-4"
           >
-            Open localhost:{portNumber}/dashboard
-            <ArrowRight aria-hidden="true" className="size-4" />
+            <span className="min-w-0 wrap-anywhere">Open localhost:{portNumber}/dashboard</span>
+            <ArrowRight aria-hidden="true" className="size-4 shrink-0" />
           </a>
         )}
         <p className="text-sm leading-relaxed text-muted-foreground">
@@ -443,7 +445,7 @@ function Ready({
             type={showCode ? "text" : "password"}
             value={prepared.secrets.accessCode}
             readOnly
-            className={cn(INPUT, "min-w-0 flex-1 font-mono")}
+            className={cn(INPUT, "min-w-0 basis-full font-mono sm:flex-1")}
           />
           <button
             type="button"
@@ -562,7 +564,7 @@ export function ConnectSection() {
       aria-labelledby="connect-heading"
       className="scroll-mt-20 border-t border-border bg-paper font-sans text-foreground"
     >
-      <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[0.75fr_1.25fr] lg:gap-16">
+      <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
         <div className="lg:sticky lg:top-10">
           <p className="mb-4 font-mono text-xs tracking-widest text-signal-ink uppercase">
             Your cluster. Your call.
@@ -771,7 +773,7 @@ export function ConnectSection() {
             >
               <fieldset>
                 <legend className="sr-only">Notification channel</legend>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid gap-2 sm:grid-cols-3">
                   {(
                     [
                       ["none", "Dashboard only"],
@@ -782,7 +784,7 @@ export function ConnectSection() {
                     <label
                       key={value}
                       className={cn(
-                        "flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center text-xs font-medium sm:text-sm",
+                        "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-3 py-3 text-sm font-medium sm:justify-center sm:gap-2 sm:px-2 sm:text-center",
                         channel === value
                           ? "border-signal/60 bg-signal-soft"
                           : "border-border",

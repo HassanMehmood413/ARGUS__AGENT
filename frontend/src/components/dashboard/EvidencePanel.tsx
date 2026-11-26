@@ -155,7 +155,7 @@ export function EvidencePanel({ incident }: { incident: Incident }) {
       <Part
         title={`Log tail${evidence.logSource === "previous" ? " (from the container run that crashed)" : ""}`}
       >
-        <pre className="max-h-80 overflow-auto rounded-xl border border-border bg-background p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+        <pre className="max-h-80 overflow-auto rounded-xl border border-border bg-background p-3 font-mono text-xs leading-relaxed wrap-normal whitespace-pre-wrap text-muted-foreground">
           {evidence.logs || "(no log output)"}
         </pre>
       </Part>

@@ -3,6 +3,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
+import { CONNECT_PATH, isPublicSite, JUDGE_GUIDE_URL } from "@/lib/site";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { ClusterHero } from "./cluster/ClusterHero";
@@ -28,6 +29,7 @@ function seenThroughFade(x: number, y: number): number {
 
 /** The first screen: the pitch line, what Argus does, and a cluster it keeps serving. */
 export function Hero() {
+  const publicSite = isPublicSite();
   // A narrow screen has fewer boxes beside the words, so fewer of them light up.
   const roomy = useMediaQuery("(min-width: 1024px)");
   return (
@@ -103,20 +105,20 @@ export function Hero() {
 
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <ShimmerLink
-              to="/dashboard"
+              to={publicSite ? CONNECT_PATH : "/dashboard"}
               background="#0c0a09"
               shimmerColor="#fdba74"
               borderRadius="12px"
               className="min-h-12 gap-2 px-6 text-[15px] font-medium shadow-[0_8px_20px_-10px_rgba(12,10,9,0.6)]"
             >
-              Open the dashboard
+              {publicSite ? "Connect your cluster" : "Open the dashboard"}
               <ArrowRight aria-hidden="true" className="size-4" />
             </ShimmerLink>
             <a
-              href="#connect"
+              href={publicSite ? JUDGE_GUIDE_URL : "#connect"}
               className="inline-flex min-h-12 items-center rounded-xl border border-border bg-white px-6 text-[15px] font-medium text-foreground transition-colors duration-200 hover:bg-muted"
             >
-              Connect your cluster
+              {publicSite ? "Try the Memos demo" : "Connect your cluster"}
             </a>
           </div>
 

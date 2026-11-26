@@ -21,12 +21,12 @@ import { TelegramSection } from "@/components/landing/TelegramSection";
  * background and its focus ring (index.css).
  */
 export default function LandingPage() {
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
   useEffect(() => {
     if (hash === "#connect") {
       document.getElementById("connect")?.scrollIntoView?.({ block: "start" });
     }
-  }, [hash]);
+  }, [hash, key]);
   return (
     <MotionConfig reducedMotion="user">
       <div

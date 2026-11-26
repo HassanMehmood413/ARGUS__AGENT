@@ -36,7 +36,7 @@ function Verdict({ ok, children }: { ok: boolean; children?: ReactNode }) {
         ok ? "text-foreground" : "text-signal-ink",
       )}
     >
-      <Icon aria-hidden="true" className={cn("size-4", ok ? "text-muted-foreground" : "")} />
+      <Icon aria-hidden="true" className={cn("size-4 shrink-0", ok ? "text-muted-foreground" : "")} />
       {children ?? (ok ? "Connected" : "Needs attention")}
     </span>
   );
@@ -172,7 +172,7 @@ function Snippet({
           <span className="sr-only">: {title}</span>
         </button>
       </div>
-      <pre className="overflow-x-auto rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed text-muted-foreground">
+      <pre className="overflow-x-auto rounded-2xl border border-border bg-background p-4 font-mono text-xs leading-relaxed wrap-normal text-muted-foreground">
         {text}
       </pre>
       <p role="status" className="sr-only">

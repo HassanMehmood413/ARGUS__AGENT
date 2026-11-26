@@ -1,9 +1,10 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as client from "./api/client";
 import { Root } from "./Root";
+import { CONNECT_PATH, JUDGE_GUIDE_URL } from "./lib/site";
 import { setReducedMotion } from "./test/browser";
 import { makeApp, makeGraveyard, makeIncident } from "./test/fixtures";
 
@@ -54,6 +55,8 @@ describe("The routes (spec phase-5-landing R1)", () => {
     openEventStream.mockReturnValue(() => {});
   });
 
+  afterEach(() => vi.unstubAllEnvs());
+
   it("opens the landing page at /, without calling the backend", async () => {
     renderAt("/");
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
@@ -91,4 +94,25 @@ describe("The routes (spec phase-5-landing R1)", () => {
       await screen.findByRole("link", { name: /back to the graveyard/i }),
     ).toHaveAttribute("href", "/dashboard");
   });
+
+  it.each(["/", "/connect", "/dashboard", "/incidents", "/incidents/inc-1", "/setup"])(
+    "offers the installer without the incident API on the public site at %s",
+    async (path) => {
+      vi.stubEnv("VITE_ARGUS_PUBLIC_SITE", "1");
+      renderAt(path);
+
+      expect(await screen.findByRole("heading", { name: /Give your cluster/ })).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /open the dashboard/i })).toBeNull();
+      const connectLinks = screen.getAllByRole("link", { name: "Connect your cluster" });
+      expect(connectLinks).toHaveLength(3);
+      for (const link of connectLinks) expect(link).toHaveAttribute("href", CONNECT_PATH);
+      expect(screen.getByRole("link", { name: "Try the Memos demo" })).toHaveAttribute(
+        "href",
+        JUDGE_GUIDE_URL,
+      );
+      expect(openEventStream).not.toHaveBeenCalled();
+      expect(listIncidents).not.toHaveBeenCalled();
+      expect(getIncident).not.toHaveBeenCalled();
+    },
+  );
 });

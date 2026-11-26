@@ -123,7 +123,7 @@ export function RitualDialog({ incident, threshold, onClose, onDecided }: Ritual
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-border bg-card p-6 shadow-2xl shadow-black/60 outline-none sm:rounded-3xl"
+        className="max-h-[92dvh] w-full max-w-xl overflow-y-auto overscroll-contain rounded-t-3xl border border-border bg-card p-4 wrap-anywhere shadow-2xl shadow-black/60 outline-none sm:rounded-3xl sm:p-6"
       >
         <div className="flex items-start gap-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-full bg-signal text-background">
