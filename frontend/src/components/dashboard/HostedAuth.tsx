@@ -18,7 +18,7 @@ function accountGridWeight(x: number, y: number): number {
 
 const accountCardOpen = "inset(-20% -4rem -20% -4rem)";
 const accountCardClosed = "inset(50% -4rem 50% -4rem)";
-const accountCardStyle = "rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9";
+const accountCardStyle = "account-card rounded-3xl p-5 sm:p-9";
 
 const accountAppearance = {
   options: {
@@ -39,7 +39,7 @@ const accountAppearance = {
   elements: {
     rootBox: { width: "100%", minWidth: 0 },
     cardBox: { width: "100%", maxWidth: "100%", minWidth: 0 },
-    card: { width: "100%", maxWidth: "100%", minWidth: 0 },
+    card: { width: "100%", maxWidth: "100%", minWidth: 0, backgroundColor: "transparent" },
     headerTitle: { fontSize: "1.5rem", fontWeight: 650, letterSpacing: "-0.035em" },
     formButtonPrimary: { minHeight: "2.75rem" },
     formFieldInput: { minHeight: "2.75rem" },
@@ -111,7 +111,7 @@ function AccountLayout() {
             aria-label="Account access"
             layout={reducedMotion ? false : "position"}
             transition={{ layout: { duration: 0.2, ease: "easeOut" } }}
-            className="mx-auto w-full min-w-0 max-w-[29rem]"
+            className="account-panel mx-auto w-full min-w-0 max-w-[29rem]"
           >
             {!isLoaded ? (
               <div className={accountCardStyle}>

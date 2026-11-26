@@ -231,11 +231,52 @@
   }
 }
 
-/*
- * The graveyard's shapes (spec phase-5-haunted-ui). The motion is not here: the
- * components add `animate-ring-turn` and `animate-fog-drift`.
- */
+@property --account-border-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@keyframes account-border-light {
+  to {
+    --account-border-angle: 1turn;
+  }
+}
+
 @layer components {
+  .account-card {
+    position: relative;
+    border: 1px solid #f1dfd5;
+    background: radial-gradient(ellipse at 12% 100%, rgb(255 237 213 / 0.55), transparent 62%), #fff;
+    box-shadow: 0 24px 65px -36px rgb(12 10 9 / 0.3), 0 0 46px -11px rgb(249 115 22 / 0.23);
+  }
+
+  .account-card::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 2px;
+    pointer-events: none;
+    background: conic-gradient(
+      from var(--account-border-angle),
+      transparent 0deg 278deg,
+      rgb(251 146 60 / 0.24) 305deg,
+      #f97316 339deg,
+      #fed7aa 352deg,
+      transparent 360deg
+    );
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .account-panel {
+      animation: account-border-light 6s linear infinite;
+    }
+  }
+
+  /* The graveyard's shapes pair with animate-ring-turn and animate-fog-drift. */
   /* A tombstone: an elliptic arch across the top, small corners at the foot. */
   .grave-arch {
     border-radius: 50% 50% 0.75rem 0.75rem / 3.25rem 3.25rem 0.75rem 0.75rem;
