@@ -113,7 +113,7 @@ and database are also available for self-hosted installations.
 
 1. Open the [Argus website](https://argusagent.vercel.app) and sign in.
 2. In **Dashboard → Connect a cluster**, name the cluster and enter the Kubernetes namespaces your apps use.
-3. Create and download `argus-install.yaml`, then follow the dashboard's commands to make the image available and apply the file.
+3. Download `argus-install.yaml` and apply it with the commands in the dashboard. Kubernetes pulls the released image from the Argus website.
 4. Return to the dashboard. When Argus checks in, the cluster shows its applications and recent incidents.
 
 Start in dry run. Choose Telegram if you want to approve risky fixes from chat.

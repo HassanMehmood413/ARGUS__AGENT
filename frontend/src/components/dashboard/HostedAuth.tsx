@@ -1,4 +1,5 @@
 import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
+import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 
@@ -6,7 +7,33 @@ import { OwlMark } from "@/components/OwlMark";
 import { usePageTitle } from "@/lib/usePageTitle";
 import HostedClusters from "./HostedClusters";
 
-const appearance = { elements: { rootBox: "w-full min-w-0", cardBox: "w-full max-w-full" } };
+const accountAppearance = {
+  options: {
+    elevation: "flush" as const,
+    logoPlacement: "none" as const,
+    unsafe_disableDevelopmentModeWarnings: true,
+  },
+  variables: {
+    colorPrimary: "#0c0a09",
+    colorForeground: "#0c0a09",
+    colorBackground: "#ffffff",
+    colorInput: "#ffffff",
+    colorInputForeground: "#0c0a09",
+    colorRing: "#c2410c",
+    fontFamily: "var(--font-sans)",
+    borderRadius: "0.75rem",
+  },
+  elements: {
+    rootBox: { width: "100%", minWidth: 0 },
+    cardBox: { width: "100%", maxWidth: "100%", minWidth: 0 },
+    card: { width: "100%", maxWidth: "100%", minWidth: 0 },
+    headerTitle: { fontSize: "1.5rem", fontWeight: 650, letterSpacing: "-0.035em" },
+    formButtonPrimary: { minHeight: "2.75rem" },
+    formFieldInput: { minHeight: "2.75rem" },
+    socialButtonsBlockButton: { minHeight: "2.75rem" },
+    footerActionLink: { color: "#c2410c", fontWeight: 500 },
+  },
+};
 
 function HostedFrame({ children, account = false }: { children: ReactNode; account?: boolean }) {
   return (
@@ -30,16 +57,49 @@ function AccountForm({ signUp = false }: { signUp?: boolean }) {
   usePageTitle(title);
   if (isSignedIn) return <Navigate to="/dashboard" replace />;
   return (
-    <HostedFrame>
-      <main className="mx-auto grid w-full max-w-md gap-5 px-4 py-10 sm:py-16">
-        <h1 className="text-center text-2xl font-semibold">{title}</h1>
-        {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : signUp ? (
-          <SignUp routing="hash" signInUrl="/sign-in" forceRedirectUrl="/dashboard" appearance={appearance} />
-        ) : (
-          <SignIn routing="hash" signUpUrl="/sign-up" forceRedirectUrl="/dashboard" appearance={appearance} />
-        )}
+    <div data-page="landing" className="min-h-dvh bg-stone-50 font-sans text-foreground antialiased">
+      <header className="relative z-10 border-b border-border/80 bg-white/90">
+        <nav aria-label="Main" className="mx-auto flex min-h-[4.25rem] max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+          <Link to="/" className="inline-flex min-h-11 items-center gap-2 font-semibold tracking-tight">
+            <OwlMark className="size-6" eyes="var(--color-signal)" /> Argus Agent
+          </Link>
+          <Link to="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-signal-ink">
+            <ArrowLeft aria-hidden="true" className="size-4" /> Back to home
+          </Link>
+        </nav>
+      </header>
+      <main aria-label={title} className="relative isolate overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(to_right,#e7e5e4_1px,transparent_1px),linear-gradient(to_bottom,#e7e5e4_1px,transparent_1px)] bg-size-[48px_48px] opacity-65 [mask-image:radial-gradient(ellipse_at_24%_20%,black,transparent_72%)]"
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_20%_5%,rgba(234,88,12,0.09),transparent_52%)]" />
+        <div className="mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 sm:py-16 lg:grid-cols-[1.08fr_0.92fr] lg:gap-16">
+          <section aria-label="About the Argus workspace" className="hidden min-w-0 lg:block">
+            <p className="max-w-xl text-5xl leading-[1.03] font-semibold tracking-[-0.04em] text-balance xl:text-[3.75rem]">
+              Stay ahead of <em className="font-serif font-normal tracking-normal text-signal-ink">cluster failures.</em>
+            </p>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-muted-foreground">
+              Connect your Kubernetes clusters and track incidents and verified fixes in one workspace.
+            </p>
+            <img
+              src="/hero-cluster.webp"
+              alt=""
+              width={1158}
+              height={867}
+              className="mt-8 aspect-[16/9] w-full rounded-2xl border border-border bg-white object-cover object-[50%_43%] shadow-[0_20px_55px_-30px_rgba(12,10,9,0.26)]"
+            />
+          </section>
+          <section aria-label="Account access" className="mx-auto w-full min-w-0 max-w-[29rem] rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9">
+            {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : signUp ? (
+              <SignUp routing="hash" signInUrl="/sign-in" forceRedirectUrl="/dashboard" appearance={accountAppearance} />
+            ) : (
+              <SignIn routing="hash" signUpUrl="/sign-up" forceRedirectUrl="/dashboard" appearance={accountAppearance} />
+            )}
+          </section>
+        </div>
       </main>
-    </HostedFrame>
+    </div>
   );
 }
 
