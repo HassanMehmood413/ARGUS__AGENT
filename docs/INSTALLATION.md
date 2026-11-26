@@ -35,8 +35,12 @@ to 50 recent incident summaries. Telegram approvals are performed by the agent.
 On Vercel, set the two keys, `ARGUS_APP_ORIGIN` and `DATABASE_URL` in the deployment
 environment. Use the production branch's restricted role for production traffic.
 For a Clerk Development demo on Vercel, set `ARGUS_DEMO_DATABASE_URL` to a separate
-Neon branch's pooled runtime connection. `VITE_ARGUS_AGENT_IMAGE` can point to a
-release image that customers' clusters can pull.
+Neon branch's pooled runtime connection. Set `VITE_ARGUS_AGENT_IMAGE` to the
+release image that customers' clusters should pull. To use the hosted site's image
+address, set the server-side `ARGUS_REGISTRY_OWNER` to the GitHub Packages owner
+of the public `argus-agent` image. On the current site, the image address is
+`argusagent.vercel.app/argus-agent:<release-tag>`. Verify an anonymous pull before
+making a new tag the installer default.
 Keep `CLERK_SECRET_KEY` and `DATABASE_URL` server-side. Use the exact origin of the
 deployed site, including `https://`, and a Clerk Production instance and an owned
 domain for live customer authentication. Vercel's `vercel.app` address can use a Clerk
