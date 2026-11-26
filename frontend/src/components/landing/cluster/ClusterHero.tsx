@@ -162,7 +162,7 @@ function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
  * while off-screen. Everywhere else the still picture stands in. The cards are HTML
  * over the scene, following the same story.
  */
-export function ClusterHero({ className }: { className?: string }) {
+export function ClusterHero({ className, showCaption = true }: { className?: string; showCaption?: boolean }) {
   const reduced = useReducedMotion();
   const wide = useMediaQuery(WIDE);
   const [webgl] = useState(webglAvailable);
@@ -314,7 +314,7 @@ export function ClusterHero({ className }: { className?: string }) {
         </div>
       </div>
 
-      <figcaption className="mt-5">
+      <figcaption className="mt-5" hidden={!showCaption}>
         <ol className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
           {CLUSTER_STORY.map((item, index) => {
             const lit = !canAnimate || index === step;

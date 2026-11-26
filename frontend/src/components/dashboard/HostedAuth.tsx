@@ -4,8 +4,15 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
+import { ClusterHero } from "@/components/landing/cluster/ClusterHero";
+import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { usePageTitle } from "@/lib/usePageTitle";
 import HostedClusters from "./HostedClusters";
+
+function accountGridWeight(x: number, y: number): number {
+  return Math.max(0, 1 - Math.hypot((x - 0.24) / 0.76, y / 0.8));
+}
 
 const accountAppearance = {
   options: {
@@ -53,6 +60,7 @@ function HostedFrame({ children, account = false }: { children: ReactNode; accou
 
 function AccountForm({ signUp = false }: { signUp?: boolean }) {
   const { isLoaded, isSignedIn } = useAuth();
+  const showCluster = useMediaQuery("(min-width: 1024px)");
   const title = signUp ? "Create your Argus account" : "Sign in to Argus";
   usePageTitle(title);
   if (isSignedIn) return <Navigate to="/dashboard" replace />;
@@ -69,9 +77,15 @@ function AccountForm({ signUp = false }: { signUp?: boolean }) {
         </nav>
       </header>
       <main aria-label={title} className="relative isolate overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(to_right,#e7e5e4_1px,transparent_1px),linear-gradient(to_bottom,#e7e5e4_1px,transparent_1px)] bg-size-[48px_48px] opacity-65 [mask-image:radial-gradient(ellipse_at_24%_20%,black,transparent_72%)]"
+        <AnimatedGridPattern
+          width={48}
+          height={48}
+          numSquares={18}
+          maxOpacity={0.18}
+          duration={1.2}
+          repeatDelay={0.6}
+          weight={accountGridWeight}
+          className="-z-10 fill-stone-200/40 stroke-stone-200/70 text-signal [mask-image:radial-gradient(ellipse_at_24%_20%,black,transparent_72%)]"
         />
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_20%_5%,rgba(234,88,12,0.09),transparent_52%)]" />
         <div className="mx-auto grid min-h-[calc(100dvh-4.25rem)] max-w-6xl items-center gap-10 px-4 py-10 sm:px-6 sm:py-16 lg:grid-cols-[1.08fr_0.92fr] lg:gap-16">
@@ -82,13 +96,7 @@ function AccountForm({ signUp = false }: { signUp?: boolean }) {
             <p className="mt-5 max-w-md text-lg leading-relaxed text-muted-foreground">
               Connect your Kubernetes clusters and track incidents and verified fixes in one workspace.
             </p>
-            <img
-              src="/hero-cluster.webp"
-              alt=""
-              width={1158}
-              height={867}
-              className="mt-8 aspect-[16/9] w-full rounded-2xl border border-border bg-white object-cover object-[50%_43%] shadow-[0_20px_55px_-30px_rgba(12,10,9,0.26)]"
-            />
+            {showCluster && <ClusterHero className="mt-8 max-w-[31rem]" showCaption={false} />}
           </section>
           <section aria-label="Account access" className="mx-auto w-full min-w-0 max-w-[29rem] rounded-3xl border border-border bg-white p-5 shadow-[0_24px_65px_-36px_rgba(12,10,9,0.35)] sm:p-9">
             {!isLoaded ? <p role="status" className="text-center text-muted-foreground">Loading sign-in…</p> : signUp ? (
