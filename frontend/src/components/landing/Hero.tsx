@@ -58,10 +58,8 @@ export function Hero() {
         aria-hidden="true"
         className="pointer-events-none absolute -top-32 right-0 h-[28rem] w-[40rem] bg-[radial-gradient(closest-side,rgba(234,88,12,0.08),transparent)]"
       />
-      <HeroGifWindows />
-
-      <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 pt-16 pb-20 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:pt-24 lg:pb-28">
-        <div>
+      <div className="relative mx-auto grid max-w-6xl items-center gap-8 px-4 pt-16 pb-20 sm:px-6 lg:static lg:grid-cols-[0.9fr_1.1fr] lg:gap-12 lg:pt-24 lg:pb-28">
+        <div className="relative">
           <p className="inline-flex rounded-full border border-border bg-white px-3.5 py-1 text-sm shadow-[0_1px_2px_rgba(12,10,9,0.05)]">
             <AnimatedShinyText className="inline-flex items-center gap-2 text-muted-foreground">
               <span
@@ -135,6 +133,7 @@ export function Hero() {
           </ul>
         </div>
 
+        <HeroGifWindows />
         <ClusterHero />
       </div>
     </section>

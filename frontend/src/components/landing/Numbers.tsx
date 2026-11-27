@@ -7,8 +7,7 @@ import { SectionGif } from "./SectionGif";
 export function Numbers() {
   return (
     <section aria-label="Argus in numbers" className="group/numbers relative border-b border-border bg-background">
-      <SectionGif section="numbers" />
-      <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-16 sm:px-6 lg:grid-cols-4 lg:divide-x lg:divide-border lg:max-[1360px]:group-has-[[data-section-gif]]/numbers:pt-28">
+      <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-16 sm:px-6 max-lg:group-has-[[data-section-gif]]/numbers:pb-8 lg:grid-cols-4 lg:divide-x lg:divide-border lg:max-[1360px]:group-has-[[data-section-gif]]/numbers:pt-28">
         {FACTS.map((fact) => (
           <div
             key={fact.label}
@@ -34,6 +33,7 @@ export function Numbers() {
           </div>
         ))}
       </dl>
+      <SectionGif section="numbers" className="mt-0 max-lg:pb-8" />
     </section>
   );
 }

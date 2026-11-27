@@ -60,7 +60,6 @@ export function TelegramSection() {
       aria-labelledby="telegram-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
-      <SectionGif section="telegram" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">In your pocket</p>
         <h2
@@ -74,6 +73,7 @@ export function TelegramSection() {
           when it has something to say. Telegram and Slack get the same messages; in Telegram you
           answer with a tap, from Slack a link opens the incident on the dashboard.
         </p>
+        <SectionGif section="telegram" className="px-0 sm:px-0" />
 
         {/* The four points in reading order (the owner's choice): clockwise in two
             columns, one under another where they stack. While they are on screen the

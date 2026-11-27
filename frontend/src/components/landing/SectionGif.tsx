@@ -1,4 +1,4 @@
-import { GIF_GUTTER, LandingGifCard, useLandingGifs } from "./LandingGifCard";
+import { LandingGifCard, LandingGifGroup } from "./LandingGifCard";
 
 const CLIPS = {
   problem: {
@@ -114,20 +114,14 @@ const EXTRA_CLIPS: Partial<Record<Section, readonly {
   ],
 };
 
-export function SectionGif({ section }: { section: Section }) {
-  if (!useLandingGifs()) return null;
-
+export function SectionGif({ section, className }: { section: Section; className?: string }) {
   const { side, ...clip } = CLIPS[section];
   return (
-    <div
-      aria-hidden="true"
-      data-section-gif={section}
-      className={`pointer-events-none absolute inset-0 overflow-hidden ${GIF_GUTTER}`}
-    >
+    <LandingGifGroup section={section} className={className}>
       <LandingGifCard {...clip} position={POSITIONS[side]} tone={section === "cta" ? "dark" : "light"} />
       {EXTRA_CLIPS[section]?.map((extra, index) => (
         <LandingGifCard key={extra.id} {...extra} delay={(index + 1) * 0.6} />
       ))}
-    </div>
+    </LandingGifGroup>
   );
 }

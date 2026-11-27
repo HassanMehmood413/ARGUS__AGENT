@@ -7,7 +7,6 @@ import { SectionGif } from "./SectionGif";
 export function BuiltWith() {
   return (
     <section aria-labelledby="built-title" className="group/tools relative py-16 sm:py-20">
-      <SectionGif section="built" />
       <h2 id="built-title" className="text-center text-sm font-medium text-faint">
         Built with
       </h2>
@@ -25,6 +24,7 @@ export function BuiltWith() {
           </ul>
         </Marquee>
       </div>
+      <SectionGif section="built" />
     </section>
   );
 }

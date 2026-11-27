@@ -15,7 +15,6 @@ export function Safety() {
       aria-labelledby="safety-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
-      <SectionGif section="safety" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">Safety first</p>
         <h2
@@ -28,6 +27,7 @@ export function Safety() {
           The model may suggest anything. What runs is decided by rules in code, checked by more
           than 1,700 tests, and proven on a real cluster.
         </p>
+        <SectionGif section="safety" className="px-0 sm:px-0" />
 
         {/* The lines between the rules are the list's own colour showing through the
             gaps: signal orange, like the tiles of "How it works" (the owner's choice). */}

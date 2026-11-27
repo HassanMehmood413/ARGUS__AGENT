@@ -71,6 +71,14 @@ describe("The landing page", () => {
     }
   });
 
+  it("includes the GIF cards when no desktop media query matches", () => {
+    const { container } = renderLanding();
+    expect(container.querySelectorAll("#top [data-landing-gif]")).toHaveLength(4);
+    expect(container.querySelectorAll("#problem [data-landing-gif]")).toHaveLength(4);
+    expect(container.querySelectorAll("#connect [data-landing-gif]")).toHaveLength(2);
+    expect(screen.getByText("Pods purring")).toBeInTheDocument();
+  });
+
   it("tells the cluster's story in four steps, with a still picture where 3D is not drawn", () => {
     renderLanding();
     // jsdom has no WebGL: the hero shows its still picture, as such a browser would.

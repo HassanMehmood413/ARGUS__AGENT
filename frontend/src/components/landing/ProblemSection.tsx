@@ -158,7 +158,6 @@ export function ProblemSection() {
       aria-labelledby="problem-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
-      <SectionGif section="problem" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">The problem</p>
         <h2
@@ -172,6 +171,7 @@ export function ProblemSection() {
           Each has an obvious fix, yet someone still has to drop everything, find the cause and
           type it in, at 3 AM or in the middle of a meeting. Here is the same incident, twice.
         </p>
+        <SectionGif section="problem" className="px-0 sm:px-0" />
 
         <div ref={ref} className="mt-14 grid gap-6 lg:grid-cols-2">
           {/* Without Argus: the pain. */}

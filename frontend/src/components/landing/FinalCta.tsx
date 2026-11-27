@@ -27,7 +27,6 @@ export function FinalCta() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 -bottom-48 mx-auto h-96 max-w-3xl bg-[radial-gradient(closest-side,rgba(234,88,12,0.30),transparent)]"
       />
-      <SectionGif section="cta" />
       <div className="relative mx-auto max-w-3xl px-4 text-center sm:px-6">
         <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
           <OwlMark eyes="#fb923c" strokeWidth={1.5} className="size-8 text-white" />
@@ -66,6 +65,7 @@ export function FinalCta() {
           </a>
         </div>
       </div>
+      <SectionGif section="cta" />
     </section>
   );
 }

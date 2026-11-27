@@ -1,4 +1,4 @@
-import { GIF_GUTTER, LandingGifCard, useLandingGifs } from "./LandingGifCard";
+import { LandingGifCard, LandingGifGroup } from "./LandingGifCard";
 
 const GIFS = [
   {
@@ -28,16 +28,11 @@ const GIFS = [
 ] as const;
 
 export function HeroGifWindows() {
-  if (!useLandingGifs()) return null;
-
   return (
-    <div
-      aria-hidden="true"
-      className={`pointer-events-none absolute inset-0 overflow-hidden ${GIF_GUTTER}`}
-    >
+    <LandingGifGroup className="mt-0 px-0 sm:px-0">
       {GIFS.map((gif, index) => (
         <LandingGifCard key={gif.id} {...gif} delay={index * 0.6} />
       ))}
-    </div>
+    </LandingGifGroup>
   );
 }

@@ -106,7 +106,6 @@ export function HowItWorks() {
 
   return (
     <section id="how" aria-labelledby="how-title" className="relative py-24 sm:py-32">
-      <SectionGif section="how" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">How it works</p>
         <h2
@@ -119,6 +118,7 @@ export function HowItWorks() {
           Alertmanager calls Argus. Argus gathers the evidence, asks the model what is wrong,
           checks the answer against its rules, and fixes the Deployment, or asks you first.
         </p>
+        <SectionGif section="how" className="px-0 sm:px-0" />
 
         <div
           ref={container}

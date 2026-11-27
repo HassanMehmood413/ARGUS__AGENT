@@ -53,7 +53,6 @@ export default function LandingPage() {
           <BuiltWith />
           {hostedClerkKey() ? (
             <section id="connect" aria-labelledby="hosted-connect-title" className="relative scroll-mt-24 border-t border-border px-4 py-16 sm:px-6 sm:py-24">
-              <SectionGif section="connect" />
               <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
                 <div>
                   <h2 id="hosted-connect-title" className="text-3xl font-semibold tracking-tight">Connect your cluster</h2>
@@ -63,6 +62,7 @@ export default function LandingPage() {
                   Open the dashboard
                 </Link>
               </div>
+              <SectionGif section="connect" className="px-0 sm:px-0" />
             </section>
           ) : <ConnectSection />}
           <FinalCta />

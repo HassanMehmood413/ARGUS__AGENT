@@ -573,7 +573,6 @@ export function ConnectSection() {
       aria-labelledby="connect-heading"
       className="group/connect relative scroll-mt-20 border-t border-border bg-paper font-sans text-foreground"
     >
-      <SectionGif section="connect" />
       <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16 lg:max-[1360px]:group-has-[[data-section-gif]]/connect:pt-24">
         <div className="lg:sticky lg:top-10">
           <p className="mb-4 font-mono text-xs tracking-widest text-signal-ink uppercase">
@@ -627,6 +626,7 @@ export function ConnectSection() {
             you choose. It never reads Secrets or deletes resources.
           </p>
         </div>
+        <SectionGif section="connect" className="mt-0 px-0 sm:px-0" />
         {prepared ? (
           <Ready prepared={prepared} onEdit={() => setPrepared(null)} />
         ) : (
