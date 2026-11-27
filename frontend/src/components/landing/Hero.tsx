@@ -134,7 +134,7 @@ export function Hero() {
         </div>
 
         <HeroGifWindows />
-        <ClusterHero />
+        <ClusterHero animatedFallback />
       </div>
     </section>
   );

@@ -67,7 +67,8 @@ running but its readiness check fails (frozen-specter).
 - Low-poly, stylized, isometric; geometry made in code (no downloaded models or
   textures, for license safety and small size); under 50k triangles.
 - Cap device pixel ratio at 1.5; lazy-load after first paint; pause when off-screen.
-- Poster image fallback on mobile and with reduced motion.
+- On the landing page, play a prerendered loop in view on phones and browsers
+  without the live renderer. Use the poster with reduced motion or if playback fails.
 - Never put text inside the 3D scene. All text is HTML.
 
 ## Landing page

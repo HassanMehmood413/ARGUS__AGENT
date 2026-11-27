@@ -23,6 +23,7 @@ import { stepOf, type AppHealth, type Beat } from "./story";
 const ClusterScene = lazy(() => import("./ClusterScene"));
 
 const POSTER = "/hero-cluster.webp";
+const PREVIEW = "/hero-cluster-motion.webp";
 const WIDE = "(min-width: 768px)";
 const BEAT_ORDER: readonly Beat[] = ["flowing", "failure", "waiting", "fixing", "fixed"];
 const HOT_BEATS: ReadonlySet<Beat> = new Set(["failure", "waiting", "fixing"]);
@@ -158,17 +159,26 @@ function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
  * paged. A light panel, its cards in the page's colours.
  *
  * The 3D scene (scene.ts) is drawn only on wide screens with WebGL and without
- * reduced motion (steering design.md, 3D rules), after the first paint, and paused
- * while off-screen. Everywhere else the still picture stands in. The cards are HTML
- * over the scene, following the same story.
+ * reduced motion, after the first paint, and paused while off-screen. On the landing
+ * page an animated render of the same scene can play in view without a WebGL context
+ * or video autoplay permission. The poster is available before either loads.
  */
-export function ClusterHero({ className, showCaption = true }: { className?: string; showCaption?: boolean }) {
+export function ClusterHero({
+  className,
+  showCaption = true,
+  animatedFallback = false,
+}: {
+  className?: string;
+  showCaption?: boolean;
+  animatedFallback?: boolean;
+}) {
   const reduced = useReducedMotion();
   const wide = useMediaQuery(WIDE);
-  const [webgl] = useState(webglAvailable);
+  const [webgl, setWebgl] = useState<boolean | null>(null);
   const [painted, setPainted] = useState(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [beat, setBeat] = useState<Beat>("flowing");
   const [health, setHealth] = useState<AppHealth>("healthy");
   const box = useRef<HTMLDivElement>(null);
@@ -179,10 +189,15 @@ export function ClusterHero({ className, showCaption = true }: { className?: str
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  // Whether this browser gets the moving scene at all; the still picture otherwise.
-  const canAnimate = !reduced && wide && webgl && !failed;
+  useEffect(() => {
+    if (wide && !reduced && webgl === null) setWebgl(webglAvailable());
+  }, [wide, reduced, webgl]);
+
+  const canAnimate = !reduced && wide && webgl === true && !failed;
   const animated = canAnimate && painted;
   const live = animated && ready;
+  const needsPreview = !wide || webgl === false || failed;
+  const showPreview = animatedFallback && needsPreview && !reduced && painted && onScreen && !previewFailed;
   const onReady = useCallback(() => setReady(true), []);
   const onError = useCallback(() => setFailed(true), []);
   // The still picture shows a healthy cluster; the scene tells the story as it goes.
@@ -221,6 +236,17 @@ export function ClusterHero({ className, showCaption = true }: { className?: str
             live ? "opacity-0" : "opacity-100",
           )}
         />
+        {showPreview && (
+          <img
+            src={PREVIEW}
+            alt=""
+            width={440}
+            height={330}
+            decoding="async"
+            className="absolute inset-0 h-full w-full object-cover"
+            onError={() => setPreviewFailed(true)}
+          />
+        )}
         {animated && (
           <div
             aria-hidden="true"
@@ -250,11 +276,11 @@ export function ClusterHero({ className, showCaption = true }: { className?: str
           className="pointer-events-none absolute inset-0 bg-[radial-gradient(80%_75%_at_50%_45%,transparent_58%,rgba(250,250,249,0.95)_100%)]"
         />
 
-        {/* The cards follow the story; on a phone the captions below tell it instead. */}
+        {/* The live renderer drives these cards. The preview uses the captions below. */}
         <div
           aria-hidden="true"
           data-scene-layer="cards"
-          className="pointer-events-none absolute inset-0 hidden p-3 sm:block"
+          className={cn("pointer-events-none absolute inset-0 hidden p-3", !showPreview && "sm:block")}
         >
           {/* Bottom left, in the floor's empty corner (the owner's choice): it hides
               no app, and payments and Argus work up on the left. */}

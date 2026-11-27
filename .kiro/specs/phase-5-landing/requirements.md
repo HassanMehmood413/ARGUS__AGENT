@@ -123,7 +123,8 @@ that I learn what Argus is before I see its dashboard.
 7. The 3D scene SHALL not slow the page (the owner: "no lag"): it is loaded after the
    first paint, only on wide screens with WebGL, draws nothing while off-screen, keeps
    the device pixel ratio at 1.5 or less, and its chunk stays small (plain three.js,
-   no React renderer for it).
+   no React renderer for it). On phones or when the live renderer is unavailable,
+   a prerendered loop SHALL play in view when motion is allowed.
 
 ### R5: Magic UI, honestly
 
