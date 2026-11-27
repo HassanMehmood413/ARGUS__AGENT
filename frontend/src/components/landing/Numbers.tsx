@@ -1,12 +1,14 @@
 import { NumberTicker } from "@/components/magicui/number-ticker";
 
 import { FACTS } from "./content";
+import { SectionGif } from "./SectionGif";
 
 /** Four facts, each measured or counted (spec R3.5). */
 export function Numbers() {
   return (
-    <section aria-label="Argus in numbers" className="border-b border-border bg-background">
-      <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-16 sm:px-6 lg:grid-cols-4 lg:divide-x lg:divide-border">
+    <section aria-label="Argus in numbers" className="group/numbers relative border-b border-border bg-background">
+      <SectionGif section="numbers" />
+      <dl className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-16 sm:px-6 lg:grid-cols-4 lg:divide-x lg:divide-border lg:max-[1360px]:group-has-[[data-section-gif]]/numbers:pt-28">
         {FACTS.map((fact) => (
           <div
             key={fact.label}

@@ -3,6 +3,7 @@ import { Ban, FlaskConical, Gauge, KeyRound, ListChecks, ShieldCheck } from "luc
 import { cn } from "@/lib/utils";
 
 import { SAFETY } from "./content";
+import { SectionGif } from "./SectionGif";
 
 const ICONS = [ShieldCheck, ListChecks, Ban, Gauge, KeyRound, FlaskConical];
 
@@ -14,6 +15,7 @@ export function Safety() {
       aria-labelledby="safety-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
+      <SectionGif section="safety" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">Safety first</p>
         <h2

@@ -12,6 +12,7 @@ import { LandingNav } from "@/components/landing/LandingNav";
 import { Numbers } from "@/components/landing/Numbers";
 import { ProblemSection } from "@/components/landing/ProblemSection";
 import { Safety } from "@/components/landing/Safety";
+import { SectionGif } from "@/components/landing/SectionGif";
 import { TelegramSection } from "@/components/landing/TelegramSection";
 import { hostedClerkKey } from "@/lib/site";
 
@@ -51,7 +52,8 @@ export default function LandingPage() {
           <Safety />
           <BuiltWith />
           {hostedClerkKey() ? (
-            <section id="connect" aria-labelledby="hosted-connect-title" className="scroll-mt-24 border-t border-border px-4 py-16 sm:px-6 sm:py-24">
+            <section id="connect" aria-labelledby="hosted-connect-title" className="relative scroll-mt-24 border-t border-border px-4 py-16 sm:px-6 sm:py-24">
+              <SectionGif section="connect" />
               <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
                 <div>
                   <h2 id="hosted-connect-title" className="text-3xl font-semibold tracking-tight">Connect your cluster</h2>

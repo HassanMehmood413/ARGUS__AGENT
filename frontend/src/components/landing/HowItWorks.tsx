@@ -9,6 +9,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { PARTIES, PIPELINE, type Party } from "./content";
+import { SectionGif } from "./SectionGif";
 import { useLitStep } from "./useLitStep";
 
 /**
@@ -105,6 +106,7 @@ export function HowItWorks() {
 
   return (
     <section id="how" aria-labelledby="how-title" className="relative py-24 sm:py-32">
+      <SectionGif section="how" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">How it works</p>
         <h2

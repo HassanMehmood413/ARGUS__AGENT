@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import { ESCALATED, NOTICES } from "./content";
 import { NoticeCard } from "./NoticeCard";
+import { SectionGif } from "./SectionGif";
 import { useLitStep } from "./useLitStep";
 
 /** Milliseconds each card stays lit, one after another, round and round. */
@@ -59,6 +60,7 @@ export function TelegramSection() {
       aria-labelledby="telegram-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
+      <SectionGif section="telegram" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">In your pocket</p>
         <h2

@@ -35,6 +35,8 @@ import {
 } from "@/lib/install";
 import { cn } from "@/lib/utils";
 
+import { SectionGif } from "./SectionGif";
+
 const INPUT =
   "min-h-12 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground placeholder:text-faint focus:border-signal aria-invalid:border-signal-ink sm:text-sm";
 const COMMAND =
@@ -569,9 +571,10 @@ export function ConnectSection() {
     <section
       id="connect"
       aria-labelledby="connect-heading"
-      className="scroll-mt-20 border-t border-border bg-paper font-sans text-foreground"
+      className="group/connect relative scroll-mt-20 border-t border-border bg-paper font-sans text-foreground"
     >
-      <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16">
+      <SectionGif section="connect" />
+      <div className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] lg:gap-16 lg:max-[1360px]:group-has-[[data-section-gif]]/connect:pt-24">
         <div className="lg:sticky lg:top-10">
           <p className="mb-4 font-mono text-xs tracking-widest text-signal-ink uppercase">
             Your cluster. Your call.

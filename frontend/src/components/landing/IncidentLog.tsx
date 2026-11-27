@@ -5,6 +5,7 @@ import { AnimatedSpan, Terminal, TypingAnimation } from "@/components/magicui/te
 import { cn } from "@/lib/utils";
 
 import { LOG } from "./content";
+import { SectionGif } from "./SectionGif";
 
 const TONE = {
   cmd: "text-white",
@@ -30,6 +31,7 @@ export function IncidentLog() {
   const [first, ...rest] = LOG;
   return (
     <section aria-labelledby="log-title" className="relative py-24 sm:py-32">
+      <SectionGif section="incident" />
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 sm:px-6 lg:grid-cols-[5fr_6fr]">
         <div>
           <p className="text-sm font-medium text-signal-ink">One incident, start to finish</p>

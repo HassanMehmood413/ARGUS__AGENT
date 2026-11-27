@@ -7,6 +7,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { MEANWHILE, WITH_ARGUS, WITHOUT_ARGUS, YOUR_PART, type TimelineStep } from "./content";
+import { SectionGif } from "./SectionGif";
 
 interface Side {
   steps: TimelineStep[];
@@ -157,6 +158,7 @@ export function ProblemSection() {
       aria-labelledby="problem-title"
       className="relative border-y border-border bg-paper py-24 sm:py-32"
     >
+      <SectionGif section="problem" />
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <p className="text-sm font-medium text-signal-ink">The problem</p>
         <h2
