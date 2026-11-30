@@ -1,18 +1,11 @@
 import { useAuth } from "@clerk/react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 
 import { actionLabel, formatTime, STATUS_LABEL } from "@/lib/format";
-import { AI_PROVIDERS, checkChoices, DEFAULT_CHOICES, DEFAULT_IMAGE, FILE_NAME, installFile, namespacesOf, newSecrets } from "@/lib/install";
 import type { IncidentStatus } from "@/types/incident";
-import type { InstallChoices, HostedConnection } from "@/lib/install";
-import { BUTTON_PRIMARY, BUTTON_QUIET } from "./ui";
-
-interface Cluster {
-  id: string;
-  name: string;
-  namespaces: string[];
-  lastSeenAt: string | null;
-}
+import { HOSTED_INSTALL_INPUT, HostedInstallDownload, HostedInstallerForm } from "@/components/HostedInstaller";
+import type { HostedCluster as Cluster, HostedInstallFile } from "@/components/HostedInstaller";
+import { BUTTON_QUIET } from "./ui";
 
 interface Snapshot {
   dryRun: boolean;
@@ -21,17 +14,6 @@ interface Snapshot {
     decision: string | null; decisionSource: string | null; verified: boolean; cause: string | null;
     action: string | null; report: string | null }[];
   problems: { namespace: string; message: string }[];
-}
-
-const INPUT = "min-h-11 w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground";
-
-function download(content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: "application/yaml" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = FILE_NAME;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function ClusterActivity({ incidents }: { incidents: Snapshot["incidents"] }) {
@@ -123,12 +105,7 @@ export default function HostedClusters() {
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [activeId, setActiveId] = useState("");
   const [detail, setDetail] = useState<(Cluster & { snapshot: Snapshot | null }) | null>(null);
-  const [name, setName] = useState("");
-  const [choices, setChoices] = useState({ ...DEFAULT_CHOICES, image: import.meta.env.VITE_ARGUS_AGENT_IMAGE || DEFAULT_IMAGE });
-  const [channel, setChannel] = useState("none");
-  const [file, setFile] = useState<{ content: string; image: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [formError, setFormError] = useState("");
+  const [file, setFile] = useState<HostedInstallFile | null>(null);
   const [loadError, setLoadError] = useState("");
   const id = activeId || clusters[0]?.id;
 
@@ -162,36 +139,10 @@ export default function HostedClusters() {
     return () => { controller.abort(); window.clearInterval(interval); };
   }, [getToken, id]);
 
-  function set<K extends keyof InstallChoices>(key: K, value: InstallChoices[K]) {
-    setChoices((current) => ({ ...current, [key]: value }));
-  }
-
-  async function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const safeChoices = { ...choices,
-      telegramToken: channel === "telegram" ? choices.telegramToken : "",
-      telegramChatId: channel === "telegram" ? choices.telegramChatId : "",
-      slackWebhookUrl: channel === "slack" ? choices.slackWebhookUrl : "",
-    };
-    const error = Object.values(checkChoices(safeChoices, true))[0];
-    if (error) { setFormError(error); return; }
-    setBusy(true); setFormError("");
-    try {
-      const token = await getToken();
-      if (!token) throw new Error("Sign in again to connect a cluster.");
-      const response = await fetch("/api/v1/clusters", {
-        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name, namespaces: namespacesOf(safeChoices.namespaces) }),
-      });
-      const data: HostedConnection & { cluster: Cluster; error?: string } = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not create this installation.");
-      setFile({ content: installFile(safeChoices, newSecrets(), data), image: choices.image });
-      setClusters((current) => [...current, data.cluster]);
-      setActiveId(data.cluster.id);
-      setName("");
-    } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : "Could not connect this cluster.");
-    } finally { setBusy(false); }
+  function created(cluster: Cluster, install: HostedInstallFile) {
+    setFile(install);
+    setClusters((current) => [...current, cluster]);
+    setActiveId(cluster.id);
   }
 
   async function disconnect(cluster: Cluster) {
@@ -210,7 +161,7 @@ export default function HostedClusters() {
       <h2 className="text-xl font-semibold">Clusters</h2>
       {loadError && <p role="alert" className="text-signal-ink">{loadError}</p>}
       {clusters.length === 0 && <p className="text-muted-foreground">No clusters connected.</p>}
-      {clusters.length > 0 && <label>Cluster<select value={id} onChange={(event) => setActiveId(event.target.value)} className={INPUT}>
+      {clusters.length > 0 && <label>Cluster<select value={id} onChange={(event) => setActiveId(event.target.value)} className={HOSTED_INSTALL_INPUT}>
         {clusters.map((cluster) => <option key={cluster.id} value={cluster.id}>{cluster.name}</option>)}
       </select></label>}
       {detail && detail.id === id && <>
@@ -219,31 +170,9 @@ export default function HostedClusters() {
       </>}
       <details open={clusters.length === 0 && file === null ? true : undefined} className="rounded-xl border border-border p-4">
         <summary className="cursor-pointer font-semibold">Connect a cluster</summary>
-        <form onSubmit={connect} className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label>Cluster name<input className={INPUT} value={name} onChange={(event) => setName(event.target.value)} maxLength={60} required /></label>
-          <label>Watched namespaces<input className={INPUT} value={choices.namespaces} onChange={(event) => set("namespaces", event.target.value)} required /></label>
-          <label>Diagnosis<select className={INPUT} value={choices.ai} onChange={(event) => set("ai", event.target.value as InstallChoices["ai"])}>
-            <option value="rules">Built-in rules</option>
-            {Object.keys(AI_PROVIDERS).map((provider) => <option key={provider} value={provider}>{AI_PROVIDERS[provider as keyof typeof AI_PROVIDERS].name}</option>)}
-          </select></label>
-          <label>External alerts<select className={INPUT} value={channel} onChange={(event) => setChannel(event.target.value)}>
-            <option value="none">No external alerts</option><option value="telegram">Telegram</option><option value="slack">Slack</option>
-          </select></label>
-          {choices.ai !== "rules" && <label>Provider API key<input type="password" className={INPUT} value={choices.apiKey} onChange={(event) => set("apiKey", event.target.value)} required /></label>}
-          {channel === "telegram" && <><label>Telegram bot token<input type="password" className={INPUT} value={choices.telegramToken} onChange={(event) => set("telegramToken", event.target.value)} required /></label><label>Telegram chat ID<input className={INPUT} value={choices.telegramChatId} onChange={(event) => set("telegramChatId", event.target.value)} required /></label></>}
-          {channel === "slack" && <label>Slack incoming webhook<input type="password" className={INPUT} value={choices.slackWebhookUrl} onChange={(event) => set("slackWebhookUrl", event.target.value)} required /></label>}
-          <label className="sm:col-span-2"><input className="mr-2" type="checkbox" checked={choices.liveFixes} onChange={(event) => set("liveFixes", event.target.checked)} />Apply live fixes</label>
-          <details className="sm:col-span-2"><summary className="cursor-pointer text-sm">Advanced</summary><label>Container image<input className={INPUT} value={choices.image} onChange={(event) => set("image", event.target.value)} required /></label></details>
-          {formError && <p role="alert" className="sm:col-span-2 text-signal-ink">{formError}</p>}
-          <button className={`${BUTTON_PRIMARY} justify-self-start sm:col-span-2`} disabled={busy} type="submit">{busy ? "Preparing install file…" : "Create install file"}</button>
-        </form>
+        <div className="mt-4"><HostedInstallerForm onCreated={created} /></div>
       </details>
-      {file && <div className="grid gap-3 rounded-xl border border-border p-4">
-        <button type="button" className={`${BUTTON_PRIMARY} justify-self-start`} onClick={() => download(file.content)}>Download {FILE_NAME}</button>
-        {file.image === DEFAULT_IMAGE && <p className="text-sm text-muted-foreground">Build the image from the source repository and load it into kind. For another cluster, choose an image it can pull under Advanced.</p>}
-        <pre className="overflow-x-auto rounded-lg bg-background p-3 text-sm">{file.image === DEFAULT_IMAGE ? `docker build -t ${DEFAULT_IMAGE} .\nkind load docker-image ${DEFAULT_IMAGE} --name YOUR_CLUSTER\n` : ""}{`kubectl config get-contexts\nkubectl --context YOUR_CONTEXT apply -f ${FILE_NAME}\nkubectl --context YOUR_CONTEXT -n argus rollout status deployment/argus`}</pre>
-        <p className="text-sm text-muted-foreground">Replace the placeholders with your cluster name and context. Keep the file private. Cluster status updates here automatically.</p>
-      </div>}
+      {file && <HostedInstallDownload file={file} />}
     </section>
   );
 }

@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 import * as client from "./api/client";
 import { Root } from "./Root";
-import { CONNECT_PATH } from "./lib/site";
+import { CONNECT_PATH, CONNECT_SIGN_IN_PATH } from "./lib/site";
 import { setReducedMotion } from "./test/browser";
 import { makeApp, makeGraveyard, makeIncident } from "./test/fixtures";
 
@@ -13,8 +13,8 @@ const { useAuth } = vi.hoisted(() => ({ useAuth: vi.fn() }));
 vi.mock("@clerk/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@clerk/react")>()),
   ClerkProvider: ({ children }: { children: ReactNode }) => children,
-  SignIn: () => <><p>Hosted Clerk sign-in</p><Link to="/sign-up">Sign up</Link></>,
-  SignUp: () => <><p>Hosted Clerk sign-up</p><Link to="/sign-in">Sign in</Link></>,
+  SignIn: ({ signUpUrl }: { signUpUrl: string }) => <><p>Hosted Clerk sign-in</p><Link to={signUpUrl}>Sign up</Link></>,
+  SignUp: ({ signInUrl }: { signInUrl: string }) => <><p>Hosted Clerk sign-up</p><Link to={signInUrl}>Sign in</Link></>,
   UserButton: () => <button type="button">Account</button>,
   useAuth,
 }));
@@ -73,7 +73,11 @@ describe("The routes (spec phase-5-landing R1)", () => {
     openEventStream.mockReturnValue(() => {});
   });
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
 
   it("opens the landing page at /, without calling the backend", async () => {
     renderAt("/");
@@ -122,8 +126,8 @@ describe("The routes (spec phase-5-landing R1)", () => {
 
     const heading = await screen.findByRole("heading", { level: 1 });
     const navigation = within(screen.getByRole("navigation", { name: "Main" }));
-    expect(navigation.getByRole("link", { name: isSignedIn ? "Dashboard" : "Login" }))
-      .toHaveAttribute("href", isSignedIn ? "/dashboard" : "/sign-in");
+    expect(navigation.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/dashboard");
+    expect(navigation.queryByRole("link", { name: "Login" })).toBeNull();
     const hero = within(heading.closest("section")!);
     const dashboard = hero.getByRole("link", { name: "Open the dashboard" });
     expect(dashboard).toHaveAttribute("href", "/dashboard");
@@ -133,6 +137,60 @@ describe("The routes (spec phase-5-landing R1)", () => {
     } else {
       expect(await screen.findByText("Hosted Clerk sign-in")).toBeVisible();
     }
+  });
+
+  it.each(["/connect", "/setup"])("keeps hosted %s public and redirects only when the guest requests the install file", async (path) => {
+    vi.stubEnv("VITE_ARGUS_PUBLIC_SITE", "1");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "clerk-test-key");
+    useAuth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    renderAt(path);
+
+    const setup = within(await screen.findByRole("region", { name: "Connect your cluster" }));
+    fireEvent.change(setup.getByLabelText("Cluster name"), { target: { value: "Demo shop" } });
+    fireEvent.change(setup.getByLabelText("Watched namespaces"), { target: { value: "shop" } });
+    fireEvent.change(setup.getByLabelText("External alerts"), { target: { value: "telegram" } });
+    expect(setup.queryByLabelText("Telegram bot token")).toBeNull();
+    expect(setup.queryByRole("button", { name: /^Download argus-install/ })).toBeNull();
+    expect(screen.queryByText("Hosted Clerk sign-in")).toBeNull();
+    fireEvent.click(setup.getByRole("button", { name: "Sign in to download" }));
+
+    expect(await screen.findByText("Hosted Clerk sign-in")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to cluster setup" })).toHaveAttribute("href", CONNECT_PATH);
+    fireEvent.click(screen.getByRole("link", { name: "Sign up" }));
+    expect(await screen.findByText("Hosted Clerk sign-up")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", CONNECT_SIGN_IN_PATH);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("returns an authenticated visitor to their draft and prepares a private install file", async () => {
+    vi.stubEnv("VITE_ARGUS_PUBLIC_SITE", "1");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "clerk-test-key");
+    useAuth.mockReturnValue({ isLoaded: true, isSignedIn: true, sessionId: "sess_test", getToken: async () => "test-token" });
+    sessionStorage.setItem("argus.hosted-connect.draft", "name=Demo+shop&namespaces=shop&channel=telegram");
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      cluster: { id: "cluster-test", name: "Demo shop", namespaces: ["shop"], lastSeenAt: null },
+      syncUrl: "https://example.com/api/v1/cluster-sync",
+      token: "example-connection-token",
+    }, { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    renderAt(CONNECT_SIGN_IN_PATH);
+
+    const setup = within(await screen.findByRole("region", { name: "Connect your cluster" }));
+    expect(setup.getByLabelText("Cluster name")).toHaveValue("Demo shop");
+    expect(setup.getByLabelText("Watched namespaces")).toHaveValue("shop");
+    expect(setup.getByLabelText("External alerts")).toHaveValue("telegram");
+    fireEvent.change(setup.getByLabelText("Telegram bot token"), { target: { value: "123:" + "a".repeat(35) } });
+    fireEvent.change(setup.getByLabelText("Telegram chat ID"), { target: { value: "12345" } });
+    fireEvent.click(setup.getByRole("button", { name: "Create install file" }));
+    expect(await setup.findByRole("button", { name: "Download argus-install.yaml" })).toBeVisible();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/v1/clusters", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-token", "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Demo shop", namespaces: ["shop"] }),
+    });
+    expect(sessionStorage.getItem("argus.hosted-connect.draft")).toBeNull();
   });
 
   it("swaps account forms inside the same page and card", async () => {

@@ -10,7 +10,7 @@ import { SectionGif } from "./SectionGif";
 /** The last word, in ink: what to do now. */
 export function FinalCta() {
   const installerSite = isInstallerSite();
-  const description = hostedClerkKey() ? "Sign in to open your private Argus workspace."
+  const description = hostedClerkKey() ? "Open your workspace to see connected clusters, incidents and verified fixes."
     : installerSite ? "Download your install file and open Argus’s dashboard in your own cluster."
     : "Open the dashboard and watch it investigate, fix and verify, or read every line of how it does it.";
   return (

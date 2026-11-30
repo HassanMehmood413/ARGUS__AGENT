@@ -3,7 +3,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern";
 import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
 import { ShimmerLink } from "@/components/magicui/shimmer-button";
-import { CONNECT_PATH, isInstallerSite, isPublicSite, SOURCE_REPO_URL } from "@/lib/site";
+import { CONNECT_PATH, isInstallerSite, SOURCE_REPO_URL } from "@/lib/site";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 
 import { ClusterHero } from "./cluster/ClusterHero";
@@ -30,7 +30,6 @@ function seenThroughFade(x: number, y: number): number {
 
 /** The first screen: the pitch line, what Argus does, and a cluster it keeps serving. */
 export function Hero() {
-  const publicSite = isPublicSite();
   const installerSite = isInstallerSite();
   // A narrow screen has fewer boxes beside the words, so fewer of them light up.
   const roomy = useMediaQuery("(min-width: 1024px)");
@@ -116,10 +115,10 @@ export function Hero() {
               <ArrowRight aria-hidden="true" className="size-4" />
             </ShimmerLink>
             <a
-              href={publicSite ? SOURCE_REPO_URL : "#connect"}
+              href={installerSite ? SOURCE_REPO_URL : "#connect"}
               className="inline-flex min-h-12 items-center rounded-xl border border-border bg-white px-6 text-[15px] font-medium text-foreground transition-colors duration-200 hover:bg-muted"
             >
-              {publicSite ? "Source on GitHub" : "Connect your cluster"}
+              {installerSite ? "Source on GitHub" : "Connect your cluster"}
             </a>
           </div>
 

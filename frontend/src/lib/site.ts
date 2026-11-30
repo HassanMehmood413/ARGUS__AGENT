@@ -1,4 +1,5 @@
 export const CONNECT_PATH = "/#connect";
+export const CONNECT_SIGN_IN_PATH = "/sign-in?continue=connect";
 export const SOURCE_REPO_URL = "https://github.com/HassanMehmood413/ARGUS__AGENT";
 
 export function isPublicSite(): boolean {

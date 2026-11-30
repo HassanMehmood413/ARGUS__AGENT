@@ -2,7 +2,7 @@ import { SignIn, SignUp, UserButton, useAuth } from "@clerk/react";
 import { ArrowLeft } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useState } from "react";
-import { Link, Navigate, Route, Routes, useMatch, useOutlet } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useMatch, useOutlet, useSearchParams } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
 import { ClusterHero } from "@/components/landing/cluster/ClusterHero";
@@ -10,6 +10,7 @@ import { AnimatedGridPattern } from "@/components/magicui/animated-grid-pattern"
 import { useReducedMotion } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { usePageTitle } from "@/lib/usePageTitle";
+import { CONNECT_PATH, CONNECT_SIGN_IN_PATH } from "@/lib/site";
 import HostedClusters from "./HostedClusters";
 
 function accountGridWeight(x: number, y: number): number {
@@ -69,10 +70,12 @@ function AccountLayout() {
   const showCluster = useMediaQuery("(min-width: 1024px)");
   const reducedMotion = useReducedMotion();
   const signUp = useMatch("/sign-up");
+  const [params] = useSearchParams();
+  const connecting = params.get("continue") === "connect";
   const form = useOutlet();
   const title = signUp ? "Create your Argus account" : "Sign in to Argus";
   usePageTitle(title);
-  if (isSignedIn) return <Navigate to="/dashboard" replace />;
+  if (isLoaded && isSignedIn) return <Navigate to={connecting ? CONNECT_PATH : "/dashboard"} replace />;
   return (
     <div data-page="landing" className="min-h-dvh bg-stone-50 font-sans text-foreground antialiased">
       <header className="relative z-10 border-b border-border/80 bg-white/90">
@@ -80,8 +83,8 @@ function AccountLayout() {
           <Link to="/" className="inline-flex min-h-11 items-center gap-2 font-semibold tracking-tight">
             <OwlMark className="size-6" eyes="var(--color-signal)" /> Argus Agent
           </Link>
-          <Link to="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-signal-ink">
-            <ArrowLeft aria-hidden="true" className="size-4" /> Back to home
+          <Link to={connecting ? CONNECT_PATH : "/"} className="inline-flex min-h-11 items-center gap-2 text-sm text-muted-foreground hover:text-signal-ink">
+            <ArrowLeft aria-hidden="true" className="size-4" /> {connecting ? "Back to cluster setup" : "Back to home"}
           </Link>
         </nav>
       </header>
@@ -138,6 +141,29 @@ function AccountLayout() {
   );
 }
 
+function AccountForm({ signUp = false }: { signUp?: boolean }) {
+  const [params] = useSearchParams();
+  const connecting = params.get("continue") === "connect";
+  const redirect = connecting ? CONNECT_PATH : "/dashboard";
+  return signUp ? (
+    <SignUp
+      routing="hash"
+      signInUrl={connecting ? CONNECT_SIGN_IN_PATH : "/sign-in"}
+      forceRedirectUrl={redirect}
+      signInForceRedirectUrl={redirect}
+      appearance={accountAppearance}
+    />
+  ) : (
+    <SignIn
+      routing="hash"
+      signUpUrl={connecting ? "/sign-up?continue=connect" : "/sign-up"}
+      forceRedirectUrl={redirect}
+      signUpForceRedirectUrl={redirect}
+      appearance={accountAppearance}
+    />
+  );
+}
+
 function VerifiedWorkspace({ userId }: { userId: string }) {
   const { getToken } = useAuth();
   const [state, setState] = useState<"checking" | "verified" | "rejected" | "unavailable">("checking");
@@ -190,9 +216,10 @@ export default function HostedAuth() {
   return (
     <Routes>
       <Route element={<AccountLayout />}>
-        <Route path="/sign-in" element={<SignIn routing="hash" signUpUrl="/sign-up" forceRedirectUrl="/dashboard" appearance={accountAppearance} />} />
-        <Route path="/sign-up" element={<SignUp routing="hash" signInUrl="/sign-in" forceRedirectUrl="/dashboard" appearance={accountAppearance} />} />
+        <Route path="/sign-in" element={<AccountForm />} />
+        <Route path="/sign-up" element={<AccountForm signUp />} />
       </Route>
+      <Route path="/setup" element={<Navigate to={CONNECT_PATH} replace />} />
       <Route path="/dashboard" element={<HostedWorkspace />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>

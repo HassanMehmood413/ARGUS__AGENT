@@ -1,4 +1,3 @@
-import { useAuth } from "@clerk/react";
 import { Link } from "react-router-dom";
 
 import { OwlMark } from "@/components/OwlMark";
@@ -12,16 +11,6 @@ const SECTIONS = [
 ];
 
 const ACTION_CLASS = "inline-flex min-h-11 items-center rounded-xl bg-foreground px-4 text-sm font-medium whitespace-nowrap text-white transition-colors duration-200 hover:bg-stone-800";
-
-function AccountLink() {
-  const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return <span aria-hidden="true" className="h-11 w-21" />;
-  return (
-    <Link to={isSignedIn ? "/dashboard" : "/sign-in"} className={ACTION_CLASS}>
-      {isSignedIn ? "Dashboard" : "Login"}
-    </Link>
-  );
-}
 
 /** The landing page's own navigation: sticky, translucent, one primary action. */
 export function LandingNav() {
@@ -58,11 +47,9 @@ export function LandingNav() {
             </li>
           )}
         </ul>
-        {hostedClerkKey() ? <AccountLink /> : (
-          <Link to={installerSite ? CONNECT_PATH : "/dashboard"} className={ACTION_CLASS}>
-            {installerSite ? "Connect your cluster" : "Open the dashboard"}
-          </Link>
-        )}
+        <Link to={installerSite ? CONNECT_PATH : "/dashboard"} className={ACTION_CLASS}>
+          {installerSite ? "Connect your cluster" : hostedClerkKey() ? "Dashboard" : "Open the dashboard"}
+        </Link>
       </nav>
     </header>
   );
