@@ -17,21 +17,22 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 
 import { CLUSTER_APPS, CLUSTER_BEATS, CLUSTER_CARDS, CLUSTER_STORY, FAILING_APP, HEALTH_WORDS } from "../content";
+import { LoopingPreview } from "../LoopingPreview";
 import { stepOf, type AppHealth, type Beat } from "./story";
 
 /** Its own chunk: three.js loads only where the scene is drawn. */
 const ClusterScene = lazy(() => import("./ClusterScene"));
 
 const POSTER = "/hero-cluster.webp";
-const PREVIEW = "/hero-cluster-motion.webp";
-const WIDE = "(min-width: 768px)";
+const PREVIEW = "/hero-cluster-motion";
+const DESKTOP = "(min-width: 1024px) and (hover: hover) and (pointer: fine)";
 const BEAT_ORDER: readonly Beat[] = ["flowing", "failure", "waiting", "fixing", "fixed"];
 const HOT_BEATS: ReadonlySet<Beat> = new Set(["failure", "waiting", "fixing"]);
 
 function webglAvailable(): boolean {
   try {
     const canvas = document.createElement("canvas");
-    return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl"));
+    return Boolean(canvas.getContext("webgl2", { failIfMajorPerformanceCaveat: true }));
   } catch {
     return false;
   }
@@ -158,10 +159,8 @@ function StatusCard({ beat, animate }: { beat: Beat; animate: boolean }) {
  * stops answering while its requests wait, and Argus restarting it before anyone is
  * paged. A light panel, its cards in the page's colours.
  *
- * The 3D scene (scene.ts) is drawn only on wide screens with WebGL and without
- * reduced motion, after the first paint, and paused while off-screen. On the landing
- * page an animated render of the same scene can play in view without a WebGL context
- * or video autoplay permission. The poster is available before either loads.
+ * The 3D scene is drawn on desktop with WebGL and pauses off-screen. The landing
+ * page plays the recorded loop on touchscreens and when WebGL is unavailable.
  */
 export function ClusterHero({
   className,
@@ -173,7 +172,7 @@ export function ClusterHero({
   animatedFallback?: boolean;
 }) {
   const reduced = useReducedMotion();
-  const wide = useMediaQuery(WIDE);
+  const desktop = useMediaQuery(DESKTOP);
   const [webgl, setWebgl] = useState<boolean | null>(null);
   const [painted, setPainted] = useState(false);
   const [ready, setReady] = useState(false);
@@ -190,13 +189,13 @@ export function ClusterHero({
   }, []);
 
   useEffect(() => {
-    if (wide && !reduced && webgl === null) setWebgl(webglAvailable());
-  }, [wide, reduced, webgl]);
+    if (desktop && !reduced && onScreen && webgl === null) setWebgl(webglAvailable());
+  }, [desktop, reduced, onScreen, webgl]);
 
-  const canAnimate = !reduced && wide && webgl === true && !failed;
+  const canAnimate = !reduced && desktop && webgl === true && !failed;
   const animated = canAnimate && painted;
   const live = animated && ready;
-  const needsPreview = !wide || webgl === false || failed;
+  const needsPreview = !desktop || webgl === false || failed;
   const showPreview = animatedFallback && needsPreview && !reduced && painted && onScreen && !previewFailed;
   const onReady = useCallback(() => setReady(true), []);
   const onError = useCallback(() => setFailed(true), []);
@@ -237,14 +236,20 @@ export function ClusterHero({
           )}
         />
         {showPreview && (
-          <img
-            src={PREVIEW}
-            alt=""
-            width={440}
-            height={330}
-            decoding="async"
+          <LoopingPreview
+            src={`${PREVIEW}.mp4`}
             className="absolute inset-0 h-full w-full object-cover"
-            onError={() => setPreviewFailed(true)}
+            fallback={
+              <img
+                src={`${PREVIEW}.webp`}
+                alt=""
+                width={440}
+                height={330}
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-cover"
+                onError={() => setPreviewFailed(true)}
+              />
+            }
           />
         )}
         {animated && (

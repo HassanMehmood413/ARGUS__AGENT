@@ -7,7 +7,7 @@ import { SectionGif } from "./SectionGif";
 export function BuiltWith() {
   return (
     <section aria-labelledby="built-title" className="group/tools relative py-16 sm:py-20">
-      <h2 id="built-title" className="text-center text-sm font-medium text-faint">
+      <h2 id="built-title" className="mx-auto w-fit text-sm font-medium text-faint">
         Built with
       </h2>
       <div className="relative mx-auto mt-8 max-w-6xl [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)] min-[1360px]:group-has-[[data-section-gif]]/tools:max-w-[69rem]">

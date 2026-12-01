@@ -12,6 +12,7 @@ vi.mock("motion/react", async (importOriginal) => ({
   useInView: () => viewport.visible,
 }));
 
+const VIDEO = 'video[src="/hero-cluster-motion.mp4"]';
 const CLIP = 'img[src="/hero-cluster-motion.webp"]';
 const POSTER = 'img[src="/hero-cluster.webp"]';
 
@@ -19,21 +20,23 @@ describe("the cluster animation on narrow screens", () => {
   beforeEach(() => {
     viewport.visible = true;
     setReducedMotion(false);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   });
 
   it("plays the rendered loop when the panel is in view and removes it offscreen", async () => {
     const { container, rerender } = render(<ClusterHero animatedFallback />);
 
-    await waitFor(() => expect(container.querySelector(CLIP)).toBeInTheDocument());
+    await waitFor(() => expect(container.querySelector(VIDEO)).toBeInTheDocument());
     expect(container.querySelector("canvas")).toBeNull();
 
     viewport.visible = false;
     rerender(<ClusterHero animatedFallback />);
-    expect(container.querySelector(CLIP)).toBeNull();
+    expect(container.querySelector(VIDEO)).toBeNull();
     expect(container.querySelector(POSTER)).toBeInTheDocument();
   });
 
-  it("keeps the poster when the animated image fails", async () => {
+  it("plays the animated image when autoplay is blocked and keeps the poster if loading fails", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockRejectedValue(new DOMException("Autoplay is blocked", "NotAllowedError"));
     const { container } = render(<ClusterHero animatedFallback />);
     const image = await waitFor(() => {
       const clip = container.querySelector(CLIP);
@@ -42,6 +45,14 @@ describe("the cluster animation on narrow screens", () => {
     });
 
     fireEvent.error(image);
+    expect(container.querySelector(CLIP)).toBeNull();
+    expect(container.querySelector(POSTER)).toBeInTheDocument();
+  });
+
+  it("keeps a static poster when reduced motion is enabled", () => {
+    setReducedMotion(true);
+    const { container } = render(<ClusterHero animatedFallback />);
+    expect(container.querySelector(VIDEO)).toBeNull();
     expect(container.querySelector(CLIP)).toBeNull();
     expect(container.querySelector(POSTER)).toBeInTheDocument();
   });

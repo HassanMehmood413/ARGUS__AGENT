@@ -5,6 +5,7 @@
  * - matchMedia, so a test can ask for reduced motion (setReducedMotion);
  * - IntersectionObserver, which never reports anything: nothing scrolls in jsdom;
  * - ResizeObserver, which never reports anything;
+ * - media playback, which resolves without decoding a video;
  * - a canvas without a WebGL context, as in a browser that cannot draw 3D: the
  *   hero then shows its still picture, as it does on such a browser.
  *
@@ -42,3 +43,4 @@ class SilentObserver {
 window.IntersectionObserver = SilentObserver as unknown as typeof IntersectionObserver;
 window.ResizeObserver = SilentObserver as unknown as typeof ResizeObserver;
 HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElement.prototype.getContext;
+HTMLMediaElement.prototype.play = () => Promise.resolve();

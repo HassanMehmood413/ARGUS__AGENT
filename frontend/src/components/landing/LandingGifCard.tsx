@@ -5,7 +5,7 @@ import { useReducedMotion } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 
-const GIF_GUTTER = "[--gif-gutter:calc((100%_-_72rem)/2)] [--gif-width:clamp(6.75rem,calc(var(--gif-gutter)_-_0.75rem),10rem)] [--gif-offset:max(0.5rem,calc(var(--gif-gutter)_-_var(--gif-width)))]";
+const GIF_GUTTER = "[--gif-gutter:calc((100%_-_72rem)/2)] [--gif-width:clamp(5.5rem,calc(var(--gif-gutter)_-_1rem),10rem)] [--gif-offset:max(0.5rem,calc(var(--gif-gutter)_-_var(--gif-width)_-_0.75rem))]";
 
 export function LandingGifGroup({ children, section, className }: PropsWithChildren<{
   section?: string;
@@ -31,14 +31,12 @@ export function LandingGifGroup({ children, section, className }: PropsWithChild
 
 export function LandingGifCard({
   id,
-  title,
   caption,
   position,
   tone = "light",
   delay = 0,
 }: {
   id: string;
-  title: string;
   caption: string;
   position: string;
   tone?: "light" | "dark";
@@ -48,6 +46,7 @@ export function LandingGifCard({
   const nearby = useInView(card, { margin: "160px 0px" });
   const desktop = useMediaQuery("(min-width: 1024px)");
   const floating = desktop && nearby;
+  const media = `https://media.giphy.com/media/${id}/200w`;
 
   return (
     <motion.figure
@@ -61,30 +60,17 @@ export function LandingGifCard({
     >
       <figcaption className="flex h-6 items-center gap-1.5 border-b border-stone-200 bg-stone-50 px-1.5 group-data-[tone=dark]/gif:border-white/15 group-data-[tone=dark]/gif:bg-stone-900 lg:max-[1360px]:h-5 min-[1440px]:px-2">
         <span className="size-1.5 shrink-0 rounded-full bg-signal min-[1440px]:shadow-[9px_0_#d6d3d1,18px_0_#e7e5e4]" />
-        <span className="text-[11px] font-medium whitespace-nowrap text-stone-700 group-data-[tone=dark]/gif:text-stone-100 lg:max-[1440px]:text-[10px] min-[1440px]:ml-[18px]">
+        <span className="min-w-0 truncate text-[11px] font-medium text-stone-700 group-data-[tone=dark]/gif:text-stone-100 lg:max-[1440px]:text-[10px] min-[1440px]:ml-[18px]">
           {caption}
         </span>
       </figcaption>
       <div className="aspect-video bg-stone-100 group-data-[tone=dark]/gif:bg-stone-800 min-[1360px]:aspect-[4/3]">
-        {nearby && (desktop ? (
-          <iframe
-            src={`https://giphy.com/embed/${id}`}
-            title={title}
-            className="block size-full border-0"
-            loading="lazy"
-            tabIndex={-1}
-            allow="autoplay"
-            sandbox="allow-scripts allow-same-origin"
-          />
-        ) : (
-          // An animated image plays inline on phones without video autoplay permission.
-          <img
-            src={`https://media.giphy.com/media/${id}/200w.gif`}
-            alt=""
-            className="block size-full object-contain"
-            decoding="async"
-          />
-        ))}
+        {nearby && (
+          <picture>
+            <source srcSet={`/landing-clips/${id}.webp`} type="image/webp" />
+            <img src={`${media}.gif`} alt="" className="block size-full object-contain" decoding="async" />
+          </picture>
+        )}
       </div>
     </motion.figure>
   );

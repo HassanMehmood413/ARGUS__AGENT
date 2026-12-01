@@ -43,12 +43,15 @@ export default function ClusterScene({ running, onBeat, onHealth, onReady, onErr
       return;
     }
     handle.current = scene;
+    const onContextLost = () => callbacks.current.onError();
+    element.addEventListener("webglcontextlost", onContextLost);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) scene.resize(entry.contentRect.width, entry.contentRect.height);
     });
     observer.observe(element);
     scene.resize(element.clientWidth, element.clientHeight);
     return () => {
+      element.removeEventListener("webglcontextlost", onContextLost);
       observer.disconnect();
       scene.dispose();
       handle.current = null;

@@ -105,10 +105,12 @@ be read: in the first version "Traffic waiting" was gone after 0.6 seconds.
 - Steering `design.md`, 3D rules: geometry made in code (about 25k triangles), device
   pixel ratio at most 1.5, no text in the scene (the cards are HTML), no frame drawn
   while it is off-screen.
-- Phones and browsers without WebGL play a 440 × 330 animated WebP rendered from
-  the same scene while the panel is visible. The four steps remain in HTML.
-  The still picture (`public/hero-cluster.webp`) appears before playback, with
-  reduced motion, or if the animated WebP fails to load.
+- Touchscreens and browsers without WebGL play a 440 × 330 MP4 rendered from
+  the same scene while the panel is visible. An animated WebP covers unavailable
+  inline playback. The four steps remain in HTML. The still picture
+  (`public/hero-cluster.webp`) covers reduced motion and failure to load either loop.
+- Decorative clips load near the viewport as bundled animated WebP images,
+  with GIFs for browsers that lack WebP support.
 
 **Argus's messages** keep their look as notification cards (`NoticeCard`), in the
 Telegram and Slack section. Each card carries the plain label of the state language
@@ -234,9 +236,9 @@ dashboard goes to `/dashboard`.
 
 The page calls no API: it cannot fail on the network. Its fonts come from Google Fonts
 with `display=swap`; without them the system fonts stand in and nothing else changes.
-If the 3D scene's chunk cannot be loaded, or the browser refuses a WebGL context,
-the hero uses the animated WebP when motion is allowed. The poster stays available
-if the fallback image fails.
+If the 3D scene's chunk cannot be loaded or the browser refuses a WebGL context,
+the hero uses the recorded loop when motion is allowed. The poster stays available
+if both loop formats fail.
 
 ## Testing Strategy
 
